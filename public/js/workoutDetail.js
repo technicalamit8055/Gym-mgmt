@@ -51,7 +51,7 @@ export function workoutTimeLabel(seconds) {
 
 /** The body regions a session's muscle split is told in — Hevy's, coarser than
  * the groups an exercise is filed under. */
-const SPLIT_REGIONS = {
+export const SPLIT_REGIONS = {
   abdominals: 'Core',
   biceps: 'Arms',
   triceps: 'Arms',

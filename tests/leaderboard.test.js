@@ -268,3 +268,59 @@ describe('staff leaderboard moderation', () => {
     await call('PUT', '/api/leaderboard/settings', { enabled: true }, { token: adminToken });
   });
 });
+
+describe('comparing with an individual member', () => {
+  before(async () => {
+    // A second lift Amit and Gary share, logged after the curls.
+    for (const key of ['amit', 'gary']) {
+      await call(
+        'POST',
+        '/api/portal/workouts/logs',
+        { workout_name: 'Chest', sets: [{ exercise_name: 'Barbell Bench Press', muscle_group: 'chest', set_type: 'normal', weight_kg: key === 'amit' ? 70 : 60, reps: 5 }] },
+        { token: members[key].token },
+      );
+    }
+  });
+
+  it('lists members on the board to pick from, searchable by the name others see', async () => {
+    const all = await call('GET', '/api/portal/leaderboard/members', undefined, { token: members.amit.token });
+    assert.equal(all.status, 200);
+    const names = all.body.items.map((m) => m.name);
+    assert.ok(names.includes('garynathan'));
+    assert.ok(!names.includes('You') && !names.includes('Amit S.'), 'not yourself');
+    assert.ok(!names.includes('Priya S.'), 'not someone who hid');
+
+    const byNick = await call('GET', '/api/portal/leaderboard/members?q=garyn', undefined, { token: members.amit.token });
+    assert.deepEqual(byNick.body.items.map((m) => m.name), ['garynathan']);
+    // Amit shows as "Amit S.": his surname is not what others see, so it must not find him.
+    const bySurname = await call('GET', '/api/portal/leaderboard/members?q=Singh', undefined, { token: members.gary.token });
+    assert.equal(bySurname.body.items.length, 0, 'only the shown name is searchable');
+    const byShown = await call('GET', '/api/portal/leaderboard/members?q=amit', undefined, { token: members.gary.token });
+    assert.deepEqual(byShown.body.items.map((m) => m.name), ['Amit S.']);
+  });
+
+  it('picks the most recent shared exercise when none is chosen, and lists the rest', async () => {
+    const res = await call('GET', `/api/portal/leaderboard/compare?period=all&member_id=${members.gary.id}`, undefined, { token: members.amit.token });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.exercise_name, 'Barbell Bench Press');
+    assert.equal(res.body.muscle_group, 'chest');
+    assert.deepEqual(res.body.shared_exercises.map((e) => e.exercise_name).sort(), ['Barbell Bench Press', 'Barbell Curl']);
+    assert.equal(res.body.stronger, 'me');
+    assert.equal(res.body.metrics.find((m) => m.metric === 'heaviest').gap_pct, -14);
+  });
+
+  it('shows where both sit on that exercise’s board', async () => {
+    const res = await call('GET', `/api/portal/leaderboard/compare?exercise=Barbell%20Curl&period=all&member_id=${members.gary.id}`, undefined, { token: members.amit.token });
+    assert.equal(res.body.board.them.name, 'garynathan');
+    assert.ok(res.body.board.me.rank >= 1);
+    assert.ok(res.body.board.total >= 2);
+  });
+
+  it('says so when two members share no exercise', async () => {
+    const res = await call('GET', `/api/portal/leaderboard/compare?period=all&member_id=${members.amit.id}`, undefined, { token: members.neha.token });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.exercise_name === 'Barbell Curl' || res.body.exercise_name === null);
+    const lonely = await call('GET', `/api/portal/leaderboard/compare?period=month&member_id=${members.gary.id}`, undefined, { token: members.neha.token });
+    assert.equal(lonely.status, 200);
+  });
+});

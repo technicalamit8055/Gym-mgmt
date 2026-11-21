@@ -94,6 +94,7 @@ import {
   LEADERBOARD_METRICS,
   LEADERBOARD_PERIODS,
   compareMembers,
+  comparableMembers,
   exerciseLeaderboard,
   leaderboardConfig,
   leaderboardHub,
@@ -122,6 +123,7 @@ import {
   storefront,
 } from '../monetization.js';
 import { portalNavBadges } from '../navBadges.js';
+import { mainExercises, monthlyReport, workoutStatistics } from '../workoutStats.js';
 import { verifyPaymentSignature } from '../razorpay.js';
 import {
   WEARABLE_PROVIDERS,
@@ -1590,6 +1592,24 @@ portalRoutes.get('/workouts/prs', requireMemberAuth, requireModule('fitness'), r
   });
 });
 
+/** The Statistics screen: the 7-day body graph plus set counts per muscle for
+ * a range against the range before it (see src/workoutStats.js). */
+portalRoutes.get('/workouts/stats', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  res.json({
+    ...workoutStatistics(req.member.id, { range: String(req.query.range ?? 'week') }),
+    leaderboard_enabled: leaderboardConfig().enabled,
+  });
+});
+
+portalRoutes.get('/workouts/stats/exercises', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  res.json({ items: attachCatalogToExercises(mainExercises(req.member.id)) });
+});
+
+portalRoutes.get('/workouts/stats/monthly', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  const report = monthlyReport(req.member.id, req.query.month);
+  res.json({ ...report, exercises: attachCatalogToExercises(report.exercises) });
+});
+
 /**
  * One exercise's progress for the signed-in member: each session it appeared
  * in and the bests across them. The name rides in the query string rather than
@@ -1674,13 +1694,21 @@ portalRoutes.get('/leaderboard', ...leaderboardGate, (req, res) => {
   res.json(exerciseLeaderboard(leaderboardExercise(req.query), { metric, period, viewerId: req.member.id }));
 });
 
+/** Who the member can compare with: everyone on this gym's boards. */
+portalRoutes.get('/leaderboard/members', ...leaderboardGate, (req, res) => {
+  res.json({ items: comparableMembers(req.member.id, String(req.query.q ?? '').slice(0, 60)) });
+});
+
 /** notFound for anyone not on the board, so a member id can't be used to probe
  * another member's lifts. */
 portalRoutes.get('/leaderboard/compare', ...leaderboardGate, (req, res) => {
   const { period } = leaderboardQuery(req.query);
   const otherId = toInt(req.query.member_id, 0);
   if (!otherId || otherId === req.member.id) throw badRequest('Choose someone to compare with', { member_id: 'required' });
-  const result = compareMembers(leaderboardExercise(req.query), { viewerId: req.member.id, otherId, period });
+  // The exercise is optional: without one, the most recent lift both logged.
+  const exercise = String(req.query.exercise ?? '').trim();
+  if (exercise.length > 120) throw badRequest('Choose an exercise', { exercise: 'too long' });
+  const result = compareMembers(exercise || null, { viewerId: req.member.id, otherId, period });
   if (!result) throw notFound('This member is not on the leaderboard');
   res.json(result);
 });

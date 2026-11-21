@@ -41,7 +41,8 @@ import {
 import { flushMemberSync, memberSynced } from '../memberSync.js';
 import { suggestNextSet } from '../nextSet.js';
 import { cropAndResizeImage } from '../photo.js';
-import { openWorkoutShare } from '../shareCards.js';
+import { RADAR, openWorkoutShare, radarPath } from '../shareCards.js';
+import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
 import { clearWidgets, refreshWidgets, setWidgetHandler } from '../widgets.js';
 import { payWithRazorpay } from '../razorpayCheckout.js';
 import { openMemberPayment, startMemberPayment } from '../upiPay.js';
@@ -57,6 +58,7 @@ import { getAppMode, isCoaching, isEducation as isLibrary, t, toggleAppMode } fr
 import { COACHING_PORTAL_TABS, coachingPortalTabs } from './portalCoaching.js';
 import {
   EXERCISE_THUMBS,
+  SPLIT_REGIONS,
   distanceLabel,
   durationLabel,
   logTypeOfSet,
@@ -3333,67 +3335,253 @@ function leaderboardPanel(item) {
   return root;
 }
 
-/** Hevy-style head-to-head: two avatars, VS, and three pairs of bars. */
-async function openLeaderboardCompare(item, memberId, period = 'all') {
-  const name = item.exercise_name ?? item.name;
+/** Opened from a leaderboard row: the comparison on that exercise. */
+function openLeaderboardCompare(item, memberId, period = 'all') {
+  return openMemberCompare(memberId, { exercise: item.exercise_name ?? item.name, period });
+}
+
+/**
+ * Head-to-head with one gym member, in the order Hevy lays it out: the two of
+ * you with VS between, the exercise (tap to switch to another you've both
+ * logged), three pairs of bars, and where you both sit on that board.
+ * Without `exercise`, the server picks the lift you both trained most recently.
+ */
+async function openMemberCompare(memberId, { exercise = null, period = 'all' } = {}) {
   let res;
   try {
-    res = await api.portal.leaderboardCompare({ exercise: name, member_id: memberId, period });
+    res = await api.portal.leaderboardCompare({ exercise: exercise || undefined, member_id: memberId, period });
   } catch (err) {
     toast(err.message || 'Could not load the comparison', 'error');
     return;
   }
+  const body = h('div', { class: 'portal-cmp' });
+  let seq = 0;
 
-  const side = (person, who) =>
-    h(
+  async function reload(next) {
+    const mine = ++seq;
+    body.classList.add('is-loading');
+    try {
+      const fresh = await api.portal.leaderboardCompare({ member_id: memberId, ...next });
+      if (mine !== seq) return;
+      res = fresh;
+      paint();
+    } catch (err) {
+      toast(err.message || 'Could not load the comparison', 'error');
+    } finally {
+      if (mine === seq) body.classList.remove('is-loading');
+    }
+  }
+
+  const exerciseItem = () => ({ name: res.exercise_name, exercise_name: res.exercise_name, muscle_group: res.muscle_group, equipment: res.equipment });
+
+  function pickExercise() {
+    const list = h(
+      'div',
+      { class: 'portal-lb-boards' },
+      ...res.shared_exercises.map((e) => {
+        const item = { name: e.exercise_name, muscle_group: e.muscle_group, equipment: e.equipment };
+        const current = res.exercise_name && e.exercise_name.toLowerCase() === res.exercise_name.toLowerCase();
+        return h(
+          'button',
+          {
+            class: `portal-lb-board${current ? ' is-current' : ''}`,
+            type: 'button',
+            onclick: () => {
+              closeModal();
+              reload({ exercise: e.exercise_name, period: res.period });
+            },
+          },
+          pickerThumb(item),
+          h('div', { class: 'portal-lb-board-text' }, h('strong', {}, e.exercise_name), e.muscle_group ? h('span', {}, titleCase(e.muscle_group)) : null),
+          renderIcon(current ? 'check' : 'chevronRight', { size: 16 }),
+        );
+      }),
+    );
+    openModal({
+      title: 'Exercises you both do',
+      className: 'portal-pick-modal portal-lb-modal',
+      body: res.shared_exercises.length ? list : h('div', { class: 'portal-empty' }, 'You haven’t logged any of the same exercises yet.'),
+    });
+  }
+
+  function side(person, who) {
+    return h(
       'div',
       { class: `portal-cmp-side${who === 'me' ? ' is-me' : ''}` },
       lbAvatar(person, 'is-large'),
       h('strong', {}, who === 'me' ? 'You' : person.name),
       res.stronger === who ? h('span', { class: 'portal-cmp-badge' }, 'STRONGER') : null,
     );
+  }
 
-  const bars = res.metrics.map((m) => {
-    const def = LB_METRICS.find((d) => d.key === m.metric);
-    const top = Math.max(m.mine, m.theirs) || 1;
-    const bar = (value, me) =>
+  function bars() {
+    // 1RM first, as Hevy orders it: the "stronger" call is made on it.
+    const order = ['e1rm', 'heaviest', 'volume'];
+    return [...res.metrics]
+      .sort((a, b) => order.indexOf(a.metric) - order.indexOf(b.metric))
+      .map((m) => {
+        const def = LB_METRICS.find((d) => d.key === m.metric);
+        const top = Math.max(m.mine, m.theirs) || 1;
+        const bar = (value, me) =>
+          h(
+            'div',
+            { class: `portal-cmp-bar${me ? ' is-me' : ''}` },
+            lbAvatar(me ? res.me : res.them, 'is-tiny'),
+            h('div', { class: 'portal-cmp-track' }, h('i', { style: `width:${Math.max(4, (value / top) * 100)}%` })),
+            h('span', {}, value ? weightLabel(value) : '—'),
+          );
+        let change = null;
+        if (m.gap_pct !== 0 && m.mine && m.theirs) {
+          const behind = m.gap_pct > 0;
+          change = h(
+            'span',
+            { class: `portal-cmp-change ${behind ? 'down' : 'up'}` },
+            renderIcon(behind ? 'trendDown' : 'trendUp', { size: 14 }),
+            `${Math.abs(m.gap_pct)}%`,
+          );
+        }
+        return h('div', { class: 'portal-cmp-metric' }, h('div', { class: 'portal-cmp-metric-head' }, def.label, change), bar(m.mine, true), bar(m.theirs, false));
+      });
+  }
+
+  /** Their row and yours on this exercise's board, "•••" between when apart. */
+  function miniBoard() {
+    const { them, me } = res.board ?? {};
+    if (!them && !me) return null;
+    const card = (row, isMe) =>
       h(
         'div',
-        { class: `portal-cmp-bar${me ? ' is-me' : ''}` },
-        lbAvatar(me ? res.me : res.them, 'is-tiny'),
-        h('div', { class: 'portal-cmp-track' }, h('i', { style: `width:${Math.max(4, (value / top) * 100)}%` })),
-        h('span', {}, value ? weightLabel(value) : '—'),
+        { class: `portal-cmp-rankcard${isMe ? ' is-me' : ''}` },
+        h('span', { class: 'portal-cmp-rank' }, ordinal(row.rank)),
+        lbAvatar(row),
+        h('span', { class: 'portal-lb-name' }, isMe ? 'You' : row.name),
+        h('span', { class: 'portal-lb-value' }, weightLabel(row.value_kg)),
       );
-    let change = null;
-    if (m.gap_pct !== 0 && m.mine && m.theirs) {
-      const behind = m.gap_pct > 0;
-      change = h(
-        'span',
-        { class: `portal-cmp-change ${behind ? 'down' : 'up'}` },
-        renderIcon(behind ? 'trendDown' : 'trendUp', { size: 14 }),
-        `${Math.abs(m.gap_pct)}%`,
+    const rows = [them && { row: them, isMe: false }, me && { row: me, isMe: true }].filter(Boolean).sort((a, b) => a.row.rank - b.row.rank);
+    const out = [];
+    rows.forEach((r, i) => {
+      if (i > 0 && r.row.rank - rows[i - 1].row.rank > 1) out.push(h('div', { class: 'portal-lb-gap is-plain' }, '•••'));
+      out.push(card(r.row, r.isMe));
+    });
+    return h(
+      'div',
+      {},
+      h(
+        'div',
+        { class: 'portal-cmp-section-head' },
+        h('h3', { class: 'portal-cmp-section' }, 'Gym Leaderboard'),
+        h(
+          'button',
+          { class: 'portal-section-link', type: 'button', onclick: () => openExerciseDetail(exerciseItem(), { tab: 'leaderboard' }) },
+          'View all',
+          renderIcon('arrowRight', { size: 14 }),
+        ),
+      ),
+      h('p', { class: 'portal-lb-sub is-tight' }, `Heaviest weight · ${res.board.total} ${res.board.total === 1 ? 'member' : 'members'}`),
+      h('div', { class: 'portal-cmp-ranks' }, ...out),
+    );
+  }
+
+  function paint() {
+    const hero = h('div', { class: 'portal-cmp-hero' }, side(res.me, 'me'), h('span', { class: 'portal-cmp-vs' }, 'VS'), side(res.them, 'them'));
+    const periods = lbSegment(LB_PERIODS, res.period, (key) => reload({ exercise: res.exercise_name || undefined, period: key }), 'is-period');
+
+    if (!res.exercise_name) {
+      clear(body).append(
+        hero,
+        periods,
+        h(
+          'div',
+          { class: 'portal-exd-empty' },
+          h('span', { class: 'portal-exd-empty-icon' }, renderIcon('weight', { size: 24 })),
+          h('strong', {}, 'Nothing to compare yet'),
+          h(
+            'span',
+            {},
+            res.period === 'month'
+              ? `You and ${res.them.name} haven’t logged the same exercise this month. Try All time.`
+              : `You and ${res.them.name} haven’t logged the same weighted exercise yet.`,
+          ),
+        ),
+      );
+      return;
+    }
+
+    const item = exerciseItem();
+    clear(body).append(
+      hero,
+      h('h3', { class: 'portal-cmp-section' }, 'Exercise'),
+      h(
+        'button',
+        { class: 'portal-cmp-exercise', type: 'button', onclick: pickExercise, title: 'Compare another exercise' },
+        pickerThumb(item),
+        h('div', { class: 'portal-pick-text' }, h('strong', {}, res.exercise_name), res.muscle_group ? h('span', { class: 'portal-pick-sub' }, titleCase(res.muscle_group)) : null),
+        res.shared_exercises.length > 1 ? h('span', { class: 'portal-cmp-more' }, `${res.shared_exercises.length} shared`) : null,
+        renderIcon('chevronRight', { size: 18 }),
+      ),
+      h('div', { class: 'portal-cmp-section-head' }, h('h3', { class: 'portal-cmp-section' }, 'Comparison'), periods),
+      ...bars(),
+      miniBoard(),
+    );
+  }
+
+  paint();
+  openModal({ title: 'Comparison', className: 'portal-pick-modal portal-cmp-modal', body });
+}
+
+/** Search this gym's leaderboard members and pick one to compare with. */
+async function openCompareMemberPicker() {
+  const search = h('input', { class: 'input portal-cmp-search', type: 'search', placeholder: 'Search members', autocomplete: 'off' });
+  const list = h('div', { class: 'portal-lb-list' });
+  const body = h('div', { class: 'portal-lb' }, search, list);
+  let seq = 0;
+  let timer = null;
+
+  async function load() {
+    const mine = ++seq;
+    let res;
+    try {
+      res = await api.portal.leaderboardMembers({ q: search.value.trim() || undefined });
+    } catch (err) {
+      if (mine === seq) clear(list).append(h('div', { class: 'portal-empty' }, err.message || 'Could not load members'));
+      return;
+    }
+    if (mine !== seq) return;
+    clear(list);
+    if (!res.items.length) {
+      list.append(
+        h(
+          'div',
+          { class: 'portal-empty' },
+          search.value.trim() ? 'No one by that name on the leaderboard.' : 'No one else at your gym has joined the leaderboard yet.',
+        ),
+      );
+      return;
+    }
+    for (const m of res.items) {
+      list.append(
+        h(
+          'button',
+          { class: 'portal-lb-row is-member', type: 'button', onclick: () => openMemberCompare(m.member_id) },
+          lbAvatar(m),
+          h(
+            'span',
+            { class: 'portal-lb-name' },
+            m.name,
+            h('small', {}, m.last_workout ? `${m.workouts} ${m.workouts === 1 ? 'workout' : 'workouts'} · last ${shortDate(m.last_workout)}` : 'No workouts yet'),
+          ),
+          h('span', { class: 'portal-lb-vs' }, 'VS'),
+        ),
       );
     }
-    return h('div', { class: 'portal-cmp-metric' }, h('div', { class: 'portal-cmp-metric-head' }, def.label, change), bar(m.mine, true), bar(m.theirs, false));
-  });
+  }
 
-  openModal({
-    title: 'Comparison',
-    className: 'portal-pick-modal portal-cmp-modal',
-    body: h(
-      'div',
-      { class: 'portal-cmp' },
-      h('div', { class: 'portal-cmp-hero' }, side(res.me, 'me'), h('span', { class: 'portal-cmp-vs' }, 'VS'), side(res.them, 'them')),
-      h(
-        'div',
-        { class: 'portal-cmp-exercise' },
-        pickerThumb(item),
-        h('div', { class: 'portal-pick-text' }, h('strong', {}, name), item.muscle_group ? h('span', { class: 'portal-pick-sub' }, titleCase(item.muscle_group)) : null),
-      ),
-      h('p', { class: 'portal-lb-sub' }, LB_PERIODS.find((p) => p.key === res.period)?.label ?? ''),
-      ...bars,
-    ),
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 220);
   });
+  openModal({ title: 'Compare with a member', className: 'portal-pick-modal portal-lb-modal', body });
+  load();
 }
 
 /** Every board at the gym: the featured lifts and anything enough members train. */
@@ -3435,6 +3623,13 @@ async function openLeaderboardHub() {
             h('div', {}, h('strong', {}, 'Join your gym’s leaderboard'), h('span', {}, 'See where you rank and compare lifts with other members.')),
             h('button', { class: 'btn primary sm', type: 'button', onclick: () => openLeaderboardJoin(res.settings, load) }, 'Join'),
           ),
+      h(
+        'button',
+        { class: 'portal-lb-entry is-compare', type: 'button', onclick: openCompareMemberPicker },
+        h('span', { class: 'portal-lb-entry-icon is-vs' }, 'VS'),
+        h('span', { class: 'portal-lb-entry-text' }, h('strong', {}, 'Compare with a member'), h('span', {}, 'Go head to head with anyone at your gym')),
+        renderIcon('chevronRight', { size: 18 }),
+      ),
       h(
         'div',
         { class: 'portal-lb-boards' },
@@ -6843,7 +7038,9 @@ function renderPortalApp(ctx, initialMe) {
     try {
       const node = await render();
       if (!screenOpen) return; // Backed out while it was loading.
-      clear(content).append(h('div', { class: 'portal-tab-body portal-screen' }, head, node));
+      // is-loaded: the screen already slid in with its loader, so the content
+      // only cross-fades rather than sliding in a second time.
+      clear(content).append(h('div', { class: 'portal-tab-body portal-screen is-loaded' }, head, node));
       content.scrollTop = 0;
     } catch (err) {
       if (!screenOpen) return;
@@ -6884,6 +7081,10 @@ function renderPortalApp(ctx, initialMe) {
     // The Store draws its own header (delivery address, search, cart), so the
     // app's topbar steps aside while it is open.
     topbar.classList.toggle('is-store-hidden', key === 'store');
+    // Workout and Diet are full-screen trackers: the gym header (logo, name,
+    // pass and bell) would only push the logging rows down, so it hides too.
+    topbar.classList.toggle('is-tracker-hidden', key === 'workout' || key === 'diet');
+    content.classList.toggle('is-tracker', key === 'workout' || key === 'diet');
     tabbar.classList.toggle('is-store', key === 'store');
     content.classList.toggle('is-store', key === 'store');
     content.classList.remove('is-refresh');
@@ -8480,7 +8681,15 @@ function renderPortalApp(ctx, initialMe) {
       // box that asks for no keyboard, and a number box drops a half-typed "60.".
       const padInput = (field) =>
         padTouch
-          ? { type: 'text', inputmode: 'none', readonly: true, 'data-pad': '1', onfocus: (event) => keypad.open(event.target, field) }
+          ? {
+              type: 'text',
+              inputmode: 'none',
+              readonly: true,
+              'data-pad': '1',
+              onfocus: (event) => keypad.open(event.target, field),
+              // The tap's own caret lands after focus; select the value again.
+              onclick: () => keypad.highlight(),
+            }
           : {};
       const weightInput = () =>
         (weightNode = h('input', {
@@ -8867,6 +9076,7 @@ function renderPortalApp(ctx, initialMe) {
       let target = null; // { key: "ex:set:field", field }
       let fresh = false; // the first key replaces what the box holds
       let refocusing = false;
+      let padLayer = null; // its entry in the back stack while it is up
       const main = h('div', { class: 'wk-pad-main' });
       const side = h('div', { class: 'wk-pad-side' });
       const pad = h('div', { class: 'wk-pad hidden', role: 'group', 'aria-label': 'Keypad' }, main, side);
@@ -9063,6 +9273,18 @@ function renderPortalApp(ctx, initialMe) {
         node()?.classList.add('kp-active');
       }
 
+      /** While the next key will replace the box's value, show it selected
+       * (as Hevy does), so the member can see the old number will go. */
+      function highlight() {
+        const el = node();
+        if (!fresh || !el?.matches?.('input') || document.activeElement !== el) return;
+        try {
+          el.setSelectionRange(0, el.value.length);
+        } catch {
+          /* not selectable */
+        }
+      }
+
       function open(el, field) {
         if (refocusing) return;
         const sameRpe = field === 'rpe' && target?.key === el.dataset.kp;
@@ -9077,12 +9299,28 @@ function renderPortalApp(ctx, initialMe) {
         pad.classList.toggle('is-rpe', field === 'rpe');
         pad.classList.remove('hidden');
         appEl()?.classList.add('has-keypad');
+        // The phone's back puts the keypad away first, like the system
+        // keyboard, instead of leaving the workout (or the app).
+        if (!padLayer) {
+          padLayer = pushBackLayer(() => {
+            padLayer = null;
+            if (!pad.isConnected || (!target && pad.classList.contains('hidden'))) return false;
+            close();
+          });
+        }
         mark();
         // Keep the box in view above the keypad.
-        requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+        requestAnimationFrame(() => {
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          highlight();
+        });
       }
 
       function close() {
+        if (padLayer) {
+          removeBackLayer(padLayer);
+          padLayer = null;
+        }
         if (!target && pad.classList.contains('hidden')) return;
         target = null;
         pad.classList.add('hidden');
@@ -9102,6 +9340,7 @@ function renderPortalApp(ctx, initialMe) {
           el.focus({ preventScroll: true });
           refocusing = false;
         }
+        highlight();
       }
 
       // A tap anywhere but the keypad or another box puts it away.
@@ -9115,7 +9354,7 @@ function renderPortalApp(ctx, initialMe) {
         document.removeEventListener('pointerdown', onOutside, true);
       });
 
-      return { node: pad, open, close, refresh };
+      return { node: pad, open, close, refresh, highlight };
     })();
     // Only touch screens get the keypad for the number boxes; a laptop keeps
     // its real keyboard. RPE always uses the panel.
@@ -9163,19 +9402,25 @@ function renderPortalApp(ctx, initialMe) {
       // The note opens under the chips; one already started stays open.
       const noteBox =
         exercise.note != null
-          ? h('textarea', {
-              class: 'portal-ex-note',
-              rows: 1,
-              maxlength: 300,
-              placeholder: 'Add notes here...',
-              value: exercise.note,
-              oninput: (event) => {
-                exercise.note = event.target.value;
-                event.target.style.height = 'auto';
-                event.target.style.height = `${event.target.scrollHeight}px`;
-                persist();
-              },
-            })
+          ? h(
+              'label',
+              { class: 'portal-ex-note-row' },
+              renderIcon('notePage', { size: 22 }),
+              h('textarea', {
+                class: 'portal-ex-note',
+                rows: 1,
+                maxlength: 300,
+                placeholder: 'Add a session note',
+                'aria-label': 'Session note',
+                value: exercise.note,
+                oninput: (event) => {
+                  exercise.note = event.target.value;
+                  event.target.style.height = 'auto';
+                  event.target.style.height = `${event.target.scrollHeight}px`;
+                  persist();
+                },
+              }),
+            )
           : null;
       return h(
         'div',
@@ -9489,6 +9734,7 @@ function renderPortalApp(ctx, initialMe) {
         top.length ? h('div', { class: 'portal-session-body' }, ...top.map((src) => h('img', { src, alt: '', decoding: 'async' }))) : null,
       );
       paintDuration();
+      paintProgress();
     }
     /** "58s", "12min 5s", "1h 4min" — the strip's duration, as Hevy writes it. */
     function paintDuration() {
@@ -9497,6 +9743,37 @@ function renderPortalApp(ctx, initialMe) {
       const mins = Math.floor((total % 3600) / 60);
       const secs = total % 60;
       durationNode.textContent = hours ? `${hours}h ${mins}min` : mins ? `${mins}min ${secs}s` : `${secs}s`;
+      // The bar's copy keeps the seconds, as Hevy's scrolled header does.
+      barClock.textContent = hours ? `${hours}h ${mins}min ${secs}s` : mins ? `${mins}min ${secs}s` : `${secs}s`;
+      barClock.classList.toggle('is-paused', Boolean(state.paused_at));
+    }
+
+    // The bar's title: "Log Workout" at the top, the running clock once the
+    // stats strip has scrolled under the bar.
+    const barClock = h('span', { class: 'portal-session-title-clock' });
+    const barTitle = h(
+      'button',
+      { class: 'portal-session-title', type: 'button', title: 'Edit duration', onclick: openDurationSheet },
+      h('span', { class: 'portal-session-title-text' }, 'Log Workout'),
+      barClock,
+    );
+    // How far through the planned sets the member is, as a line under the bar.
+    const progressFill = h('i');
+    const paintProgress = () => {
+      const sets = state.exercises.flatMap((ex) => ex.sets);
+      const done = sets.filter((s) => s.completed).length;
+      progressFill.style.width = `${sets.length ? (done / sets.length) * 100 : 0}%`;
+    };
+    // metaNode is built once and re-appended on every paint, so one observer
+    // follows it for the life of the logger. The negative top margin is the
+    // bar's height: the strip counts as gone once it is behind the bar.
+    if ('IntersectionObserver' in window) {
+      const stripObserver = new IntersectionObserver(
+        ([entry]) => barTitle.classList.toggle('is-scrolled', !entry.isIntersecting),
+        { rootMargin: '-100px 0px 0px 0px', threshold: 0 },
+      );
+      stripObserver.observe(metaNode);
+      registerCleanup(() => stripObserver.disconnect());
     }
 
     const finishBtn = h('button', { class: 'portal-session-btn is-finish', type: 'button' }, 'Finish');
@@ -9523,33 +9800,6 @@ function renderPortalApp(ctx, initialMe) {
           await onDiscard();
         },
       });
-
-    function openRename() {
-      const input = h('input', { class: 'portal-input', type: 'text', maxlength: 80, value: state.workout_name });
-      const save = () => {
-        const name = input.value.trim();
-        if (!name) {
-          toast('Give the workout a name', 'error');
-          return;
-        }
-        state.workout_name = name;
-        persist();
-        closeModal();
-        paint();
-      };
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') save();
-      });
-      openModal({
-        title: 'Rename workout',
-        body: input,
-        footer: [
-          h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'),
-          h('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'),
-        ],
-      });
-      input.select();
-    }
 
     /** Pauses the session clock, or resumes it with the break banked so it
      * never counts towards the duration. */
@@ -9702,7 +9952,6 @@ function renderPortalApp(ctx, initialMe) {
     function openSessionMenu() {
       const other = weightUnit.get() === 'kg' ? 'lb' : 'kg';
       actionSheet('Workout options', [
-        { icon: 'edit', label: 'Rename workout', onClick: openRename },
         { icon: 'timer', label: 'Edit duration', onClick: openDurationSheet },
         {
           icon: state.paused_at ? 'play' : 'pause',
@@ -9732,32 +9981,54 @@ function renderPortalApp(ctx, initialMe) {
       ]);
     }
 
+    /** Hevy's clock button: start a rest of a chosen length, or end the one running. */
+    function openRestPicker() {
+      actionSheet('Rest timer', [
+        ...REST_CHOICES.filter((s) => s > 0).map((s) => ({ icon: 'timer', label: restLabel(s), onClick: () => rest.start(s) })),
+        { icon: 'close', label: 'Stop rest timer', onClick: () => rest.stop() },
+      ]);
+    }
+
     function paint() {
       runningHolds = [];
       clear(body).append(
-        // The bar and the stats strip pin together at the top while the
-        // exercises scroll under them, as Hevy's do.
+        // Hevy's layout: only the bar pins; the stats strip scrolls away, and
+        // once it has the bar's title turns into the running clock.
         h(
           'div',
           { class: 'portal-session-head' },
           h(
-          'div',
-          { class: 'portal-session-bar' },
-          h(
-            'button',
-            { class: 'portal-session-name', type: 'button', title: 'Rename workout', onclick: openRename },
-            h('span', {}, state.workout_name),
-            renderIcon('edit', { size: 16 }),
+            'div',
+            { class: 'portal-session-bar' },
+            h(
+              'button',
+              {
+                class: 'portal-session-min',
+                type: 'button',
+                title: 'Minimise workout',
+                'aria-label': 'Minimise workout',
+                onclick: () => switchTab('home'),
+              },
+              renderIcon('chevronDown', { size: 26, stroke: 2.2 }),
+            ),
+            barTitle,
+            h(
+              'button',
+              { class: 'portal-session-icon', type: 'button', title: 'Rest timer', 'aria-label': 'Rest timer', onclick: openRestPicker },
+              renderIcon('timer', { size: 24, stroke: 2 }),
+            ),
+            h(
+              'button',
+              { class: 'portal-session-icon', type: 'button', title: 'Workout options', 'aria-label': 'Workout options', onclick: openSessionMenu },
+              renderIcon('more', { size: 22, stroke: 2.6 }),
+            ),
+            finishBtn,
           ),
-          h(
-            'button',
-            { class: 'portal-session-more', type: 'button', title: 'Workout options', 'aria-label': 'Workout options', onclick: openSessionMenu },
-            renderIcon('more', { size: 22, stroke: 2.6 }),
-          ),
-          finishBtn,
-          ),
-          metaNode,
+          h('div', { class: 'portal-session-progress' }, progressFill),
         ),
+        // Like Hevy, the logger never shows the workout's name: it is the
+        // plan day's name (or the default) and is saved with the log at Finish.
+        metaNode,
         ...state.exercises.map(exerciseCard),
         h(
           'button',
@@ -10719,6 +10990,17 @@ function renderPortalApp(ctx, initialMe) {
       ),
     );
 
+    /* Statistics entry */
+    body.append(
+      h(
+        'button',
+        { class: 'portal-lb-entry', type: 'button', onclick: openStatistics },
+        h('span', { class: 'portal-lb-entry-icon is-stats' }, renderIcon('barChart', { size: 20 })),
+        h('span', { class: 'portal-lb-entry-text' }, h('strong', {}, 'Statistics'), h('span', {}, 'Muscles trained, set counts and monthly reports')),
+        renderIcon('chevronRight', { size: 18 }),
+      ),
+    );
+
     /* Gym leaderboard entry */
     leaderboardsOn = prs.leaderboard_enabled !== false;
     if (leaderboardsOn) body.append(
@@ -10870,6 +11152,582 @@ function renderPortalApp(ctx, initialMe) {
    * "Workout Detail" is: who and when, the headline numbers, the muscle split
    * and every exercise's sets. Delete lives behind the ⋯ in the header.
    */
+  /* ── Statistics ─────────────────────────────────────────────────────
+   * The 7-day body graph and the advanced statistics behind it (set count per
+   * muscle, muscle distribution as a chart and as a body heat map, main
+   * exercises, the leaderboard's lifts and a monthly report). Every sub-page
+   * backs out to the overview, which remembers the day and range picked. */
+
+  const STATS_RANGE_OPTIONS = [
+    { key: 'week', label: '7 days' },
+    { key: 'month', label: '30 days' },
+    { key: '3months', label: '3 months' },
+    { key: 'year', label: '1 year' },
+  ];
+  const STATS_PREV_LABEL = { week: 'previous 7 days', month: 'previous 30 days', '3months': 'previous 3 months', year: 'previous year' };
+  let statsRange = 'week';
+  let statsDay = null;
+  let statsMonth = null;
+
+  const statsNoun = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const statsDate = (iso) => new Date(`${iso}T00:00:00Z`);
+  const statsEmpty = (text) =>
+    h('div', { class: 'portal-stats-empty' }, renderIcon('barChart', { size: 28 }), h('p', {}, text));
+
+  /** The theme's accent as [r, g, b], read off the page so the figures follow
+   * whichever vertical/theme colour is live. */
+  function statsBrandRgb() {
+    const probe = h('span', { style: 'color: var(--brand); position: absolute; visibility: hidden' });
+    document.body.append(probe);
+    const parts = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g)?.slice(0, 3).map(Number);
+    probe.remove();
+    return parts?.length === 3 ? parts : [249, 115, 22];
+  }
+
+  function statsBodyColors() {
+    const dark = getAppMode() !== 'light';
+    const brand = statsBrandRgb();
+    const muscle = dark ? [96, 100, 110] : [201, 206, 214];
+    return {
+      brand,
+      muscleRgb: muscle,
+      colors: {
+        skin: dark ? '#474a52' : '#e3e6ea',
+        muscle: `rgb(${muscle.join(',')})`,
+        accent: `rgb(${brand.join(',')})`,
+        line: dark ? '#23252a' : '#ffffff',
+      },
+    };
+  }
+
+  /** Front and back figures side by side, as one inline SVG. */
+  function statsBodyPair(lit, fillFor = null) {
+    const { colors } = statsBodyColors();
+    const gap = 30;
+    const wrap = h('div', { class: 'portal-stats-body' });
+    wrap.innerHTML =
+      `<svg viewBox="0 0 ${BODY_W * 2 + gap} ${BODY_H}" role="img" aria-label="Muscles worked">` +
+      bodyFigure('front', lit, { colors, fillFor }) +
+      bodyFigure('back', lit, { x: BODY_W + gap, colors, fillFor }) +
+      '</svg>';
+    return wrap;
+  }
+
+  /** Statistics needs the Diet & Workout add-on: say so instead of an error. */
+  async function statsRender(build) {
+    try {
+      return await build();
+    } catch (err) {
+      if (err.details?.code !== 'fitness_addon_required') throw err;
+      return h(
+        'div',
+        { class: 'portal-error' },
+        h('p', {}, 'Statistics are part of Diet & Workout tracking.'),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => switchTab('diet') }, 'See how to get it'),
+      );
+    }
+  }
+
+  function openStatistics() {
+    openScreen({
+      title: 'Statistics',
+      render: () => statsRender(async () => statisticsOverview(await api.portal.workoutStats('week'))),
+    });
+  }
+
+  function statisticsOverview(stats) {
+    const active = stats.week.filter((d) => d.workouts || Object.keys(d.muscles).length);
+    if (!stats.week.some((d) => d.date === statsDay)) statsDay = active.at(-1)?.date ?? stats.today;
+
+    const strip = h('div', { class: 'portal-stats-days' });
+    const figure = h('div', { class: 'portal-stats-figure' });
+    const caption = h('p', { class: 'portal-stats-caption' });
+
+    const paint = () => {
+      const day = stats.week.find((d) => d.date === statsDay);
+      const trained = Object.entries(day.muscles).sort((a, b) => b[1] - a[1]);
+      const total = trained.reduce((sum, [, n]) => sum + n, 0);
+      strip.replaceChildren(
+        ...stats.week.map((d) => {
+          const when = statsDate(d.date);
+          return h(
+            'button',
+            {
+              class: `portal-stats-day${d.date === statsDay ? ' active' : ''}${d.date === stats.today ? ' is-today' : ''}`,
+              type: 'button',
+              'aria-pressed': String(d.date === statsDay),
+              onclick: () => {
+                statsDay = d.date;
+                paint();
+              },
+            },
+            h('small', {}, 'SMTWTFS'[when.getUTCDay()]),
+            h('strong', {}, String(when.getUTCDate())),
+            h('i', { class: d.workouts ? 'has-workout' : '' }),
+          );
+        }),
+      );
+      figure.replaceChildren(statsBodyPair(musclesWorked(trained.map(([group]) => group))));
+      if (total) {
+        const names = trained.slice(0, 4).map(([group]) => titleCase(group));
+        const more = trained.length > 4 ? ` +${trained.length - 4}` : '';
+        caption.textContent = `${names.join(' · ')}${more} — ${statsNoun(total, 'set')}`;
+      } else {
+        caption.textContent = day.workouts ? 'Workout logged' : day.date === stats.today ? 'Nothing logged yet today' : 'Rest day';
+      }
+    };
+    paint();
+
+    const row = (icon, tone, title, sub, onclick) => profileRow({ icon, tone, title, sub, onclick });
+    return h(
+      'div',
+      { class: 'portal-stats' },
+      h(
+        'div',
+        { class: 'portal-stats-head' },
+        h('h3', {}, 'Last 7 days body graph'),
+        h(
+          'button',
+          {
+            class: 'portal-stats-help',
+            type: 'button',
+            'aria-label': 'What is this?',
+            onclick: () =>
+              openModal({
+                title: 'Body graph',
+                body: h(
+                  'p',
+                  { class: 'muted', style: 'margin:0' },
+                  'Pick a day to see the muscles your working sets hit. Warm-up sets are not counted. A dot marks a day you logged a workout.',
+                ),
+              }),
+          },
+          renderIcon('info', { size: 18 }),
+        ),
+      ),
+      strip,
+      figure,
+      caption,
+      h('h3', { class: 'portal-prof-label' }, 'Advanced statistics'),
+      h(
+        'div',
+        { class: 'portal-prof-card' },
+        row('trendUp', 'orange', 'Set count per muscle group', 'Number of sets logged for each muscle group.', openSetCount),
+        row('target', 'purple', 'Muscle distribution (Chart)', 'Compare your current and previous muscle distributions.', openMuscleChart),
+        row('muscleArm', 'blue', 'Muscle distribution (Body)', 'Heat map of muscles worked.', openMuscleHeatmap),
+        row('dumbbell', 'green', 'Main exercises', 'List of exercises you do most often.', openMainExercises),
+        stats.leaderboard_enabled
+          ? row('trophy', 'orange', 'Leaderboard exercises', 'List of the leaderboard-eligible exercises.', openLeaderboardHub)
+          : null,
+        row('fileText', 'rose', 'Monthly report', 'Recap of your monthly workouts and statistics.', () => openMonthlyReport()),
+      ),
+    );
+  }
+
+  /** A sub-page with the range picker on top; `build(stats)` gives its body. */
+  function openStatsRanged(title, build) {
+    openScreen({
+      title,
+      onBack: openStatistics,
+      render: () =>
+        statsRender(async () => {
+          const wrap = h('div', { class: 'portal-stats' });
+          const paint = async () => {
+            const stats = await api.portal.workoutStats(statsRange);
+            wrap.replaceChildren(
+              lbSegment(STATS_RANGE_OPTIONS, statsRange, (key) => {
+                statsRange = key;
+                paint().catch((err) => toast(err.message || 'Could not load statistics', 'error'));
+              }, 'is-period portal-stats-range'),
+              ...build(stats),
+            );
+          };
+          await paint();
+          return wrap;
+        }),
+    });
+  }
+
+  const statsTotalLine = (stats) =>
+    h(
+      'p',
+      { class: 'portal-stats-total' },
+      h('strong', {}, statsNoun(stats.totals.sets, 'set')),
+      ` across ${statsNoun(stats.totals.workouts, 'workout')}`,
+    );
+
+  const statsDelta = (now, prev) => {
+    const diff = now - prev;
+    if (!diff) return null;
+    return h('em', { class: `portal-stats-delta ${diff > 0 ? 'is-up' : 'is-down'}` }, `${diff > 0 ? '+' : '−'}${Math.abs(diff).toLocaleString()}`);
+  };
+
+  function openSetCount() {
+    openStatsRanged('Set count per muscle', (stats) => {
+      const rows = stats.muscles.filter((m) => m.sets || m.prev_sets);
+      if (!rows.length) return [statsEmpty('No working sets in this period yet. Log a workout to see your set counts.')];
+      const max = Math.max(...rows.map((m) => Math.max(m.sets, m.prev_sets)));
+      return [
+        statsTotalLine(stats),
+        h(
+          'div',
+          { class: 'portal-stats-legend' },
+          h('span', {}, h('i', { class: 'is-now' }), 'This period'),
+          h('span', {}, h('i', { class: 'is-prev' }), capitalise(STATS_PREV_LABEL[stats.range])),
+        ),
+        h(
+          'div',
+          { class: 'portal-stats-bars' },
+          ...rows.map((m) =>
+            h(
+              'div',
+              { class: 'portal-stats-bar' },
+              h(
+                'div',
+                { class: 'portal-stats-bar-head' },
+                h('strong', {}, titleCase(m.group)),
+                h('span', {}, String(m.sets), statsDelta(m.sets, m.prev_sets)),
+              ),
+              h(
+                'div',
+                { class: 'portal-stats-bar-track' },
+                h('i', { class: 'is-prev', style: `width:${(m.prev_sets / max) * 100}%` }),
+                h('i', { class: 'is-now', style: `width:${(m.sets / max) * 100}%` }),
+              ),
+            ),
+          ),
+        ),
+      ];
+    });
+  }
+
+  /** Sets per radar region (Chest, Arms, Core, Shoulders, Back, Legs). */
+  const radarValues = (muscles, key) => {
+    const totals = new Map();
+    for (const m of muscles) {
+      const region = SPLIT_REGIONS[m.group];
+      if (region) totals.set(region, (totals.get(region) ?? 0) + m[key]);
+    }
+    return RADAR.map(([label]) => totals.get(label) ?? 0);
+  };
+
+  function openMuscleChart() {
+    openStatsRanged('Muscle distribution', (stats) => {
+      const now = radarValues(stats.muscles, 'sets');
+      const prev = radarValues(stats.muscles, 'prev_sets');
+      const shared = Math.max(...now, ...prev);
+      if (!shared) return [statsEmpty('No strength sets in this period or the one before it yet.')];
+
+      const size = 320;
+      const cx = size / 2;
+      const cy = size / 2;
+      const radius = 108;
+      const at = (r, deg) => {
+        const rad = (deg * Math.PI) / 180;
+        return [(cx + r * Math.cos(rad)).toFixed(1), (cy - r * Math.sin(rad)).toFixed(1)];
+      };
+      // radarPath scales to its own largest value; shrinking its radius by
+      // own/shared puts both periods on one scale so they compare honestly.
+      const outline = (values) => {
+        const own = Math.max(...values);
+        return own ? radarPath(values, { cx, cy, radius: (radius * own) / shared }) : null;
+      };
+      const rings = [1 / 3, 2 / 3, 1]
+        .map((f) => `<polygon class="rd-grid" points="${RADAR.map(([, deg]) => at(radius * f, deg).join(',')).join(' ')}"/>`)
+        .join('');
+      const spokes = RADAR.map(([, deg]) => {
+        const [x, y] = at(radius, deg);
+        return `<line class="rd-grid" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`;
+      }).join('');
+      const labels = RADAR.map(([label, deg]) => {
+        const [x, y] = at(radius + 22, deg);
+        const anchor = deg === 0 ? 'start' : deg === 180 ? 'end' : 'middle';
+        return `<text class="rd-label" x="${x}" y="${Number(y) + 4}" text-anchor="${anchor}">${label}</text>`;
+      }).join('');
+      const prevPath = outline(prev);
+      const nowPath = outline(now);
+      const chart = h('div', { class: 'portal-stats-radar' });
+      chart.innerHTML =
+        `<svg viewBox="-40 0 ${size + 80} ${size}" role="img" aria-label="Muscle distribution chart">` +
+        rings +
+        spokes +
+        (prevPath ? `<path class="rd-prev" d="${prevPath}"/>` : '') +
+        (nowPath ? `<path class="rd-now" d="${nowPath}"/>` : '') +
+        labels +
+        '</svg>';
+
+      const sumNow = now.reduce((a, b) => a + b, 0);
+      const sumPrev = prev.reduce((a, b) => a + b, 0);
+      const pct = (n, sum) => (sum ? `${Math.round((n / sum) * 100)}%` : '–');
+      const offChart = stats.muscles.filter((m) => !SPLIT_REGIONS[m.group] || !RADAR.some(([l]) => l === SPLIT_REGIONS[m.group]));
+      const offSets = offChart.reduce((sum, m) => sum + m.sets, 0);
+      return [
+        statsTotalLine(stats),
+        chart,
+        h(
+          'div',
+          { class: 'portal-stats-legend' },
+          h('span', {}, h('i', { class: 'is-now' }), 'This period'),
+          h('span', {}, h('i', { class: 'is-prev is-outline' }), capitalise(STATS_PREV_LABEL[stats.range])),
+        ),
+        h(
+          'div',
+          { class: 'portal-stats-table' },
+          h('div', { class: 'portal-stats-table-head' }, h('span', {}, 'Region'), h('span', {}, 'Now'), h('span', {}, 'Before')),
+          ...RADAR.map(([label], i) =>
+            h(
+              'div',
+              { class: 'portal-stats-table-row' },
+              h('strong', {}, label),
+              h('span', {}, `${now[i]} `, h('small', {}, pct(now[i], sumNow))),
+              h('span', {}, `${prev[i]} `, h('small', {}, pct(prev[i], sumPrev))),
+            ),
+          ),
+        ),
+        offSets
+          ? h('p', { class: 'portal-stats-note' }, `${statsNoun(offSets, 'set')} of cardio, full body or other moves are not on the chart.`)
+          : null,
+      ];
+    });
+  }
+
+  function openMuscleHeatmap() {
+    openStatsRanged('Muscle heat map', (stats) => {
+      const sets = Object.fromEntries(stats.muscles.map((m) => [m.group, m.sets]));
+      const fullBody = sets.full_body ?? 0;
+      // A full-body move works everything a little: it warms every group.
+      const heat = (group) => (sets[group] ?? 0) + fullBody;
+      const drawn = MUSCLE_KEYS.filter((g) => !['cardio', 'full_body', 'other'].includes(g));
+      const max = Math.max(0, ...drawn.map(heat));
+      if (!max) return [statsEmpty('No muscle work in this period yet. Log a workout to light up the map.')];
+
+      const { brand, muscleRgb } = statsBodyColors();
+      const LEVELS = [0.3, 0.55, 0.8, 1];
+      const mix = (t) => `rgb(${muscleRgb.map((c, i) => Math.round(c + (brand[i] - c) * t)).join(',')})`;
+      const level = (n) => LEVELS[Math.min(LEVELS.length - 1, Math.floor((n / max) * LEVELS.length - 1e-9))];
+      const fillFor = (group) => (heat(group) > 0 ? mix(level(heat(group))) : null);
+
+      const ranked = drawn.filter((g) => sets[g]).sort((a, b) => sets[b] - sets[a]);
+      return [
+        statsTotalLine(stats),
+        statsBodyPair(new Set(), fillFor),
+        h(
+          'div',
+          { class: 'portal-stats-heatscale' },
+          h('span', {}, 'Fewer sets'),
+          ...LEVELS.map((t) => h('i', { style: `background:${mix(t)}` })),
+          h('span', {}, 'More sets'),
+        ),
+        ranked.length
+          ? h(
+              'div',
+              { class: 'portal-stats-chips' },
+              ...ranked.map((g) => h('span', { class: 'portal-stats-chip' }, h('i', { style: `background:${mix(level(heat(g)))}` }), `${titleCase(g)} · ${sets[g]}`)),
+            )
+          : null,
+        fullBody ? h('p', { class: 'portal-stats-note' }, `Includes ${statsNoun(fullBody, 'full-body set')}, counted towards every muscle.`) : null,
+      ];
+    });
+  }
+
+  function openMainExercises() {
+    openScreen({
+      title: 'Main exercises',
+      subtitle: 'The exercises you do most often',
+      onBack: openStatistics,
+      render: () =>
+        statsRender(async () => {
+          const { items } = await api.portal.mainExercises();
+          if (!items.length) return statsEmpty('Log a workout and the exercises you do most will show up here.');
+          return h(
+            'div',
+            { class: 'portal-stats portal-stats-exlist' },
+            ...items.map((ex, i) => {
+              const item = { ...ex, name: ex.exercise_name };
+              return h(
+                'button',
+                { class: 'portal-stats-ex', type: 'button', onclick: () => openExerciseDetail(item, { tab: 'history' }) },
+                h('span', { class: 'portal-stats-ex-rank' }, String(i + 1)),
+                pickerThumb(item),
+                h(
+                  'span',
+                  { class: 'portal-stats-ex-text' },
+                  h('strong', {}, ex.exercise_name),
+                  h(
+                    'small',
+                    {},
+                    [
+                      statsNoun(ex.sessions, 'workout'),
+                      statsNoun(ex.sets, 'set'),
+                      ex.best_weight_kg > 0 ? `best ${weightLabel(ex.best_weight_kg)}` : null,
+                    ].filter(Boolean).join(' · '),
+                  ),
+                ),
+                renderIcon('chevronRight', { size: 16 }),
+              );
+            }),
+          );
+        }),
+    });
+  }
+
+  function openMonthlyReport(month = statsMonth) {
+    openScreen({
+      title: 'Monthly report',
+      onBack: openStatistics,
+      render: () =>
+        statsRender(async () => {
+          const report = await api.portal.monthlyReport(month ?? undefined);
+          statsMonth = report.month;
+          return monthlyReportBody(report);
+        }),
+    });
+  }
+
+  function monthlyReportBody(r) {
+    const monthName = (m) => statsDate(`${m}-01`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const t = r.totals;
+    const p = r.previous;
+
+    const nav = h(
+      'div',
+      { class: 'portal-stats-monthnav' },
+      h(
+        'button',
+        { type: 'button', 'aria-label': 'Previous month', disabled: !r.has_earlier, onclick: () => openMonthlyReport(r.prev_month) },
+        renderIcon('chevronLeft', { size: 20 }),
+      ),
+      h('strong', {}, monthName(r.month)),
+      h(
+        'button',
+        { type: 'button', 'aria-label': 'Next month', disabled: !r.next_month, onclick: () => openMonthlyReport(r.next_month) },
+        renderIcon('chevronRight', { size: 20 }),
+      ),
+    );
+
+    if (!t.workouts) {
+      return h(
+        'div',
+        { class: 'portal-stats' },
+        nav,
+        statsEmpty(r.next_month ? 'No workouts logged this month.' : 'No workouts logged this month yet. Your recap builds up as you train.'),
+      );
+    }
+
+    const tile = (icon, label, value, delta) =>
+      h(
+        'div',
+        { class: 'portal-stats-tile' },
+        renderIcon(icon, { size: 18 }),
+        h('strong', {}, value),
+        h('span', {}, label, delta),
+      );
+    const tonnes = (kg) => `${toDisplayWeight(Math.round(kg)).toLocaleString()} ${weightUnit.get()}`;
+
+    // The month as a calendar, Sunday first like the 7-day strip.
+    const trainedOn = new Set(r.days.map((d) => d.date));
+    const lead = statsDate(r.from).getUTCDay();
+    const daysIn = statsDate(r.to).getUTCDate();
+    const cells = [
+      ...'SMTWTFS'.split('').map((d) => h('b', {}, d)),
+      ...Array.from({ length: lead }, () => h('span', { class: 'is-blank' })),
+      ...Array.from({ length: daysIn }, (_, i) => {
+        const iso = `${r.month}-${String(i + 1).padStart(2, '0')}`;
+        return h('span', { class: trainedOn.has(iso) ? 'is-trained' : '' }, String(i + 1));
+      }),
+    ];
+
+    const maxMuscle = Math.max(1, ...r.muscles.map((m) => m.sets));
+    const best = r.best_workout;
+    return h(
+      'div',
+      { class: 'portal-stats' },
+      nav,
+      h(
+        'p',
+        { class: 'portal-stats-hero' },
+        `You trained on ${statsNoun(t.active_days, 'day')} in ${monthName(r.month).split(' ')[0]}`,
+        p.workouts ? ` — ${t.workouts >= p.workouts ? 'up' : 'down'} from ${statsNoun(p.workouts, 'workout')} the month before.` : '.',
+      ),
+      h(
+        'div',
+        { class: 'portal-stats-tiles' },
+        tile('dumbbell', 'Workouts', String(t.workouts), statsDelta(t.workouts, p.workouts)),
+        tile('timer', 'Time', workoutTimeLabel(t.duration_seconds), null),
+        tile('weight', 'Volume', tonnes(t.volume_kg), null),
+        tile('refreshCw', 'Sets', t.sets.toLocaleString(), statsDelta(t.sets, p.sets)),
+        tile('activity', 'Reps', t.reps.toLocaleString(), null),
+        tile('trophy', 'Records', String(t.prs), null),
+      ),
+      h('h3', { class: 'portal-prof-label' }, 'Workout days'),
+      h('div', { class: 'portal-stats-cal' }, ...cells),
+      r.muscles.length ? h('h3', { class: 'portal-prof-label' }, 'Muscles trained') : null,
+      r.muscles.length
+        ? h(
+            'div',
+            { class: 'portal-stats-bars' },
+            ...r.muscles.slice(0, 8).map((m) =>
+              h(
+                'div',
+                { class: 'portal-stats-bar' },
+                h('div', { class: 'portal-stats-bar-head' }, h('strong', {}, titleCase(m.group)), h('span', {}, statsNoun(m.sets, 'set'))),
+                h('div', { class: 'portal-stats-bar-track' }, h('i', { class: 'is-now', style: `width:${(m.sets / maxMuscle) * 100}%` })),
+              ),
+            ),
+          )
+        : null,
+      r.exercises.length ? h('h3', { class: 'portal-prof-label' }, 'Top exercises') : null,
+      r.exercises.length
+        ? h(
+            'div',
+            { class: 'portal-stats-exlist' },
+            ...r.exercises.map((ex, i) => {
+              const item = { ...ex, name: ex.exercise_name };
+              return h(
+                'button',
+                { class: 'portal-stats-ex', type: 'button', onclick: () => openExerciseDetail(item, { tab: 'history' }) },
+                h('span', { class: 'portal-stats-ex-rank' }, String(i + 1)),
+                pickerThumb(item),
+                h(
+                  'span',
+                  { class: 'portal-stats-ex-text' },
+                  h('strong', {}, ex.exercise_name),
+                  h('small', {}, [statsNoun(ex.sets, 'set'), ex.best_weight_kg > 0 ? `best ${weightLabel(ex.best_weight_kg)}` : null].filter(Boolean).join(' · ')),
+                ),
+                renderIcon('chevronRight', { size: 16 }),
+              );
+            }),
+          )
+        : null,
+      best && best.total_volume_kg > 0 ? h('h3', { class: 'portal-prof-label' }, 'Biggest workout') : null,
+      best && best.total_volume_kg > 0
+        ? h(
+            'button',
+            {
+              class: 'portal-lb-entry',
+              type: 'button',
+              onclick: async () => {
+                try {
+                  const full = await api.portal.workoutLog(best.id);
+                  openWorkoutLogDetail(full, () => openMonthlyReport(r.month));
+                } catch (err) {
+                  toast(err.message || 'Could not open that workout', 'error');
+                }
+              },
+            },
+            h('span', { class: 'portal-lb-entry-icon' }, renderIcon('trophy', { size: 20 })),
+            h(
+              'span',
+              { class: 'portal-lb-entry-text' },
+              h('strong', {}, best.workout_name),
+              h('span', {}, `${date(best.log_date)} · ${tonnes(best.total_volume_kg)} · ${workoutTimeLabel(best.duration_seconds)}`),
+            ),
+            renderIcon('chevronRight', { size: 18 }),
+          )
+        : null,
+    );
+  }
+
   function openWorkoutLogDetail(log, onDeleted) {
     const byExercise = setsByExercise(log.sets);
     const share = () => shareWorkoutLog(log);
@@ -13512,6 +14370,21 @@ function renderPortalApp(ctx, initialMe) {
             ),
           ]),
     );
+
+    // Statistics: a gym's members only — the study apps have no workouts.
+    if (!isLibrary()) {
+      body.append(
+        h('h3', { class: 'portal-prof-label' }, 'Training'),
+        h(
+          'div',
+          { class: 'portal-prof-card' },
+          profileRow({
+            icon: 'barChart', tone: 'blue', title: 'Statistics',
+            sub: 'Body graph, muscle distribution and monthly report', onclick: openStatistics,
+          }),
+        ),
+      );
+    }
 
     const ordersSlot = h('div', { class: 'portal-prof-orders', hidden: true });
     body.append(ordersSlot);

@@ -76,11 +76,13 @@ export function musclesWorked(groups) {
  *   lit     a Set of muscle groups to colour (see musclesWorked)
  *   colors  { skin, muscle, accent, line }
  */
-export function bodyFigure(side, lit, { x = 0, y = 0, height = BODY_H, colors }) {
+export function bodyFigure(side, lit, { x = 0, y = 0, height = BODY_H, colors, fillFor = null }) {
   const scale = height / BODY_H;
   const [paired, center] = side === 'back' ? [BACK_PAIRED, BACK_CENTER] : [FRONT_PAIRED, FRONT_CENTER];
+  // fillFor(group) → a colour, or null for the plain muscle colour: a heat map
+  // shades each group by how much it was trained instead of on/off.
   const shape = ([group, d]) => {
-    const fill = !group ? colors.skin : lit.has(group) ? colors.accent : colors.muscle;
+    const fill = !group ? colors.skin : (fillFor?.(group) ?? (lit.has(group) ? colors.accent : colors.muscle));
     return `<path d="${d}" fill="${fill}"/>`;
   };
   const left = paired.map(shape).join('');

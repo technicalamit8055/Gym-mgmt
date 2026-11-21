@@ -460,6 +460,8 @@ const ICONS = {
   checkCircle: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'm9 11 3 3L22 4'],
   fileText: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M16 13H8', 'M16 17H8', 'M10 9H8'],
   xCircle: [{ tag: 'circle', cx: 12, cy: 12, r: 10 }, 'm15 9-6 6', 'm9 9 6 6'],
+  // A blank page with its bottom-right corner folded: the session note.
+  notePage: ['M7 3h10a3 3 0 0 1 3 3v9l-6 6H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z', 'M20 15h-4a2 2 0 0 0-2 2v4'],
   ban: [{ tag: 'circle', cx: 12, cy: 12, r: 10 }, 'm4.9 4.9 14.2 14.2'],
   pause: [
     { tag: 'rect', x: 6, y: 4, width: 4, height: 16, rx: 1 },
@@ -1193,11 +1195,7 @@ export function toast(message, kind = 'success') {
     h('span', { class: 'toast-text' }, message),
   );
   document.getElementById('toasts').append(node);
-  setTimeout(() => {
-    node.style.opacity = '0';
-    node.style.transition = 'opacity .3s';
-    setTimeout(() => node.remove(), 300);
-  }, kind === 'error' ? 6000 : 3200);
+  setTimeout(() => removeAnimated(node, 'leaving', 300), kind === 'error' ? 6000 : 3200);
 }
 
 /* -------------------------------------------------------------- back stack */
@@ -1307,16 +1305,106 @@ export function handleBackButton() {
 
 let modalCount = 0;
 
+/* ------------------------------------------------------------------ motion */
+
+const REVEAL_EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+const lastReveal = new WeakMap();
+
+/** Fades (and, where it is safe, lifts) an element in. */
+export function revealElement(el, { duration = 240, distance = 8 } = {}) {
+  if (!el || typeof el.animate !== 'function' || prefersReducedMotion()) return;
+  if (!el.isConnected || !el.getClientRects().length) return; // Still hidden by an ancestor.
+  // Something toggled on and off in quick succession (a ticking timer row)
+  // shouldn't flicker every time it comes back.
+  const now = performance.now();
+  if (now - (lastReveal.get(el) ?? -1e9) < 600) return;
+  lastReveal.set(el, now);
+  const style = getComputedStyle(el);
+  // A transform of our own would fight one the element already has (a
+  // translate(-50%) centring) and briefly trap fixed-position children.
+  const lift = distance && style.transform === 'none' && style.position !== 'fixed' && style.display !== 'inline';
+  el.animate(
+    lift
+      ? [{ opacity: 0, transform: `translateY(${distance}px)` }, { opacity: 1, transform: 'none' }]
+      : [{ opacity: 0 }, { opacity: 1 }],
+    { duration, easing: REVEAL_EASE },
+  );
+}
+
+let motionInstalled = false;
+
+/**
+ * App-wide "nothing snaps open": anything that goes from hidden to shown —
+ * a pane un-hidden with the `.hidden` class or the `hidden` attribute, a
+ * <details> expanding — eases in, without every view having to ask for it.
+ * Dialogs, sheets, toasts, tabs and pushed screens have their own CSS motion.
+ */
+export function installMotion() {
+  if (motionInstalled || typeof MutationObserver !== 'function' || !document.body) return;
+  motionInstalled = true;
+  const wasHidden = (record) => {
+    const el = record.target;
+    if (record.attributeName === 'hidden') return record.oldValue !== null && !el.hidden;
+    return /(^|\s)hidden(\s|$)/.test(record.oldValue || '') && !el.classList.contains('hidden');
+  };
+  new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.target.nodeType === 1 && wasHidden(record)) revealElement(record.target);
+    }
+  }).observe(document.body, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'hidden'] });
+
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      const el = event.target;
+      if (el.tagName !== 'DETAILS' || !el.open) return;
+      for (const child of el.children) if (child.tagName !== 'SUMMARY') revealElement(child, { distance: 6 });
+    },
+    true,
+  );
+}
+
+/** True when the user (or the phone's "remove animations") asked for less motion. */
+export function prefersReducedMotion() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Plays an element's exit animation (the `.closing` / `.leaving` class CSS
+ * gives it) and removes it afterwards. The timeout is the safety net for an
+ * animation that never fires its end event (display:none, a hidden tab).
+ */
+export function removeAnimated(node, className = 'closing', fallbackMs = 320) {
+  if (!node || !node.isConnected) return;
+  if (prefersReducedMotion()) {
+    node.remove();
+    return;
+  }
+  node.classList.add(className);
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    node.remove();
+  };
+  node.addEventListener('animationend', (event) => event.target === node && finish());
+  setTimeout(finish, fallbackMs);
+}
+
 function dismissModal(backdrop) {
+  if (backdrop.classList.contains('closing')) return;
   removeBackLayer(backdrop.backLayer);
   if (backdrop.onCloseCallback) backdrop.onCloseCallback();
-  backdrop.remove();
   modalCount--;
+  removeAnimated(backdrop, 'closing', 340);
 }
 
 export function closeModal() {
   const root = document.getElementById('modal-root');
-  const last = root.lastElementChild;
+  // A dialog still playing its close animation is already gone as far as
+  // callers are concerned, so "close the top one" skips past it.
+  const open = [...root.children].filter((el) => !el.classList.contains('closing'));
+  const last = open[open.length - 1];
   if (last) dismissModal(last);
 }
 

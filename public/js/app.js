@@ -17,6 +17,7 @@ import {
   closeModal,
   h,
   handleBackButton,
+  installMotion,
   isFullscreen,
   openModal,
   renderIcon,
@@ -1070,6 +1071,7 @@ function renderBootFailure(err) {
 }
 
 async function boot() {
+  installMotion();
   try {
     platform = await loadPlatformContext();
     // The real fix for a currency that used to come from /api/health, which

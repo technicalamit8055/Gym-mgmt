@@ -259,36 +259,113 @@ export function leaderboardHub({ metric, period, viewerId }) {
   });
 }
 
+/** The member as others see them: nickname or "Rahul V.", and their photo. */
+function publicIdentity(id) {
+  const m = get(
+    `SELECT m.id AS member_id, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL}, soc.display_name
+     FROM members m LEFT JOIN member_social soc ON soc.member_id = m.id ${PHOTO_JOIN} WHERE m.id = ?`,
+    [id],
+  );
+  const { first_name, last_name, display_name, ...rest } = withPhotoUrl(m, 'member_id');
+  return { member_id: rest.member_id, photo_url: rest.photo_url, name: display_name || defaultDisplayName({ first_name, last_name }) };
+}
+
+const isVisible = (memberId) =>
+  get(
+    `SELECT CASE WHEN ${visibleSql()} THEN 1 ELSE 0 END AS visible
+     FROM members m LEFT JOIN member_social soc ON soc.member_id = m.id WHERE m.id = ?`,
+    [memberId],
+  )?.visible === 1;
+
 /**
- * Head-to-head on one exercise. `gap_pct` is how far behind the viewer is on
- * each metric (negative when ahead), the way Hevy's "↓ 66%" reads: 22 vs 65 is
- * 66% short. "Stronger" goes by estimated 1RM, the fairest single number.
+ * Members the viewer can pick to compare with: everyone on the boards, most
+ * recently active first. `q` matches only the name others see, so searching
+ * can't reveal who is behind a nickname.
+ */
+export function comparableMembers(viewerId, q = '') {
+  const rows = all(
+    `SELECT m.id AS member_id, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL}, soc.display_name,
+            (SELECT MAX(l.log_date) FROM workout_logs l WHERE l.member_id = m.id) AS last_workout,
+            (SELECT COUNT(*) FROM workout_logs l WHERE l.member_id = m.id) AS workouts
+     FROM members m
+     LEFT JOIN member_social soc ON soc.member_id = m.id
+     ${PHOTO_JOIN}
+     WHERE ${visibleSql()} AND m.id != ?
+     ORDER BY last_workout IS NULL, last_workout DESC, m.id`,
+    [viewerId],
+  );
+  const needle = String(q).trim().toLowerCase();
+  return rows
+    .map((row) => {
+      const { first_name, last_name, display_name, ...rest } = withPhotoUrl(row, 'member_id');
+      return {
+        member_id: rest.member_id,
+        name: display_name || defaultDisplayName({ first_name, last_name }),
+        photo_url: rest.photo_url,
+        last_workout: rest.last_workout,
+        workouts: rest.workouts,
+      };
+    })
+    .filter((row) => !needle || row.name.toLowerCase().includes(needle))
+    .slice(0, 100);
+}
+
+/** Weighted exercises both members have logged in the period, the one either
+ * did most recently first: that's the comparison they most likely want. */
+export function sharedExercises(viewerId, otherId, period) {
+  const params = [viewerId, otherId];
+  let dateClause = '';
+  const since = periodStart(period);
+  if (since) {
+    dateClause = 'AND l.log_date >= ?';
+    params.push(since);
+  }
+  const library = new Map(all('SELECT name, muscle_group, equipment FROM exercise_library').map((e) => [e.name.toLowerCase(), e]));
+  return all(
+    `SELECT MIN(s.exercise_name) AS exercise_name, MAX(l.log_date) AS last_date, MAX(l.id) AS last_log
+     FROM workout_log_sets s JOIN workout_logs l ON l.id = s.log_id
+     WHERE l.member_id IN (?, ?) AND ${QUALIFYING} ${dateClause}
+     GROUP BY s.exercise_name COLLATE NOCASE
+     HAVING COUNT(DISTINCT l.member_id) = 2
+     ORDER BY last_date DESC, last_log DESC
+     LIMIT 60`,
+    params,
+  ).map((r) => {
+    const lib = library.get(r.exercise_name.toLowerCase());
+    return { exercise_name: r.exercise_name, muscle_group: lib?.muscle_group ?? null, equipment: lib?.equipment ?? null };
+  });
+}
+
+/**
+ * Head-to-head. `gap_pct` is how far behind the viewer is on each metric
+ * (negative when ahead), the way Hevy's "↓ 66%" reads: 22 vs 65 is 66% short.
+ * "Stronger" goes by estimated 1RM, the fairest single number.
+ *
+ * With no `exerciseName`, the most recent exercise they share is used; with
+ * none shared, `exercise_name` is null and the screen says so.
  */
 export function compareMembers(exerciseName, { viewerId, otherId, period }) {
-  const rows = bestsFor(exerciseName, { since: periodStart(period), memberIds: [viewerId, otherId] });
-  const other = get(
-    `SELECT m.id, CASE WHEN ${visibleSql()} THEN 1 ELSE 0 END AS visible
-     FROM members m LEFT JOIN member_social soc ON soc.member_id = m.id WHERE m.id = ?`,
-    [otherId],
-  );
-  if (!other || other.visible !== 1) return null;
+  if (!isVisible(otherId)) return null;
+  const shared = sharedExercises(viewerId, otherId, period);
+  const exercise = exerciseName || shared[0]?.exercise_name || null;
+  const lib = exercise
+    ? (shared.find((e) => e.exercise_name.toLowerCase() === exercise.toLowerCase()) ??
+      get('SELECT name AS exercise_name, muscle_group, equipment FROM exercise_library WHERE name = ? COLLATE NOCASE', [exercise]) ?? {
+        exercise_name: exercise,
+      })
+    : null;
 
-  const blank = (id) => {
-    const m = get(`SELECT m.id AS member_id, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL},
-                          soc.display_name
-                   FROM members m LEFT JOIN member_social soc ON soc.member_id = m.id ${PHOTO_JOIN} WHERE m.id = ?`, [id]);
-    const { first_name, last_name, display_name, ...rest } = withPhotoUrl(m, 'member_id');
-    return { ...rest, name: display_name || defaultDisplayName({ first_name, last_name }), heaviest_kg: 0, e1rm_kg: 0, volume_kg: 0 };
-  };
+  const rows = exercise ? bestsFor(exercise, { since: periodStart(period), memberIds: [viewerId, otherId] }) : [];
   const pick = (id) => {
-    const row = rows.find((r) => r.member_id === id) ?? blank(id);
+    const row = rows.find((r) => r.member_id === id);
+    const who = row ?? publicIdentity(id);
     return {
-      member_id: row.member_id,
-      name: row.name,
-      photo_url: row.photo_url,
-      heaviest_kg: row.heaviest_kg,
-      e1rm_kg: row.e1rm_kg,
-      volume_kg: row.volume_kg,
+      member_id: who.member_id,
+      name: who.name,
+      photo_url: who.photo_url,
+      heaviest_kg: row?.heaviest_kg ?? 0,
+      e1rm_kg: row?.e1rm_kg ?? 0,
+      volume_kg: row?.volume_kg ?? 0,
     };
   };
   const me = pick(viewerId);
@@ -301,18 +378,32 @@ export function compareMembers(exerciseName, { viewerId, otherId, period }) {
   let stronger = null;
   if (me.e1rm_kg !== them.e1rm_kg) stronger = me.e1rm_kg > them.e1rm_kg ? 'me' : 'them';
 
+  // Both rows of this exercise's board (heaviest weight), for the compact
+  // leaderboard under the bars.
+  let board = null;
+  if (exercise) {
+    const full = exerciseLeaderboard(exercise, { metric: 'heaviest', period, viewerId });
+    board = { total: full.total, them: full.items.find((r) => r.member_id === otherId) ?? null, me: full.me };
+  }
+
   return {
-    exercise_name: exerciseName,
+    exercise_name: exercise,
+    muscle_group: lib?.muscle_group ?? null,
+    equipment: lib?.equipment ?? null,
     period,
     me,
     them,
     stronger,
-    metrics: LEADERBOARD_METRICS.map((metric) => ({
-      metric,
-      mine: me[`${metric}_kg`],
-      theirs: them[`${metric}_kg`],
-      gap_pct: gap(me[`${metric}_kg`], them[`${metric}_kg`]),
-    })),
+    shared_exercises: shared,
+    board,
+    metrics: exercise
+      ? LEADERBOARD_METRICS.map((metric) => ({
+          metric,
+          mine: me[`${metric}_kg`],
+          theirs: them[`${metric}_kg`],
+          gap_pct: gap(me[`${metric}_kg`], them[`${metric}_kg`]),
+        }))
+      : [],
   };
 }
 

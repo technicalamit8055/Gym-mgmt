@@ -1016,10 +1016,14 @@ export const api = {
     personalRecords: () => request('GET', '/portal/workouts/prs', undefined, { member: true }),
     exercises: (params) => request('GET', `/portal/workouts/exercises${query(params)}`, undefined, { member: true }),
     exerciseHistory: (name) => request('GET', `/portal/workouts/exercise-history${query({ name })}`, undefined, { member: true }),
+    workoutStats: (range) => request('GET', `/portal/workouts/stats${query({ range })}`, undefined, { member: true }),
+    mainExercises: () => request('GET', '/portal/workouts/stats/exercises', undefined, { member: true }),
+    monthlyReport: (month) => request('GET', `/portal/workouts/stats/monthly${query({ month })}`, undefined, { member: true }),
     leaderboardSettings: () => request('GET', '/portal/leaderboard/settings', undefined, { member: true }),
     saveLeaderboardSettings: (data) => request('PUT', '/portal/leaderboard/settings', data, { member: true }),
     leaderboardHub: (params) => request('GET', `/portal/leaderboard/hub${query(params)}`, undefined, { member: true }),
     leaderboard: (params) => request('GET', `/portal/leaderboard${query(params)}`, undefined, { member: true }),
+    leaderboardMembers: (params) => request('GET', `/portal/leaderboard/members${query(params)}`, undefined, { member: true }),
     leaderboardCompare: (params) => request('GET', `/portal/leaderboard/compare${query(params)}`, undefined, { member: true }),
     // Ask Coach (public/js/coach.js): whether this gym has it and how many
     // questions are left today, and one question with the live session.

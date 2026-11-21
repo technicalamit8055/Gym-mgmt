@@ -45,7 +45,7 @@ const COMPARISONS = [
 
 /** The radar's six regions, at the angle Hevy draws each (degrees, counter-
  * clockwise from the right). Cardio and full-body have no spoke. */
-const RADAR = [
+export const RADAR = [
   ['Chest', 0],
   ['Arms', 60],
   ['Core', 120],
