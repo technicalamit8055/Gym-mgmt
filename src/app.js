@@ -53,6 +53,7 @@ import { deviceAttendanceRoutes } from './routes/deviceAttendance.js';
 import { deviceRoutes } from './routes/devices.js';
 import { requireActiveSubscription, resolveTenant } from './tenant.js';
 import { startReceptionists } from './receptionists.js';
+import { changelogEntries } from './changelog.js';
 
 export function createApp() {
   // The WhatsApp receptionists (CoachBook's admissions assistant, GymBook's
@@ -124,6 +125,13 @@ export function createApp() {
   // against a Host header that doesn't resolve to any gym.
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
+  });
+
+  // The product changelog (changelog.json, kept up to date by the git hook in
+  // .githooks/) — the same for every gym, and public, so ahead of the tenant.
+  app.get('/api/changelog', (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.json({ entries: changelogEntries() });
   });
 
   // Asked by the TLS-terminating proxy, not a browser, before it requests a

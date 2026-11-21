@@ -14346,3 +14346,46 @@ button.portal-cmp-exercise { width: 100%; border: 0; background: transparent; co
   .portal-stats-tiles { grid-template-columns: repeat(2, 1fr); }
   .portal-stats-days { gap: 4px; }
 }
+
+/* ------------------------------------------------------------- changelog
+   "What's new" (staff app) and the public #/changelog — views/changelog.js. */
+.nav-link.has-unseen::after {
+  content: ''; margin-left: auto;
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--brand); box-shadow: 0 0 8px var(--brand);
+}
+.cl-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.cl-filters .btn.active {
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+  color: var(--text);
+}
+.cl-count { margin-left: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cl-month + .cl-month { margin-top: 26px; }
+.cl-month h2 {
+  margin: 0 0 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--muted);
+}
+.cl-group { list-style: none; margin: 0; padding: 0; }
+.cl-entry {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px;
+  padding: 12px 0; border-top: 1px solid var(--border);
+}
+.cl-date { font-size: 12.5px; color: var(--muted); padding-top: 3px; font-variant-numeric: tabular-nums; }
+.cl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cl-new-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); }
+.cl-title { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.cl-details { margin: 6px 0 0; font-size: 13.5px; line-height: 1.55; }
+.cl-hero { max-width: 760px; margin: 0 auto; padding: clamp(32px, 7vw, 72px) 16px 8px; }
+.cl-hero h1 { margin: 0 0 8px; font-size: clamp(30px, 5vw, 44px); letter-spacing: -0.02em; }
+.cl-hero p { margin: 0; font-size: 15.5px; }
+.cl-main { max-width: 760px; margin: 0 auto; padding: 24px 16px 0; }
+@media (max-width: 520px) {
+  .cl-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+.cl-products { font-size: 12px; color: var(--muted); }
+.cl-products-tabs { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.cl-products-tabs .btn { gap: 6px; }
+.cl-popup .cl-entry:first-child { border-top: 0; padding-top: 4px; }
+.cl-more { list-style: none; padding: 10px 0 0; border-top: 1px solid var(--border); font-size: 13px; }
+.cl-page .landing-top .spacer { flex: 1; }

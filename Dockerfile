@@ -8,6 +8,7 @@ RUN npm ci --omit=dev
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts
+COPY changelog.json ./
 
 ENV NODE_ENV=production
 ENV PORT=3000

@@ -73,6 +73,7 @@ import { renderFitnessPlans } from './views/fitnessPlans.js';
 import { renderPortal } from './views/portal.js';
 import { renderFindGym } from './views/findGym.js';
 import { coachingNav, coachingRoutes, coachingTabs } from './views/coaching/routes.js';
+import { renderPublicChangelog, renderWhatsNew, showWhatsNewPopup, unseenChanges } from './views/changelog.js';
 
 /**
  * Built by buildNav()/buildRoutes(), called from boot() once the vertical is
@@ -111,6 +112,7 @@ function buildNav() {
       { path: '/staff', label: t('staff'), icon: 'staff' },
       { path: '/templates', label: 'Print templates', icon: 'print', roles: ['admin', 'manager'] },
       { path: '/settings', label: t('settings'), icon: 'settings' },
+      { path: '/whats-new', label: "What's new", icon: 'sparkle' },
     ];
   }
   return [
@@ -140,6 +142,7 @@ function buildNav() {
     { path: '/staff', label: 'Staff', icon: 'staff' },
     { path: '/templates', label: 'Print templates', icon: 'print', roles: ['admin', 'manager'] },
     { path: '/settings', label: 'Gym settings', icon: 'settings' },
+    { path: '/whats-new', label: "What's new", icon: 'sparkle' },
   ];
 }
 
@@ -192,6 +195,14 @@ function buildRoutes() {
       icon: 'settings',
       subtitle: `Manage your ${isLibrary() ? 'library' : 'gym'} details, appearance and system preferences`,
       view: renderSettings,
+    },
+    {
+      pattern: /^\/whats-new$/,
+      title: "What's new",
+      icon: 'sparkle',
+      iconTone: 'blue',
+      subtitle: 'New features, improvements and fixes, newest first',
+      view: renderWhatsNew,
     },
   ];
   if (isCoaching()) {
@@ -286,6 +297,8 @@ const PUBLIC_ROUTES = [
   { pattern: /^\/portal\/find-gym$/, title: 'Find your gym', view: renderFindGym, platformOwned: true },
   { pattern: /^\/portal\/login$/, title: 'Member Sign in', view: renderPortal },
   { pattern: /^\/portal(\/.*)?$/, title: 'Member Portal', view: renderPortal },
+  // The product changelog, linked from the landing footer.
+  { pattern: /^\/changelog(\?|$)/, title: 'Changelog', view: renderPublicChangelog, platformOwned: true },
   SITE_ROUTE,
 ];
 
@@ -577,6 +590,22 @@ function renderShell() {
       ),
     );
   }
+
+  // Something shipped since "What's new" was last opened: a dot on its link,
+  // and once, a short card listing it. Best-effort — a failed fetch shows
+  // neither. The card waits for the first screen to settle, and never covers
+  // a dialog the user already has open.
+  unseenChanges()
+    .then((unseen) => {
+      if (!unseen.length || currentPath().startsWith('/whats-new')) return;
+      nav.querySelector('.nav-link[data-path="/whats-new"]')?.classList.add('has-unseen');
+      setTimeout(() => {
+        const busy = document.getElementById('modal-root')?.children.length;
+        if (!nav.isConnected || busy || currentPath().startsWith('/whats-new')) return;
+        showWhatsNewPopup(unseen, { navigate });
+      }, 1500);
+    })
+    .catch(() => {});
 
   // Hidden until a browser reports an install is possible — the subscription
   // is also what un-hides it if Chrome fires its prompt after the shell is

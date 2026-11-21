@@ -54,6 +54,7 @@ export function coachingNav() {
     { path: '/staff', label: 'Staff accounts', icon: 'staff' },
     { path: '/templates', label: 'Print templates', icon: 'print', roles: ['admin', 'manager'] },
     { path: '/settings', label: t('settings'), icon: 'settings' },
+    { path: '/whats-new', label: "What's new", icon: 'sparkle' },
   ];
 }
 

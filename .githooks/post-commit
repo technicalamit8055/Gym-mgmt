@@ -1,0 +1,21 @@
+#!/bin/sh
+# Adds the commit just made to changelog.json and folds that into the same
+# commit (see scripts/changelog.js). Never blocks or fails a commit.
+
+# The amend below runs this hook again; stop there.
+[ -n "$GYMVYM_CHANGELOG_HOOK" ] && exit 0
+
+# Mid-rebase/cherry-pick an amend would rewrite the wrong commit.
+gitdir=$(git rev-parse --git-dir)
+if [ -d "$gitdir/rebase-merge" ] || [ -d "$gitdir/rebase-apply" ] || [ -f "$gitdir/CHERRY_PICK_HEAD" ] || [ -f "$gitdir/MERGE_HEAD" ]; then
+  exit 0
+fi
+
+command -v node >/dev/null 2>&1 || exit 0
+node scripts/changelog.js --quiet || exit 0
+
+if ! git diff --quiet -- changelog.json 2>/dev/null || ! git ls-files --error-unmatch changelog.json >/dev/null 2>&1; then
+  git add changelog.json
+  GYMVYM_CHANGELOG_HOOK=1 git commit --amend --no-edit --no-verify -q
+fi
+exit 0

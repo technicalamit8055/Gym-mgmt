@@ -509,6 +509,8 @@ export const api = {
   // Platform: onboarding and the gym's own account. `anonymous` on the three
   // public ones so a stale token from a previous gym can't turn a signed-out
   // page into a 401 redirect loop.
+  // The product changelog — platform-wide and public (src/app.js).
+  changelog: () => request('GET', '/changelog', undefined, { anonymous: true, root: true }),
   tenantContext: () => request('GET', '/platform/tenant', undefined, { anonymous: true }),
   // The institute website (src/routes/site.js): what a visitor's browser reads.
   site: () => request('GET', '/site', undefined, { anonymous: true }),

@@ -279,6 +279,7 @@ export function landingFooter(content, trialDays) {
         h('a', { href: product.href, 'aria-current': product.brand === content.brand ? 'page' : null }, `${product.name} for ${product.label.toLowerCase()}`),
       ),
       h('a', { href: COACHBOOK_SIGNUP }, 'CoachBook for coaching institutes'),
+      h('a', { href: `/#/changelog?product=${content.brand}` }, 'Changelog'),
     ),
   );
 }

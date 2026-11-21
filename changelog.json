@@ -1,0 +1,1073 @@
+{
+  "entries": [
+    {
+      "key": "9bfa66397829",
+      "date": "2026-11-22T00:24:34+05:30",
+      "type": "new",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Add a What's new page, an update popup and public release notes per product"
+    },
+    {
+      "key": "50378824b87a",
+      "date": "2026-11-21T21:58:21+05:30",
+      "type": "new",
+      "title": "Add member Statistics: body graph, muscle distribution, main exercises, monthly report",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "4ccaa0b86037",
+      "date": "2026-11-21T16:58:04+05:30",
+      "type": "new",
+      "title": "Add GymVym for ChatGPT: MCP server with OAuth sign-in",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "24618c3526d9",
+      "date": "2026-11-21T15:47:14+05:30",
+      "type": "new",
+      "title": "Add gym leaderboards, head-to-head comparison and staff moderation",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "9b323827fc9d",
+      "date": "2026-11-17T21:27:54+05:30",
+      "type": "new",
+      "title": "Added new feature in diet ai coach",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "7a245b276999",
+      "date": "2026-11-12T08:13:38+05:30",
+      "type": "new",
+      "title": "Added seo based landing page",
+      "products": [
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "98976b2d1f77",
+      "date": "2026-11-09T12:13:00+05:30",
+      "type": "improved",
+      "title": "Landing page for coaching",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "18bfa3884147",
+      "date": "2026-11-09T09:54:29+05:30",
+      "type": "improved",
+      "title": "Push all changes to main",
+      "products": [
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "6d610422a825",
+      "date": "2026-11-06T23:01:24+05:30",
+      "type": "new",
+      "title": "Add a notification bell for admin, manager, staff and trainers",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "a5580d37ff6e",
+      "date": "2026-11-06T22:27:47+05:30",
+      "type": "new",
+      "title": "Let the owner add members by WhatsApp voice note",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "f74cb851f6e6",
+      "date": "2026-11-06T22:00:30+05:30",
+      "type": "improved",
+      "title": "Mark OMR answer sheets with the phone camera",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "8ceb0388328a",
+      "date": "2026-11-06T22:00:23+05:30",
+      "type": "new",
+      "title": "Add question papers, a DPP generator and tests students sit in the app",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "c61267660541",
+      "date": "2026-11-06T22:00:07+05:30",
+      "type": "new",
+      "title": "Let members and parents pay online to the gym's own UPI ID",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "cb61b30f81c6",
+      "date": "2026-11-06T00:35:36+05:30",
+      "type": "new",
+      "title": "Add a live seek bar to the class player and real full screen in the app",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "7589ed78f8cd",
+      "date": "2026-11-06T00:16:28+05:30",
+      "type": "new",
+      "title": "Add class topic markers, a better class player and smartboard lecture counts",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "4b1b11af76c0",
+      "date": "2026-11-06T00:16:27+05:30",
+      "type": "fixed",
+      "title": "Fix private classes dropping and restarting about a minute in",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "3b07f9c6ecac",
+      "date": "2026-11-05T23:36:25+05:30",
+      "type": "fixed",
+      "title": "Fix private classes stuck on \"Waiting for the class video\" behind nginx",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "bc9f991d37ea",
+      "date": "2026-11-05T22:09:25+05:30",
+      "type": "new",
+      "title": "Add CoachBook live classes, private streaming, Studio and recorded lectures",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "c81ad36ec11d",
+      "date": "2026-11-04T22:21:28+05:30",
+      "type": "fixed",
+      "title": "Fix \"Couldn't link device\" when linking WhatsApp with a pairing code",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "2acbfee08a3b",
+      "date": "2026-11-04T22:11:59+05:30",
+      "type": "improved",
+      "title": "Link WhatsApp with an 8-character pairing code as well as a QR",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "29aac14eada1",
+      "date": "2026-11-04T21:05:57+05:30",
+      "type": "new",
+      "title": "Add gym free trial passes and an AI WhatsApp front desk for GymBook",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "789fa6d40965",
+      "date": "2026-10-23T15:13:23+05:30",
+      "type": "improved",
+      "title": "Keep the workout notification on the exercise being done, not a skipped one",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "c02e9e62ef01",
+      "date": "2026-10-23T14:15:15+05:30",
+      "type": "improved",
+      "title": "Write weigh-ins and water into Health Connect",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "38cff98a1ea1",
+      "date": "2026-10-23T13:29:55+05:30",
+      "type": "improved",
+      "title": "Write logged workouts and meals into Health Connect",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "17a5b6c3923f",
+      "date": "2026-10-23T13:10:59+05:30",
+      "type": "new",
+      "title": "Add Health Connect wearables: daily steps, calories and exercise in the member app",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "156492877214",
+      "date": "2026-10-23T12:35:48+05:30",
+      "type": "new",
+      "title": "Add receptionist billing and an operator console for it",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "bed0845fd315",
+      "date": "2026-10-22T17:48:36+05:30",
+      "type": "new",
+      "title": "Added to many features",
+      "products": [
+        "gym",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "7ecb07a38cbe",
+      "date": "2026-10-22T17:38:59+05:30",
+      "type": "new",
+      "title": "Add CoachBook, a separate student app for coaching institutes",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "b5978ce062be",
+      "date": "2026-10-22T15:57:33+05:30",
+      "type": "new",
+      "title": "Add a CoachBook store to the coaching student app",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "6b296ae437a7",
+      "date": "2026-10-22T12:43:18+05:30",
+      "type": "fixed",
+      "title": "Stop the member app crashing on notifications without Firebase, and share its build setup across PCs",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "36db41f4d3e2",
+      "date": "2026-10-22T11:52:15+05:30",
+      "type": "fixed",
+      "title": "Fix the Android build and make the gate-scan coaching test day-independent",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "1a1427c27219",
+      "date": "2026-10-22T11:19:15+05:30",
+      "type": "new",
+      "title": "Add home-screen widgets, per-gym member app after lapse, and native file saving",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "315c48d03278",
+      "date": "2026-10-22T11:16:46+05:30",
+      "type": "improved",
+      "title": "Show the member's photo and gym logo on shared workout cards",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "7693787017f3",
+      "date": "2026-10-16T18:08:13+05:30",
+      "type": "improved",
+      "title": "Scan a product's barcode to add or find it in every product list",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "b20619163598",
+      "date": "2026-10-16T17:50:08+05:30",
+      "type": "new",
+      "title": "Add partner shop panel, own-store and per-shop gym commission, and CoachBook",
+      "products": [
+        "coaching"
+      ]
+    },
+    {
+      "key": "780e6fe8b90f",
+      "date": "2026-10-15T14:13:42+05:30",
+      "type": "improved",
+      "title": "Show the GymVym logo and name inside the member app",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "1548e0c2996d",
+      "date": "2026-10-15T14:04:18+05:30",
+      "type": "improved",
+      "title": "Rebrand the member app as GymVym",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "57c56f402a6a",
+      "date": "2026-10-15T14:04:18+05:30",
+      "type": "improved",
+      "title": "Show a live workout notification in the Android app",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "a936bb6f19e6",
+      "date": "2026-10-15T11:41:45+05:30",
+      "type": "new",
+      "title": "Let members find their gym in the member app before signing in",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "0e444a9edfe1",
+      "date": "2026-10-15T07:48:07+05:30",
+      "type": "new",
+      "title": "Add Hevy-style workout share cards and the Android member app",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "ce988ef12a4e",
+      "date": "2026-10-15T00:46:16+05:30",
+      "type": "new",
+      "title": "Added a vocie mode",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "5c3575bd6cd3",
+      "date": "2026-10-14T23:33:25+05:30",
+      "type": "fixed",
+      "title": "Fixed minor bugs",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "f0f6b7de8fdf",
+      "date": "2026-10-14T22:21:09+05:30",
+      "type": "fixed",
+      "title": "Fixed minor bugs",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "17288932ea03",
+      "date": "2026-10-12T19:44:46+05:30",
+      "type": "fixed",
+      "title": "Fixed bug",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "dde688b342d2",
+      "date": "2026-10-12T19:25:11+05:30",
+      "type": "improved",
+      "title": "Changed UI of ai coach",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "9ced498383c3",
+      "date": "2026-10-12T17:40:34+05:30",
+      "type": "new",
+      "title": "Added ai integration",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "202be4dcccc2",
+      "date": "2026-10-12T00:37:57+05:30",
+      "type": "new",
+      "title": "Added new things in member app",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "bd03fc62f5f3",
+      "date": "2026-10-11T23:18:22+05:30",
+      "type": "improved",
+      "title": "Minor changes",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "4a84e14c635f",
+      "date": "2026-10-11T23:01:59+05:30",
+      "type": "improved",
+      "title": "Changes in member login",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "bb26ef9a752e",
+      "date": "2026-10-11T22:39:29+05:30",
+      "type": "improved",
+      "title": "Member app: password login, gold login screen, WhatsApp/email reset",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "b9e94ce5486c",
+      "date": "2026-10-11T17:39:37+05:30",
+      "type": "improved",
+      "title": "Little changes",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "9b7b85c0a701",
+      "date": "2026-10-11T16:51:32+05:30",
+      "type": "improved",
+      "title": "Build store section",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "ba4b252265fd",
+      "date": "2026-10-11T14:02:49+05:30",
+      "type": "fixed",
+      "title": "Fixed bug",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "b9ca74c5c492",
+      "date": "2026-10-11T13:17:23+05:30",
+      "type": "improved",
+      "title": "Minor chages in UI",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "e1d1c0016537",
+      "date": "2026-10-11T12:21:19+05:30",
+      "type": "new",
+      "title": "Added new things and fixed bugs",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "7438270a1264",
+      "date": "2026-10-11T09:41:38+05:30",
+      "type": "improved",
+      "title": "A lot of new things done",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "70310419ea5c",
+      "date": "2026-10-10T23:25:06+05:30",
+      "type": "improved",
+      "title": "Changes happens",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "4ebccf9ae6c4",
+      "date": "2026-10-10T20:00:38+05:30",
+      "type": "improved",
+      "title": "A lot of changes",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "2145a334d31e",
+      "date": "2026-10-10T19:14:48+05:30",
+      "type": "improved",
+      "title": "A lot of changes in member app",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "c66a713f4a70",
+      "date": "2026-10-10T16:17:35+05:30",
+      "type": "improved",
+      "title": "Changes in UI",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "5df2f8b9eea9",
+      "date": "2026-10-10T14:30:38+05:30",
+      "type": "improved",
+      "title": "A lot of changes in system",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "d69660b2ad88",
+      "date": "2026-10-10T07:44:11+05:30",
+      "type": "new",
+      "title": "Add member-app QR poster, gym-wide theme palette and portal billing redesign",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "8a002f132d28",
+      "date": "2026-10-10T02:26:33+05:30",
+      "type": "new",
+      "title": "Add announcement pictures and a returning notification reminder",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "54a68076c7b3",
+      "date": "2026-10-10T02:10:40+05:30",
+      "type": "improved",
+      "title": "Brand push notifications with the gym's logo and name",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "a7abdbb3d2d6",
+      "date": "2026-10-10T01:46:39+05:30",
+      "type": "new",
+      "title": "Add PWA web push notifications for members",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "b30dd74b54cb",
+      "date": "2026-10-10T01:03:14+05:30",
+      "type": "improved",
+      "title": "A lot of changes in ui",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "5c324e7044b8",
+      "date": "2026-10-09T00:38:53+05:30",
+      "type": "new",
+      "title": "New",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "93e4d533a960",
+      "date": "2026-10-09T00:30:19+05:30",
+      "type": "improved",
+      "title": "Changes in food tracker ui",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "2710a61f5db6",
+      "date": "2026-10-08T22:14:22+05:30",
+      "type": "improved",
+      "title": "Changes in member ui",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "b828f0c8169f",
+      "date": "2026-10-08T19:55:15+05:30",
+      "type": "improved",
+      "title": "Changes ui/ux",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "da521837c62b",
+      "date": "2026-10-08T18:41:11+05:30",
+      "type": "new",
+      "title": "Add GitHub Actions auto-deploy workflow for Oracle Cloud",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "122e53b1dc86",
+      "date": "2026-08-27T12:52:16+05:30",
+      "type": "fixed",
+      "title": "Fix some issues and added sounds in member tracker feature",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "85f66f4e543e",
+      "date": "2026-08-27T09:45:55+05:30",
+      "type": "new",
+      "title": "Added new features of workout tracker and diet",
+      "products": [
+        "gym"
+      ]
+    },
+    {
+      "key": "8e6f60df94e4",
+      "date": "2026-08-26T18:29:29+05:30",
+      "type": "new",
+      "title": "Added member login system",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "fac9d205e728",
+      "date": "2026-08-15T22:21:59+05:30",
+      "type": "improved",
+      "title": "Updated readme file",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "338d25bb8fb8",
+      "date": "2026-08-15T22:14:06+05:30",
+      "type": "fixed",
+      "title": "Fixed some minor bugs of seat was not assinging",
+      "products": [
+        "library"
+      ]
+    },
+    {
+      "key": "aa1a2275a028",
+      "date": "2026-08-15T20:06:52+05:30",
+      "type": "new",
+      "title": "Added minor improvemnt",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "460d31578b5e",
+      "date": "2026-08-15T15:59:29+05:30",
+      "type": "improved",
+      "title": "Made changes added new feature in seatbook of live seamap occupancy and many more",
+      "products": [
+        "library"
+      ]
+    },
+    {
+      "key": "63674d0ca336",
+      "date": "2026-08-14T22:28:47+05:30",
+      "type": "improved",
+      "title": "Upadated new ui ux",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "5daafc0a5149",
+      "date": "2026-08-14T00:32:37+05:30",
+      "type": "improved",
+      "title": "Implemented new dashboard ui for both panel",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "f321630aef68",
+      "date": "2026-08-13T23:27:53+05:30",
+      "type": "improved",
+      "title": "Changes in library mgmt",
+      "products": [
+        "library"
+      ]
+    },
+    {
+      "key": "2dfd35e6df6b",
+      "date": "2026-08-13T20:54:27+05:30",
+      "type": "improved",
+      "title": "Libary mgmt added",
+      "products": [
+        "library"
+      ]
+    },
+    {
+      "key": "ecd13cd7a05e",
+      "date": "2026-08-11T20:44:25+05:30",
+      "type": "improved",
+      "title": "Upload gym logo in pwa",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "1fc5dce20505",
+      "date": "2026-08-11T20:11:04+05:30",
+      "type": "improved",
+      "title": "Made code PWA for Android and Ios",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "81797a73a70d",
+      "date": "2026-08-08T22:24:50+05:30",
+      "type": "new",
+      "title": "Added fullscreen mode",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "3f019839bed2",
+      "date": "2026-08-08T21:43:31+05:30",
+      "type": "improved",
+      "title": "Console new features added",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "8b2706bd604b",
+      "date": "2026-08-08T14:59:55+05:30",
+      "type": "improved",
+      "title": "Feat: complete WhatsApp automation, PDF receipts, and subscription integrations",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "d25080cb5391",
+      "date": "2026-08-08T11:14:29+05:30",
+      "type": "improved",
+      "title": "Feat: auto-send WhatsApp receipt on initial membership subscription payment",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "ecf9168e8dbe",
+      "date": "2026-08-08T10:59:59+05:30",
+      "type": "improved",
+      "title": "Feat: add WhatsApp Web automation with built-in PDF receipt & QR ID card sending",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "5f58cac2d0a9",
+      "date": "2026-08-07T21:03:55+05:30",
+      "type": "improved",
+      "title": "Feat: Add WhatsApp automation integration and billing updates",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "941103330ed7",
+      "date": "2026-08-07T14:08:58+05:30",
+      "type": "new",
+      "title": "Add downloadable PDF receipts and gym logo branding on receipts/QR cards",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "dff58faa8934",
+      "date": "2026-08-07T11:50:07+05:30",
+      "type": "new",
+      "title": "Add password reset, off-site S3 backups, gym-timezone-aware dates, and receipt reference numbers",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "74393f1b7e4d",
+      "date": "2026-08-06T22:45:20+05:30",
+      "type": "improved",
+      "title": "Load .env file for platform admin credentials outside test runs",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "07c1b3a3186d",
+      "date": "2026-08-06T22:19:02+05:30",
+      "type": "new",
+      "title": "Add member photos (upload/webcam capture) shown on roster, profile and QR cards",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "42dcd43cfb57",
+      "date": "2026-08-06T16:20:36+05:30",
+      "type": "new",
+      "title": "Add gym onboarding flow and payment receipt generation",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "5eb92c7041e5",
+      "date": "2026-08-06T13:15:26+05:30",
+      "type": "new",
+      "title": "Add a step-by-step guide for running the app without Claude",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "d36be73c0640",
+      "date": "2026-08-06T13:15:12+05:30",
+      "type": "improved",
+      "title": "Toggle check-in/out on rescan, auto-checkout at session end, responsive UI",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "a5db8700458d",
+      "date": "2026-08-06T00:30:55+05:30",
+      "type": "new",
+      "title": "Add QR ID card check-in with printable cards and camera scanning",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "da993df4afc0",
+      "date": "2026-08-06T00:30:23+05:30",
+      "type": "new",
+      "title": "Add fingerprint terminal attendance, Fly.io deployment, and root-domain tenant routing",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "3f60207f4ab6",
+      "date": "2026-08-05T21:25:07+05:30",
+      "type": "new",
+      "title": "Add security hardening: login lockout, safe defaults, backup script",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "3c594560b64c",
+      "date": "2026-08-05T21:09:21+05:30",
+      "type": "new",
+      "title": "Add Razorpay billing: 7-day trial, subscriptions, webhook-driven access gating",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ]
+    },
+    {
+      "key": "cd02aaaeb2a7",
+      "date": "2026-08-05T19:53:22+05:30",
+      "type": "improved",
+      "title": "Delete README.md",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "0bd51b44dd86",
+      "date": "2026-08-05T19:53:13+05:30",
+      "type": "improved",
+      "title": "Initial commit: GymBook gym management system with multi-tenant SaaS support",
+      "products": [
+        "gym"
+      ],
+      "hidden": true
+    },
+    {
+      "key": "d5001c186159",
+      "date": "2026-07-31T22:40:09+05:30",
+      "type": "improved",
+      "title": "Initial commit",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "hidden": true
+    }
+  ]
+}

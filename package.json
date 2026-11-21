@@ -11,6 +11,8 @@
     "start": "node --no-warnings=ExperimentalWarning src/server.js",
     "dev": "node --no-warnings=ExperimentalWarning --watch src/server.js",
     "seed": "node --no-warnings=ExperimentalWarning scripts/seed.js",
+    "changelog": "node scripts/changelog.js",
+    "prepare": "git config core.hooksPath .githooks || exit 0",
     "test": "node --no-warnings=ExperimentalWarning --test \"tests/**/*.test.js\"",
     "vendor:jsqr": "node scripts/vendor-jsqr.js",
     "vendor:zxing": "node scripts/vendor-zxing.js",
