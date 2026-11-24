@@ -3414,6 +3414,56 @@ td .op-gym-meta a:hover { color: var(--brand); }
   pointer-events: none;
 }
 
+.photo-crop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.photo-crop-frame {
+  position: relative;
+  width: min(340px, 100%);
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #111;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.photo-crop-frame:active { cursor: grabbing; }
+.photo-crop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Round window, dimmed outside — the photo shows as it will on the avatar. */
+.photo-crop-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55);
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+.photo-crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(340px, 100%);
+  color: var(--muted, inherit);
+}
+.photo-crop-zoom {
+  flex: 1;
+  accent-color: var(--brand);
+}
+.photo-crop-hint {
+  font-size: 12px;
+  text-align: center;
+}
+
 /* ------------------------------------------------------- installed app (PWA) */
 
 /*
@@ -3789,7 +3839,7 @@ body[data-mode='light'] .login {
     background: color-mix(in srgb, var(--surface) 70%, transparent);
     box-shadow: none;
   }
-  .portal-frame.is-wide .portal-tab {
+  .portal-frame.is-wide .navbar-tab {
     position: relative;
     flex: none;
     max-width: none;
@@ -3802,17 +3852,16 @@ body[data-mode='light'] .login {
     text-align: left;
     transition: color 0.2s ease, background 0.2s ease;
   }
-  .portal-frame.is-wide .portal-tab:hover:not(.active) { background: color-mix(in srgb, var(--text) 5%, transparent); }
-  .portal-frame.is-wide .portal-tab.active { background: color-mix(in srgb, var(--brand) 11%, transparent); }
-  /* The whole row is the highlight now, so the icon's own pill steps aside
-     and the ripple/badge position against the row. */
-  .portal-frame.is-wide .portal-tab-icon { position: static; width: 36px; height: 36px; flex: none; }
-  .portal-frame.is-wide .portal-tab-icon::before { display: none; }
-  .portal-frame.is-wide .portal-tab-ripple { border-radius: 12px; }
-  .portal-frame.is-wide .portal-tab-label { flex: 1; min-width: 0; }
-  .portal-frame.is-wide .portal-tab.active .portal-tab-label { animation: none; }
-  .portal-frame.is-wide .portal-tab-badge { top: 50%; right: 10px; transform: translateY(-50%); }
-  .portal-frame.is-wide .portal-tab-badge.is-image { right: 12px; }
+  .portal-frame.is-wide .navbar-tab:hover:not(.active) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+  .portal-frame.is-wide .navbar-tab.active { background: color-mix(in srgb, var(--brand) 11%, transparent); }
+  /* The whole row is the highlight now, so the sliding pill steps aside and
+     the ripple/badge position against the row. */
+  .portal-frame.is-wide .navbar-pill { display: none; }
+  .portal-frame.is-wide .navbar-icon { position: static; width: 36px; height: 36px; flex: none; }
+  .portal-frame.is-wide .navbar-ripple { border-radius: 12px; }
+  .portal-frame.is-wide .navbar-label { flex: 1; min-width: 0; }
+  .portal-frame.is-wide .navbar-badge { top: 50%; right: 10px; transform: translateY(-50%); }
+  .portal-frame.is-wide .navbar-badge.is-image { right: 12px; }
 
   .portal-frame.is-wide .portal-content {
     grid-area: main;
@@ -3898,15 +3947,144 @@ body[data-mode='light'] .login {
 .portal-loader-text { margin: 4px 0 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .portal-loader { animation: none; } }
 
-/* ---------------------------------------------------------------- tab bar */
+/* --------------------------------------------------------- navigation bar */
 
-/* Docked edge to edge, the way native apps do it: a frosted white strip with
-   a soft shadow on top. Idle tabs are slate outlines; the open one gets a pale
-   pill behind a solid brand-gradient icon and a bold brand label. */
+/*
+ * The component (navBar.js). Idle tabs are still, muted outlines. The open one
+ * is a solid brand-gradient icon, scaled up, over a tinted pill that slides
+ * across from the last tab, with a bold brand label.
+ *
+ * --n (how many tabs) and --i (which is open) come from the script. Where the
+ * bar sits is the host's: it must be positioned, and pad itself with
+ * --navbar-x / --navbar-y so the pill can line up.
+ */
+.navbar {
+  --navbar-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --navbar-x: 4px;
+  --navbar-y: 10px;
+  --navbar-pill-w: 64px;
+  --navbar-pill-h: 38px;
+  display: flex; justify-content: space-around; align-items: flex-start;
+}
+.navbar-tab {
+  position: relative; /* Over the pill. */
+  flex: 1; min-width: 0; max-width: 104px;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 0 2px; border: none; background: none;
+  color: var(--muted);
+  font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: -0.005em; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
+  transition: color 0.25s ease;
+}
+.navbar-icon {
+  position: relative; display: grid; place-items: center;
+  width: var(--navbar-pill-w); height: var(--navbar-pill-h); border-radius: 999px;
+  transition: transform 0.35s var(--navbar-spring);
+}
+.navbar-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The highlight: a track one tab wide, moved by whole tabs, with the pill in
+   its middle. space-around centres every tab in its own 1/n of the row, so
+   this lines up without measuring anything. */
+.navbar-pill {
+  position: absolute; left: var(--navbar-x); top: var(--navbar-y);
+  width: calc((100% - 2 * var(--navbar-x)) / var(--n)); height: var(--navbar-pill-h);
+  display: grid; place-items: center; pointer-events: none;
+  opacity: 0;
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform 0.42s cubic-bezier(0.3, 1.2, 0.45, 1), opacity 0.2s ease;
+}
+.navbar.has-active .navbar-pill { opacity: 1; }
+.navbar-pill-shape {
+  width: var(--navbar-pill-w); height: 100%; border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 15%, transparent);
+  transition: background 0.25s ease;
+}
+
+/* Two drawings per icon, cross-faded: the outline while idle, the solid
+   gradient one while open. The icon's own sequence moves parts of the solid
+   one, in the 24x24 units of its view box. */
+.navbar-svg { position: relative; overflow: visible; transition: transform 0.4s var(--navbar-spring); }
+.navbar-fill, .navbar-fill [data-part] { transform-box: view-box; transform-origin: 50% 50%; }
+.navbar-line { transition: opacity 0.18s ease; }
+.navbar-fill { opacity: 0; transition: opacity 0.18s ease; }
+.navbar-stop-a, .navbar-stop-b { transition: stop-color 0.25s ease; } /* The Store's blue eases in too. */
+.navbar-stop-a { stop-color: color-mix(in srgb, var(--brand) 62%, #fff); }
+.navbar-stop-b { stop-color: var(--brand); }
+
+/* Press: the whole icon squeezes in under the thumb. */
+.navbar-tab:active .navbar-icon { transform: scale(0.86); transition-duration: 0.12s; }
+/* Only where there is a pointer to hover with: a touch screen leaves the last
+   tab tapped "hovered". */
+@media (hover: hover) {
+  .navbar-tab:hover:not(.active) { color: var(--text); }
+}
+
+.navbar-tab.active { color: var(--brand); font-weight: 700; }
+/* On white the raw brand is fainter than the idle labels beside it. */
+body[data-mode='light'] .navbar-tab.active { color: color-mix(in srgb, var(--brand) 72%, #000); }
+.navbar-tab.active .navbar-svg { transform: scale(1.1); }
+.navbar-tab.active .navbar-line { opacity: 0; }
+.navbar-tab.active .navbar-fill {
+  opacity: 1;
+  filter: drop-shadow(0 3px 5px color-mix(in srgb, var(--brand) 35%, transparent));
+}
+
+/* A ripple from the pill's centre on every tap, the open tab included. */
+.navbar-ripple {
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--brand) 26%, transparent) 0 45%, transparent 70%);
+  animation: navbar-ripple 0.5s ease-out forwards;
+}
+@keyframes navbar-ripple {
+  from { transform: scale(0.3); opacity: 1; }
+  to { transform: scale(1.5); opacity: 0; }
+}
+
+.navbar-tab:focus-visible { outline: none; }
+.navbar-tab:focus-visible .navbar-icon { box-shadow: 0 0 0 2px var(--brand); }
+
+/* A "SOON" tag on a tab that isn't live yet (the Store), riding the pill's
+   top-right corner. */
+.navbar-badge {
+  position: absolute; top: -9px; right: -10px; z-index: 1;
+  padding: 2px 7px; border-radius: 999px;
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.35;
+  color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 80%, #fff), var(--brand));
+  box-shadow: 0 0 0 2px var(--surface), 0 2px 6px -1px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+/* Operator-pinned badges (src/navBadges.js) in a colour other than the gym's. */
+.navbar-badge.tone-red { --nb: #ef4444; }
+.navbar-badge.tone-green { --nb: #16a34a; }
+.navbar-badge.tone-amber { --nb: #f59e0b; }
+.navbar-badge.tone-blue { --nb: #3b82f6; }
+.navbar-badge.tone-violet { --nb: #8b5cf6; }
+.navbar-badge[class*='tone-'] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nb) 80%, #fff), var(--nb));
+  box-shadow: 0 0 0 2px var(--surface), 0 2px 6px -1px color-mix(in srgb, var(--nb) 45%, transparent);
+}
+/* An uploaded sticker (a sale seal, a "new" burst) instead of the text pill. */
+/* Pinned to the icon's top-right corner rather than the wide pill's, so it
+ * reads as part of the icon. */
+.navbar-badge.is-image {
+  top: -6px; right: 6px; width: 20px; height: 20px; padding: 0; border-radius: 0;
+  object-fit: contain; background: none; box-shadow: none;
+  filter: drop-shadow(0 0 1.5px var(--surface)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
+}
+
+/* Still says which tab is open, without travelling there. navBar.js skips the
+   icon sequences and the ripple. */
+@media (prefers-reduced-motion: reduce) {
+  .navbar-tab, .navbar-icon, .navbar-pill, .navbar-pill-shape, .navbar-svg, .navbar-line, .navbar-fill,
+  .navbar-stop-a, .navbar-stop-b { transition: none; }
+  .navbar-tab:active .navbar-icon { transform: none; }
+}
+
+/* Where the member app puts it: docked edge to edge, the way native apps do,
+   a frosted strip with a soft shadow on top. */
 .portal-tabbar {
   position: sticky; bottom: 0; z-index: 20; flex: none;
-  display: flex; justify-content: space-around; align-items: flex-start;
-  padding: 10px 4px calc(8px + var(--safe-bottom));
+  padding: var(--navbar-y) var(--navbar-x) calc(8px + var(--safe-bottom));
   border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   backdrop-filter: blur(20px) saturate(180%);
@@ -3917,108 +4095,6 @@ body[data-mode='light'] .login {
    way a native app's tab bar stays behind the keyboard. Phones only: the
    wide layout's sidebar tab bar has no keyboard to dodge. */
 .portal-frame:not(.is-wide) .portal-app.is-typing .portal-tabbar { display: none; }
-.portal-tab {
-  flex: 1; min-width: 0; max-width: 104px;
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
-  padding: 0 2px; border: none; background: none;
-  color: color-mix(in srgb, var(--muted) 85%, var(--text));
-  font-size: 12px; font-weight: 500; letter-spacing: -0.005em; cursor: pointer;
-  -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
-  transition: color 0.25s ease;
-}
-.portal-tab-icon {
-  position: relative; display: grid; place-items: center;
-  width: 64px; height: 38px; border-radius: 999px;
-  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-/* The pill behind the open tab's icon: springs open from the centre. */
-.portal-tab-icon::before {
-  content: ''; position: absolute; inset: 0; border-radius: inherit;
-  background: color-mix(in srgb, var(--brand) 11%, transparent);
-  transform: scale(0.5, 0.7); opacity: 0;
-  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
-}
-.portal-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: transform 0.3s ease; }
-
-/* Two drawings per icon, cross-faded: the outline while idle, the solid
-   gradient one while open. */
-.pnav-svg { position: relative; overflow: visible; }
-.pnav-line, .pnav-fill { transform-box: view-box; transform-origin: 50% 50%; }
-.pnav-line { transition: opacity 0.18s ease, transform 0.25s ease; }
-.pnav-fill { opacity: 0; transform: scale(0.6); transition: opacity 0.18s ease, transform 0.3s ease; }
-.pnav-stop-a { stop-color: color-mix(in srgb, var(--brand) 62%, #fff); }
-.pnav-stop-b { stop-color: var(--brand); }
-
-/* Press: the whole icon squeezes in under the thumb. */
-.portal-tab:active .portal-tab-icon { transform: scale(0.86); transition-duration: 0.12s; }
-.portal-tab:hover:not(.active) { color: var(--text); }
-
-.portal-tab.active { color: var(--brand); font-weight: 700; }
-.portal-tab.active .portal-tab-icon::before { transform: none; opacity: 1; }
-.portal-tab.active .pnav-line { opacity: 0; transform: scale(1.15); }
-.portal-tab.active .pnav-fill {
-  opacity: 1; transform: none;
-  filter: drop-shadow(0 3px 5px color-mix(in srgb, var(--brand) 35%, transparent));
-  animation: pnav-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.portal-tab.active .portal-tab-label { animation: pnav-label 0.35s ease; }
-@keyframes pnav-pop {
-  0% { transform: scale(0.6); }
-  55% { transform: scale(1.14); }
-  100% { transform: none; }
-}
-@keyframes pnav-label {
-  0% { transform: translateY(2px); }
-  100% { transform: none; }
-}
-
-/* A ripple from the pill's centre on every tap, the open tab included. */
-.portal-tab-ripple {
-  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--brand) 26%, transparent) 0 45%, transparent 70%);
-  animation: pnav-ripple 0.5s ease-out forwards;
-}
-@keyframes pnav-ripple {
-  from { transform: scale(0.3); opacity: 1; }
-  to { transform: scale(1.5); opacity: 0; }
-}
-
-.portal-tab:focus-visible { outline: none; }
-.portal-tab:focus-visible .portal-tab-icon { box-shadow: 0 0 0 2px var(--brand); }
-
-/* A "SOON" tag on a tab that isn't live yet (the Store), riding the pill's
-   top-right corner. */
-.portal-tab-badge {
-  position: absolute; top: -9px; right: -10px; z-index: 1;
-  padding: 2px 7px; border-radius: 999px;
-  font-size: 9.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.35;
-  color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 80%, #fff), var(--brand));
-  box-shadow: 0 0 0 2px var(--surface), 0 2px 6px -1px color-mix(in srgb, var(--brand) 45%, transparent);
-}
-/* Operator-pinned badges (src/navBadges.js) in a colour other than the gym's. */
-.portal-tab-badge.tone-red { --nb: #ef4444; }
-.portal-tab-badge.tone-green { --nb: #16a34a; }
-.portal-tab-badge.tone-amber { --nb: #f59e0b; }
-.portal-tab-badge.tone-blue { --nb: #3b82f6; }
-.portal-tab-badge.tone-violet { --nb: #8b5cf6; }
-.portal-tab-badge[class*='tone-'] {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nb) 80%, #fff), var(--nb));
-  box-shadow: 0 0 0 2px var(--surface), 0 2px 6px -1px color-mix(in srgb, var(--nb) 45%, transparent);
-}
-/* An uploaded sticker (a sale seal, a "new" burst) instead of the text pill. */
-/* Pinned to the icon's top-right corner rather than the wide pill's, so it
- * reads as part of the icon. */
-.portal-tab-badge.is-image {
-  top: -6px; right: 6px; width: 20px; height: 20px; padding: 0; border-radius: 0;
-  object-fit: contain; background: none; box-shadow: none;
-  filter: drop-shadow(0 0 1.5px var(--surface)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .portal-tab-icon, .portal-tab-icon::before, .pnav-line, .pnav-fill { transition: none; }
-  .portal-tab.active .pnav-fill, .portal-tab.active .portal-tab-label, .portal-tab-ripple { animation: none; }
-  .portal-tab-ripple { display: none; }
-}
 
 /* ------------------------------------------------------------------ store */
 
@@ -4963,7 +5039,7 @@ body[data-mode='light'] .portal-greeting-art img { mix-blend-mode: multiply; }
   display: flex; align-items: center; gap: 8px;
   font-size: 13px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
 }
-.portal-hero-crown { width: 22px; height: 22px; flex: none; }
+.portal-hero-crown { flex: none; }
 .portal-hero-plan { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
 .portal-hero-bottom {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 6px;
@@ -5050,36 +5126,6 @@ body[data-mode='light'] .portal-greeting-art img { mix-blend-mode: multiply; }
 .portal-mini-stat-bars i:nth-child(2) { height: 16px; opacity: 0.5; }
 .portal-mini-stat-bars i:nth-child(3) { height: 24px; opacity: 0.7; }
 .portal-mini-stat-bars i:nth-child(4) { height: 34px; opacity: 0.9; }
-
-/* The Workout tab's stats: a round icon, taller bars and a wave of the card's
-   own colour rising from the bottom edge. */
-.portal-stat-row.is-workout .portal-mini-stat {
-  padding: 14px 12px 16px; border-radius: 20px; isolation: isolate;
-  border-color: color-mix(in srgb, var(--tone) 22%, var(--border));
-  background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 4%, var(--surface)) 0%, color-mix(in srgb, var(--tone) 11%, var(--surface)) 100%);
-  box-shadow: 0 14px 24px -20px var(--tone), var(--shadow-sm), inset 0 1px 0 var(--hairline);
-}
-.portal-stat-row.is-workout .portal-mini-stat::after {
-  content: ''; position: absolute; z-index: -1; inset: auto 0 0 0; height: 46%; pointer-events: none;
-  background: color-mix(in srgb, var(--tone) 22%, transparent);
-  -webkit-mask: url('/images/member/waves.svg') bottom / 100% 100% no-repeat;
-  mask: url('/images/member/waves.svg') bottom / 100% 100% no-repeat;
-  transform: scaleX(-1);
-}
-.portal-stat-row.is-workout .portal-mini-stat-icon { width: 44px; height: 44px; border-radius: 50%; }
-.portal-stat-row.is-workout .portal-mini-stat-icon svg { width: 22px; height: 22px; stroke-width: 2.6; }
-.portal-stat-row.is-workout .portal-mini-stat-value { margin-top: 12px; font-size: 28px; }
-.portal-stat-row.is-workout .portal-mini-stat-label { font-size: 13px; color: color-mix(in srgb, var(--text) 65%, var(--muted)); }
-.portal-stat-row.is-workout .portal-mini-stat-bars { top: 16px; gap: 4px; }
-.portal-stat-row.is-workout .portal-mini-stat-bars i { width: 9px; background: linear-gradient(180deg, var(--tone), color-mix(in srgb, var(--tone) 75%, #000)); }
-.portal-stat-row.is-workout .portal-mini-stat-bars i:nth-child(1) { height: 12px; opacity: 0.4; }
-.portal-stat-row.is-workout .portal-mini-stat-bars i:nth-child(2) { height: 20px; opacity: 0.55; }
-.portal-stat-row.is-workout .portal-mini-stat-bars i:nth-child(3) { height: 30px; opacity: 0.8; }
-.portal-stat-row.is-workout .portal-mini-stat-bars i:nth-child(4) { height: 40px; opacity: 1; }
-@media (max-width: 380px) {
-  .portal-stat-row.is-workout .portal-mini-stat-bars { gap: 3px; right: 10px; }
-  .portal-stat-row.is-workout .portal-mini-stat-bars i { width: 7px; }
-}
 
 /* ------------------------------------------------------------ today's focus */
 /* Home's 1-tap Start Workout card and calorie-ring snippet — stacked full
@@ -6908,57 +6954,6 @@ body:not([data-mode='light']) .portal-paywall-panel { box-shadow: var(--shadow);
 
 /* ═══════════════════════════════════════ member portal: workout logger ══ */
 
-/*
- * Today's routine: a peach hero (title, muscle chips, the athlete fading in
- * from the right) with a white sheet riding up over its bottom edge that holds
- * the exercise rows and the Start button.
- */
-.portal-routine-card {
-  position: relative; overflow: hidden;
-  border-radius: 24px;
-  border: 1px solid color-mix(in srgb, var(--brand) 14%, var(--border));
-  background: var(--surface);
-  box-shadow: 0 18px 34px -22px var(--brand-glow), var(--shadow-sm), inset 0 1px 0 var(--hairline);
-}
-.portal-routine-hero {
-  position: relative; isolation: isolate; overflow: hidden;
-  min-height: 168px; padding: 20px 18px 38px;
-  background: linear-gradient(105deg, color-mix(in srgb, var(--brand) 15%, var(--surface)) 0%, color-mix(in srgb, var(--brand) 7%, var(--surface)) 62%, var(--surface) 100%);
-}
-/* The PNG carries a hairline frame on its top edge, so it is scaled from the
-   bottom-left corner to push that off the card. */
-.portal-routine-art {
-  position: absolute; z-index: -1; right: 0; top: 0; width: 50%; height: 100%; max-width: none;
-  object-fit: cover; object-position: 60% 30%;
-  transform: scale(1.06); transform-origin: left bottom; pointer-events: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 62%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 62%);
-}
-/* Warm light spilling from the right, over the photo. */
-.portal-routine-hero::after {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: linear-gradient(110deg, transparent 45%, color-mix(in srgb, var(--brand) 20%, transparent) 100%);
-}
-.portal-routine-kicker {
-  position: relative; max-width: 78%; display: flex; align-items: center; gap: 8px;
-  color: var(--brand); font-size: 12.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
-}
-.portal-routine-kicker svg { flex: none; }
-.portal-routine-day {
-  position: relative; max-width: 66%; margin: 8px 0 0;
-  font-size: 22px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2;
-}
-.portal-routine-note { position: relative; max-width: 66%; margin: 6px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
-.portal-routine-chips { position: relative; max-width: 80%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.portal-routine-count { font-size: 13px; color: var(--muted); }
-
-.portal-routine-sheet {
-  position: relative; z-index: 1; margin-top: -22px;
-  padding: 6px 14px 14px;
-  border-radius: 24px 24px 0 0;
-  background: var(--surface);
-  box-shadow: 0 -8px 18px -14px rgba(0, 0, 0, 0.35);
-}
 .portal-routine-exercises { display: flex; flex-direction: column; margin-bottom: 14px; }
 .portal-routine-row { display: flex; align-items: center; gap: 10px; }
 .portal-routine-thumb {
@@ -7050,89 +7045,7 @@ body:not([data-theme='cyber']):not([data-theme='mocha']):not([data-theme='gold']
   padding: 3px 7px; border-radius: 5px;
   background: var(--brand-soft); color: var(--brand);
 }
-/* Each muscle group has its own colour inside the routine card. */
-.portal-routine-card [data-m] { --m: var(--brand); background: color-mix(in srgb, var(--m) 14%, transparent); color: var(--m); }
-/* One colour per body region: back orange, shoulders amber, arms red, chest
-   blue, legs green, core violet, cardio teal. */
-.portal-routine-card :is([data-m='lats'], [data-m='upper_back'], [data-m='lower_back'], [data-m='traps']) { --m: #f97316; }
-.portal-routine-card :is([data-m='shoulders'], [data-m='neck']) { --m: #f59e0b; }
-.portal-routine-card :is([data-m='biceps'], [data-m='triceps'], [data-m='forearms']) { --m: #ef4444; }
-.portal-routine-card [data-m='chest'] { --m: #3b82f6; }
-.portal-routine-card :is([data-m='quadriceps'], [data-m='hamstrings'], [data-m='glutes'], [data-m='calves'], [data-m='abductors'], [data-m='adductors']) { --m: #10b981; }
-.portal-routine-card [data-m='abdominals'] { --m: #8b5cf6; }
-.portal-routine-card [data-m='cardio'] { --m: #14b8a6; }
 .portal-routine-row .portal-muscle-badge { padding: 5px 7px; border-radius: 7px; font-size: 9.5px; }
-.portal-routine-chips .portal-muscle-badge { padding: 7px 14px; border-radius: 9px; font-size: 12px; }
-/* The first chip is the day's main muscle: solid, like the selected tab. */
-.portal-routine-chips .portal-muscle-badge:first-child { background: var(--m); color: #fff; box-shadow: 0 8px 14px -8px var(--m); }
-
-/* "Or train another day": rows of up to three tiles, each row filling the width. */
-.portal-day-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
-.portal-day-card {
-  grid-column: span var(--span, 2); min-width: 0;
-  display: flex; align-items: center; gap: 8px; padding: 9px;
-  border-radius: 16px; border: 1px solid var(--border); text-align: left; cursor: pointer;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 6%, var(--surface)) 0%, var(--surface) 75%);
-  color: var(--text); box-shadow: var(--shadow-sm);
-  transition: transform 0.12s ease, border-color 0.15s ease;
-}
-.portal-day-card:hover { border-color: color-mix(in srgb, var(--tone) 40%, var(--border)); }
-.portal-day-card:active { transform: scale(0.98); }
-.portal-day-icon {
-  flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
-  background: color-mix(in srgb, var(--tone) 15%, transparent); color: var(--tone);
-}
-.portal-day-icon img { display: block; width: 22px; height: 22px; }
-.portal-day-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.portal-day-title { font-size: 13px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
-.portal-day-sub { font-size: 11px; color: var(--muted); line-height: 1.3; }
-.portal-days-modal .portal-day-grid { grid-template-columns: 1fr; }
-.portal-days-modal .portal-day-card { grid-column: auto; padding: 12px; }
-@media (max-width: 400px) {
-  .portal-day-grid { grid-template-columns: repeat(2, 1fr); }
-  .portal-day-card { grid-column: auto; }
-}
-
-/* Section titles on the Workout tab are small caps labels, not Home's headlines. */
-.portal-section-head.is-label { margin: 2px 0 -6px; }
-.portal-section-head.is-label h3 {
-  font-size: 13.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
-  color: color-mix(in srgb, var(--brand) 40%, var(--text));
-}
-.portal-section-head.is-label .portal-section-link { font-size: 13.5px; }
-
-/* The best lift, with the barbell fading in from the right. The PNG is a crop of
-   the whole card, so the art is scaled up to push the strip above the card off
-   the top and the badge it already carries is covered by a live one. */
-.portal-pr-feature {
-  position: relative; overflow: hidden; height: 74px;
-  display: flex; align-items: center; gap: 12px; padding: 0 14px;
-  border-radius: 18px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow-sm);
-}
-.portal-pr-feature-art { position: absolute; right: 0; bottom: 0; height: 100%; width: 66%; pointer-events: none; }
-.portal-pr-feature-art > img {
-  position: absolute; right: 0; bottom: 0; height: 145%; width: auto; max-width: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 48%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 48%);
-}
-body[data-mode='light'] .portal-pr-feature-art > img { mix-blend-mode: multiply; }
-.portal-pr-feature-badge {
-  position: absolute; right: 9px; top: 8px;
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  width: 72px; height: 28px; border-radius: 9px;
-  background: linear-gradient(180deg, #fb923c, var(--brand)); color: #fff;
-  font-size: 14px; font-weight: 800; letter-spacing: 0.02em;
-  box-shadow: 0 6px 12px -6px var(--brand-glow);
-}
-.portal-pr-feature-icon {
-  position: relative; flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
-  background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand);
-}
-.portal-pr-feature-info { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.portal-pr-feature-name { font-size: 13px; font-weight: 600; line-height: 1.25; }
-.portal-pr-feature-value { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.portal-pr-feature-1rm { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-
 /* -------------------------------------------------------- active session */
 
 /* A Hevy-style logger: a pinned session header, a totals strip, then one card
@@ -9233,21 +9146,7 @@ body:not([data-mode='light']) .coach-lang-opt[aria-pressed='true'] {
 
 /* --------------------------------------------- Member-built plans (Hevy) --- */
 
-/* "Switch" on the routine card, and the line saying whose plan it is. */
-.portal-routine-hero.has-switch .portal-routine-kicker { max-width: calc(100% - 104px); }
-.portal-routine-kicker span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.portal-routine-switch {
-  position: absolute; z-index: 2; top: 14px; right: 14px;
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
-  border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 700;
-  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--border));
-  background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--brand);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: var(--shadow-sm);
-}
-.portal-routine-switch:hover { background: var(--surface); }
-.portal-routine-source { position: relative; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-
-/* My plans: one row per plan, the live one tinted. */
+/* Plans shared by other members: one row each. */
 .portal-myplans { display: flex; flex-direction: column; gap: 10px; }
 .portal-myplan-list { display: flex; flex-direction: column; gap: 8px; }
 .portal-myplan, .portal-myplan-create {
@@ -9255,7 +9154,6 @@ body:not([data-mode='light']) .coach-lang-opt[aria-pressed='true'] {
   border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text);
   box-shadow: inset 0 1px 0 var(--hairline); text-align: left; font: inherit;
 }
-.portal-myplan.is-active { border-color: color-mix(in srgb, var(--tone) 45%, var(--border)); background: color-mix(in srgb, var(--tone) 6%, var(--surface)); }
 .portal-myplan-ico {
   flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
   color: var(--tone, var(--brand)); background: color-mix(in srgb, var(--tone, var(--brand)) 13%, transparent);
@@ -9263,10 +9161,6 @@ body:not([data-mode='light']) .coach-lang-opt[aria-pressed='true'] {
 .portal-myplan-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .portal-myplan-text strong { font-size: 14.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portal-myplan-text small { font-size: 12px; color: var(--muted); line-height: 1.35; }
-.portal-myplan-active {
-  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 999px;
-  font-size: 12px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent);
-}
 .portal-myplan-use {
   flex: none; height: 30px; padding: 0 14px; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: 13px; font-weight: 700;
@@ -9443,8 +9337,7 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug { background: var(--sur
    under Delete plan so it never sits on top of it. */
 .portal-pe-wrap:has(.coach-fab) > .portal-pe { padding-bottom: 66px; }
 
-/* Recent workouts, before the first one: an illustrated card that also holds
-   the units switch. With history, the switch sits on its own under the list. */
+/* Recent workouts, before the first one. */
 .portal-history-empty {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 18px 16px 18px; border-radius: 24px; text-align: center;
@@ -9455,16 +9348,6 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug { background: var(--sur
 .portal-history-empty img { width: 200px; height: auto; margin-bottom: 4px; }
 .portal-history-empty strong { font-size: 17px; font-weight: 800; letter-spacing: -0.015em; }
 .portal-history-empty p { margin: 0; font-size: 13.5px; color: var(--muted); }
-.portal-history-empty .portal-units-row { width: min(100%, 300px); margin-top: 12px; }
-.portal-units-row {
-  display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; cursor: pointer;
-  border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
-  box-shadow: 0 8px 18px -14px rgba(15, 23, 42, 0.35);
-  color: var(--brand); font-size: 14px; font-weight: 600;
-}
-.portal-units-row > span { flex: 1; min-width: 0; color: var(--text); text-align: left; }
-.portal-units-row .portal-switch { flex: none; }
-
 /* A plan another member shared: every day laid out read-only before saving. */
 .portal-shared-days { display: flex; flex-direction: column; gap: 18px; }
 .portal-shared-day { display: flex; flex-direction: column; gap: 8px; }
@@ -9861,25 +9744,6 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug { background: var(--sur
 .portal-pr-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .portal-pr-1rm { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* ---------------------------------------------------------- workout history */
-
-.portal-log-row {
-  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
-  padding: 11px 13px; border-radius: var(--radius); cursor: pointer;
-  border: 1px solid var(--border); background: var(--surface); color: var(--text);
-  box-shadow: inset 0 1px 0 var(--hairline);
-}
-.portal-log-row:hover { border-color: var(--brand); }
-.portal-log-icon {
-  flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-  background: var(--brand-soft); color: var(--brand);
-}
-.portal-log-meta { flex: 1; min-width: 0; }
-.portal-log-name { font-size: 13.5px; font-weight: 600; }
-.portal-log-meta .muted { font-size: 11.5px; }
-.portal-log-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.portal-log-volume { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-
 .portal-log-detail { display: flex; flex-direction: column; gap: 16px; }
 .portal-log-ex h4 { margin: 0 0 6px; font-size: 13.5px; }
 .portal-log-set {
@@ -9907,12 +9771,12 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug { background: var(--sur
 .portal-cal-ring.sm .portal-cal-center strong { font-size: 26px; font-weight: 800; line-height: 1.1; }
 .portal-cal-ring.sm .portal-cal-center span { font-size: 9px; letter-spacing: 0.04em; }
 .portal-cal-ring.sm .portal-cal-center small { display: none; }
-.portal-cal-icon { width: 22px; height: 22px; margin-bottom: 2px; }
+.portal-cal-icon { margin-bottom: 2px; }
 
 .portal-macro-stack { flex: 1; min-width: 190px; display: flex; flex-direction: column; gap: 12px; }
 .portal-macro { min-width: 0; }
 .portal-macro.has-icon { display: flex; align-items: center; gap: 12px; }
-.portal-macro-icon { width: 26px; height: 26px; flex: none; }
+.portal-macro-icon { flex: none; }
 .portal-macro-body { flex: 1; min-width: 0; }
 .portal-macro-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
 .portal-macro-label { font-size: 12px; font-weight: 700; }
@@ -10025,7 +9889,7 @@ body:not([data-mode='light']) .portal-diet {
 .portal-diet .portal-cal-track { stroke: color-mix(in srgb, var(--brand) 13%, transparent); }
 .portal-diet .portal-cal-fill { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--brand) 55%, transparent)); }
 .portal-diet .portal-cal-center { gap: 0; }
-.portal-diet .portal-cal-icon { width: 26px; height: 26px; margin-bottom: 1px; }
+.portal-diet .portal-cal-icon { margin-bottom: 1px; }
 .portal-diet .portal-cal-center strong { font-size: clamp(26px, 22cqw, 38px); font-weight: 800; line-height: 1.05; letter-spacing: -0.04em; }
 .portal-diet .portal-cal-center span { font-size: clamp(8.5px, 6.2cqw, 10.5px); letter-spacing: 0.08em; font-weight: 600; }
 .portal-diet .portal-cal-center small { font-size: clamp(10px, 7.4cqw, 12.5px); margin-top: 4px; color: var(--text); opacity: 0.8; }
@@ -10040,7 +9904,6 @@ body:not([data-mode='light']) .portal-diet {
   color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent);
 }
-.portal-dmacro-badge i { width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--c); }
 .portal-dmacro-body { flex: 1; min-width: 0; }
 .portal-dmacro-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; line-height: 24px; height: 24px; }
 .portal-dmacro-label { font-size: 12.5px; font-weight: 700; }
@@ -10603,7 +10466,6 @@ body[data-mode='light'] .diet-fab-layer { background: rgba(15, 23, 42, 0.35); }
   border: 0; background: var(--d-inset); color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
   cursor: pointer; transition: transform 0.12s ease;
 }
-.portal-insights-link > .svg-icon:first-child { color: var(--brand); }
 .portal-insights-link > span { flex: 1; text-align: left; }
 .portal-insights-link > .svg-icon:last-child { color: var(--muted); }
 .portal-insights-link:active { transform: scale(0.99); }
@@ -11039,8 +10901,8 @@ body[data-mode='light'] .portal-insights { --i-carbs: #f59e0b; }
 
 /* Five tabs on a narrow phone: slimmer pills so the labels never clip. */
 @media (max-width: 360px) {
-  .portal-tab { font-size: 11px; }
-  .portal-tab-icon { width: 54px; height: 34px; }
+  .navbar { --navbar-pill-w: 54px; --navbar-pill-h: 34px; }
+  .navbar-tab { font-size: 11px; }
 }
 
 @media (max-width: 480px) {
@@ -11066,8 +10928,6 @@ body[data-mode='light'] .portal-insights { --i-carbs: #f59e0b; }
 @media (max-width: 400px) {
   .portal-routine-go { display: none; }
   .portal-routine-thumb { width: 48px; }
-  .portal-routine-hero { padding-left: 16px; padding-right: 16px; }
-  .portal-pr-feature-art { transform: scale(0.82); transform-origin: right bottom; }
 }
 
 /* Diet tab on the narrowest phones: a slimmer art column leaves the trainer's
@@ -13107,8 +12967,8 @@ body:not([data-mode='light']) .cl-act.danger { color: var(--red); }
 @media (prefers-reduced-motion: reduce) { .portal-pick-submit { animation: none; } }
 
 /* Records on the Workout tab open the progress sheet for that exercise. */
-button.portal-pr-card, button.portal-pr-feature { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-button.portal-pr-card:hover, button.portal-pr-feature:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); }
+button.portal-pr-card { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.portal-pr-card:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); }
 
 /* ───────────────────────────────────────── exercise progress (member) ══ */
 
@@ -13335,7 +13195,7 @@ button.portal-pr-card:hover, button.portal-pr-feature:hover { border-color: colo
 .nb-row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .nb-row-actions .btn span { display: inline-flex; align-items: center; gap: 4px; }
 /* The member app's pill, laid inline instead of perched on a tab icon. */
-.nb-pill.portal-tab-badge { position: static; display: inline-block; box-shadow: none; }
+.nb-pill.navbar-badge { position: static; display: inline-block; box-shadow: none; }
 
 .nb-preview { display: flex; justify-content: center; padding: 18px; border-radius: 12px; background: var(--surface-2, var(--bg)); border: 1px dashed var(--border); }
 .nb-preview-tab { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -13343,8 +13203,8 @@ button.portal-pr-card:hover, button.portal-pr-feature:hover { border-color: colo
   position: relative; display: grid; place-items: center; width: 56px; height: 36px; border-radius: 999px;
   background: var(--brand-soft); color: var(--brand);
 }
-.nb-preview-icon .nb-pill.portal-tab-badge { position: absolute; top: -9px; right: -14px; box-shadow: 0 0 0 2px var(--surface); }
-.nb-preview-icon .nb-pill.portal-tab-badge.is-image { top: -6px; right: 3px; box-shadow: none; }
+.nb-preview-icon .nb-pill.navbar-badge { position: absolute; top: -9px; right: -14px; box-shadow: 0 0 0 2px var(--surface); }
+.nb-preview-icon .nb-pill.navbar-badge.is-image { top: -6px; right: 3px; box-shadow: none; }
 .nb-sticker { display: inline-block; width: 30px; height: 30px; object-fit: contain; vertical-align: middle; }
 
 .nb-style { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2, var(--bg)); }
@@ -14266,7 +14126,6 @@ button.portal-cmp-exercise { width: 100%; border: 0; background: transparent; co
 }
 
 /* -- Member statistics (portal: Profile/Workout > Statistics) -- */
-.portal-lb-entry-icon.is-stats { background: var(--brand); color: #fff; }
 .portal-stats { display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
 .portal-stats-head { display: flex; align-items: center; justify-content: space-between; }
 .portal-stats-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
@@ -14347,6 +14206,343 @@ button.portal-cmp-exercise { width: 100%; border: 0; background: transparent; co
   .portal-stats-days { gap: 4px; }
 }
 
+/* ═══════════════════════════════════════════ member portal: Workout tab ══
+   Cards from views/portalWorkout.js. --wo-accent is the brand as readable
+   text: the raw brand (gold, lime) is too pale to read on a white card. */
+.wo {
+  /* .portal-content's own side padding, so the rails can run edge to edge. */
+  --wo-gutter: 18px;
+  --wo-accent: var(--brand);
+  --wo-on-brand: #15100a;
+  --wo-soft: color-mix(in srgb, var(--brand) 14%, transparent);
+  --wo-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  gap: 16px;
+}
+body[data-mode='light'] .wo {
+  --wo-accent: color-mix(in srgb, var(--brand) 58%, #000);
+  --wo-soft: color-mix(in srgb, var(--brand) 16%, #fff);
+  --wo-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -14px rgba(15, 23, 42, 0.14);
+}
+:where(.wo) button { font: inherit; color: inherit; }
+.wo button:focus-visible { outline: 2px solid var(--wo-accent); outline-offset: 2px; }
+.wo [hidden] { display: none !important; }
+.wo-card { border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--wo-shadow); }
+.wo-block { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; min-width: 0; }
+.wo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.wo-head h3 { margin: 0; font-size: 18px; font-weight: 750; letter-spacing: -0.02em; }
+.wo-link {
+  display: inline-flex; align-items: center; gap: 2px; padding: 8px 0 8px 10px; margin: -8px 0; border: 0; background: none;
+  color: var(--wo-accent); font-size: 14px; font-weight: 650; cursor: pointer;
+}
+
+/* Header */
+.wo-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.wo-top p { margin: 0 0 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.wo-top h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.1; }
+
+/* Segmented switch */
+.wo-seg { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+.wo-seg button {
+  flex: 1; min-height: 32px; padding: 0 12px; border: 0; border-radius: 8px; background: none; cursor: pointer;
+  color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; transition: background 0.18s ease, color 0.18s ease;
+}
+.wo-seg button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14); }
+body:not([data-mode='light']) .wo-seg button.active { background: color-mix(in srgb, var(--text) 16%, var(--surface)); }
+
+/* This week */
+.wo-week { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.wo-week-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wo-week-head small { display: block; font-size: 12.5px; color: var(--muted); }
+.wo-week-head strong { font-size: 16.5px; font-weight: 750; letter-spacing: -0.015em; }
+.wo-streak {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px 5px 7px; border-radius: 999px;
+  background: var(--wo-soft); color: var(--wo-accent); font-size: 12.5px; font-weight: 700; white-space: nowrap;
+}
+.wo-week-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+.wo-day { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; border: 0; background: none; }
+.wo-day small { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.wo-day span {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted);
+  font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; transition: transform 0.15s var(--ease);
+}
+.wo-day.is-future span { background: none; box-shadow: inset 0 0 0 1px var(--border); }
+.wo-day.is-today small { color: var(--text); }
+.wo-day.is-today span { box-shadow: inset 0 0 0 2px var(--text); color: var(--text); background: none; }
+.wo-day.is-done { cursor: pointer; }
+.wo-day.is-done span { background: var(--brand); color: var(--wo-on-brand); }
+.wo-day.is-done.is-today span { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand); }
+.wo-day.is-done:active span { transform: scale(0.9); }
+.wo-week-bar { height: 5px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.wo-week-bar i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transform-origin: left; animation: wo-grow-x 0.7s var(--ease); }
+
+/* Plan: day tabs */
+.wo-plan { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 4px; }
+.wo-tabs, .wo-rail { display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--wo-gutter)); padding: 0 var(--wo-gutter); overscroll-behavior-x: contain; }
+.wo-tabs::-webkit-scrollbar, .wo-rail::-webkit-scrollbar { display: none; }
+.wo-tabs { gap: 8px; position: relative; padding-block: 2px; }
+.wo-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 15px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); font-size: 14px; font-weight: 600; white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+.wo-tab span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.wo-tab.active { background: var(--text); border-color: var(--text); color: var(--bg); }
+.wo-tab em { font-style: normal; font-size: 11px; font-weight: 750; padding: 3px 7px; margin-right: -6px; border-radius: 999px; background: var(--brand); color: var(--wo-on-brand); }
+.wo-tab-done { display: grid; place-items: center; width: 17px; height: 17px; margin-left: -3px; border-radius: 50%; background: var(--green); color: #fff; }
+
+/* Plan: the dark panel, the same in both modes */
+.wo-plan-card { overflow: hidden; }
+.wo-hero {
+  position: relative; overflow: hidden; padding: 14px 16px 16px; color: #f4f5f7;
+  background:
+    radial-gradient(260px 220px at 84% 40%, color-mix(in srgb, var(--brand) 26%, transparent), transparent 72%),
+    linear-gradient(160deg, #22252b 0%, #15171b 70%);
+}
+.wo-hero-plan {
+  position: relative; z-index: 2; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 38px; padding: 0 12px 0 14px;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.08); cursor: pointer;
+}
+.wo-hero-plan:active { background: rgba(255, 255, 255, 0.16); }
+.wo-hero-plan span { min-width: 0; display: flex; align-items: baseline; gap: 7px; }
+.wo-hero-plan strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; }
+.wo-hero-plan small { flex: none; font-size: 12px; color: rgba(255, 255, 255, 0.62); }
+.wo-hero-plan svg { flex: none; }
+.wo-hero-stage { position: relative; touch-action: pan-y; }
+.wo-hero-slide { position: relative; padding-top: 18px; }
+.wo-hero-slide.from-right { animation: wo-from-right 0.32s var(--ease); }
+.wo-hero-slide.from-left { animation: wo-from-left 0.32s var(--ease); }
+.wo-hero-text { position: relative; z-index: 1; min-height: 148px; width: 54%; }
+.wo-hero-kicker { margin: 0; font-size: 12.5px; font-weight: 650; color: color-mix(in srgb, var(--brand) 82%, #fff); }
+.wo-hero-text h2 { margin: 6px 0 0; font-size: clamp(21px, 6.2vw, 26px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; overflow-wrap: anywhere; color: #fff; }
+.wo-hero-muscles { margin: 8px 0 0; font-size: 13.5px; line-height: 1.4; color: rgba(255, 255, 255, 0.78); }
+.wo-hero-last { margin: 4px 0 0; font-size: 12.5px; color: rgba(255, 255, 255, 0.58); }
+.wo-hero-note { position: relative; z-index: 1; margin: 12px 0 0; font-size: 13px; line-height: 1.45; color: rgba(255, 255, 255, 0.72); }
+.wo-hero-figure { position: absolute; right: -6px; top: 12px; width: 46%; max-width: 200px; pointer-events: none; }
+.wo-hero-figure svg { display: block; width: 100%; height: auto; max-height: 172px; }
+.wo-hero-stats { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 14px; padding: 12px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.wo-hero-stats div { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+.wo-hero-stats div + div { padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, 0.1); }
+.wo-hero-stats strong { font-size: 19px; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.wo-hero-stats span { font-size: 12.5px; color: rgba(255, 255, 255, 0.62); }
+.wo .wo-start {
+  width: 100%; min-height: 54px; justify-content: center; gap: 9px; border-radius: 15px; border: 0;
+  font-size: 17px; font-weight: 750; letter-spacing: -0.01em; color: var(--wo-on-brand);
+  background: var(--brand); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32); transition: transform 0.14s var(--ease), filter 0.14s ease;
+}
+.wo .wo-start:hover { background: var(--brand); filter: brightness(1.06); }
+.wo .wo-start:active { transform: scale(0.98); }
+.wo .wo-start svg { fill: currentColor; }
+
+/* Plan: exercises */
+.wo-ex-list { padding: 4px 0; }
+.wo-ex {
+  position: relative; display: flex; align-items: center; gap: 13px; width: 100%; padding: 11px 16px; border: 0; background: none; text-align: left; cursor: pointer;
+}
+.wo-ex:active, .wo-log:active { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.wo-ex + .wo-ex::before { content: ''; position: absolute; top: 0; left: 83px; right: 16px; height: 1px; background: var(--border); }
+.wo-ex-art {
+  flex: none; width: 54px; height: 54px; border-radius: 13px; overflow: hidden; display: grid; place-items: center;
+  background: #fff; color: #6b7280; box-shadow: inset 0 0 0 1px var(--border);
+}
+.wo-ex-art > :is(img, canvas, video) { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wo-ex-text { flex: 1; min-width: 0; }
+.wo-ex-text strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.28; }
+.wo-ex-text small { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 4px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wo-ex-text small span { white-space: nowrap; }
+.wo-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
+.wo-dot[data-region='back'] { background: #f97316; }
+.wo-dot[data-region='shoulders'] { background: #eab308; }
+.wo-dot[data-region='arms'] { background: #ef4444; }
+.wo-dot[data-region='chest'] { background: #3b82f6; }
+.wo-dot[data-region='legs'] { background: #10b981; }
+.wo-dot[data-region='core'] { background: #8b5cf6; }
+.wo-dot[data-region='cardio'] { background: #14b8a6; }
+.wo-ex-target { flex: none; text-align: right; }
+.wo-ex-target strong { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wo-more {
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 46px; border: 0; border-top: 1px solid var(--border); background: none; cursor: pointer;
+  color: var(--wo-accent); font-size: 14px; font-weight: 650;
+}
+.wo-ex-list:has(> .wo-more) { padding-bottom: 0; }
+.wo-more svg { transition: transform 0.2s var(--ease); }
+.wo-more[aria-expanded='true'] svg { transform: rotate(180deg); }
+.wo-more.is-standalone { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+
+/* Quick actions */
+.wo-quick { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.wo-quick button { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 2px 0; border: 0; background: none; cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.wo-quick-icon {
+  width: 100%; max-width: 92px; height: 68px; border-radius: 18px; display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface); color: var(--wo-accent); box-shadow: var(--wo-shadow); transition: transform 0.14s var(--ease);
+}
+.wo-quick button:active .wo-quick-icon { transform: scale(0.94); }
+
+/* Progress chart */
+.wo-progress { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 16px; }
+.wo-progress .wo-seg button { padding: 0 6px; }
+.wo-chart-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wo-chart-when { display: block; font-size: 12.5px; color: var(--muted); }
+.wo-chart-value { display: block; margin-top: 1px; font-size: 28px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.15; }
+.wo-delta { display: inline-flex; align-items: center; gap: 5px; padding-bottom: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wo-delta.is-up svg { color: var(--green); }
+.wo-delta.is-down svg { color: var(--red); }
+.wo-chart { display: grid; grid-template-columns: repeat(8, 1fr); margin: 0 -4px; }
+.wo-bar { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 0 4px; border: 0; background: none; cursor: pointer; }
+.wo-bar-track { position: relative; width: 100%; max-width: 30px; height: 116px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--border); }
+.wo-bar-track i {
+  display: block; width: 100%; border-radius: 5px 5px 0 0; background: color-mix(in srgb, var(--brand) 46%, var(--surface));
+  transform-origin: bottom; transition: height 0.42s var(--ease), background 0.18s ease, transform 0.6s var(--ease);
+}
+.wo-bar.is-empty i { height: 3px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.wo-bar:hover:not(.is-empty) i { background: color-mix(in srgb, var(--brand) 62%, var(--surface)); }
+.wo-bar.active:not(.is-empty) i { background: var(--brand); }
+.wo-bar.active.is-empty i { background: var(--text); }
+.wo-progress.is-waiting .wo-bar-track i { transform: scaleY(0); }
+.wo-bar small { height: 15px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.wo-bar.active small { color: var(--text); font-weight: 650; }
+.wo-totals { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; margin: 0 -16px; padding: 13px 16px; border-top: 1px solid var(--border); }
+.wo-totals div { min-width: 0; }
+.wo-totals strong { display: block; font-size: 16px; font-weight: 750; letter-spacing: -0.02em; white-space: nowrap; }
+.wo-totals span { font-size: 12.5px; color: var(--muted); }
+
+/* Muscles */
+.wo-muscles { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.wo-muscles-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 18px; transition: opacity 0.18s ease; }
+.wo-muscles-body.is-loading { opacity: 0.4; }
+.wo-muscles-body .portal-stats-body svg { width: 100%; max-width: 230px; }
+.wo-muscles-list { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+.wo-muscles-list > small { font-size: 12.5px; color: var(--muted); }
+.wo-muscle { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: baseline; font-size: 13.5px; }
+.wo-muscle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wo-muscle strong { font-size: 12.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wo-muscle i { grid-column: 1 / -1; height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.wo-muscle b { display: block; height: 100%; border-radius: inherit; background: var(--brand); transform-origin: left; animation: wo-grow-x 0.6s var(--ease); }
+.wo-muscles-empty { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; }
+.wo-muscles-empty .portal-stats-body { flex: 0 0 120px; opacity: 0.55; }
+.wo-muscles-empty p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+
+/* Horizontal rails: plans, records */
+.wo-rail { gap: 12px; scroll-snap-type: x proximity; scroll-padding-left: var(--wo-gutter); padding-block: 2px 6px; }
+.wo-rail > * { flex: none; scroll-snap-align: start; }
+.wo-plan-tile { width: 212px; padding: 14px; display: flex; flex-direction: column; }
+.wo-plan-tile.is-active { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand), var(--wo-shadow); }
+.wo-plan-tile-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.wo-plan-tile-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--wo-soft); color: var(--wo-accent); }
+.wo-icon-btn { width: 40px; height: 40px; margin: -4px -8px -4px 0; border: 0; border-radius: 50%; display: grid; place-items: center; background: none; cursor: pointer; color: var(--muted); }
+.wo-icon-btn svg { transform: rotate(90deg); }
+.wo-plan-tile > strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; font-size: 15.5px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; }
+.wo-plan-tile > small { margin: 5px 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.wo-plan-use, .wo-plan-state {
+  margin-top: auto; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 12px; font-size: 13.5px; font-weight: 650;
+}
+.wo-plan-use { border: 0; background: color-mix(in srgb, var(--text) 8%, transparent); cursor: pointer; }
+.wo-plan-use:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.wo-plan-state { background: var(--wo-soft); color: var(--wo-accent); }
+.wo-plan-new {
+  width: 168px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 14px; text-align: center; cursor: pointer;
+  border-radius: 20px; border: 1.5px dashed color-mix(in srgb, var(--text) 22%, transparent); background: none;
+}
+.wo-plan-new > span { width: 44px; height: 44px; margin-bottom: 6px; border-radius: 50%; display: grid; place-items: center; background: var(--wo-soft); color: var(--wo-accent); }
+.wo-plan-new strong { font-size: 14.5px; font-weight: 700; }
+.wo-plan-new small { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.wo-rail > .wo-plan-new:only-child { width: 100%; min-height: 150px; }
+.wo .portal-myplan-create.is-ai { border: 0; padding: 15px 16px; background: linear-gradient(120deg, #15171b 0%, #24272e 100%); color: #f4f5f7; }
+.wo .portal-myplan-create.is-ai .portal-myplan-ico { width: 46px; height: 46px; background: rgba(255, 255, 255, 0.1); color: #fff; }
+.wo .portal-myplan-create.is-ai small { color: rgba(255, 255, 255, 0.68); }
+body:not([data-mode='light']) .wo .portal-myplan-create.is-ai { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+
+.wo-pr { width: 172px; padding: 14px; display: flex; flex-direction: column; text-align: left; cursor: pointer; transition: transform 0.14s var(--ease); }
+.wo-pr:active { transform: scale(0.98); }
+.wo-pr-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+.wo-pr-badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: var(--wo-soft); color: var(--wo-accent); font-size: 11.5px; font-weight: 750; }
+.wo-pr-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; margin-bottom: 6px; font-size: 13px; font-weight: 550; line-height: 1.3; color: var(--muted); }
+.wo-pr > strong { font-size: 21px; font-weight: 800; letter-spacing: -0.03em; white-space: nowrap; }
+.wo-pr > strong em { font-style: normal; font-size: 16px; font-weight: 650; color: var(--muted); }
+.wo-pr > small { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+
+/* History */
+.wo-history { display: flex; flex-direction: column; gap: 14px; }
+.wo-history section { display: flex; flex-direction: column; gap: 8px; }
+.wo-history h4 { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.wo-log-card { overflow: hidden; }
+.wo-log { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; padding: 13px 12px 13px 14px; border: 0; background: none; text-align: left; cursor: pointer; }
+.wo-log + .wo-log::before { content: ''; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--border); }
+.wo-log-date { flex: none; width: 44px; height: 48px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.wo-log-date small { font-size: 11px; font-weight: 600; color: var(--muted); line-height: 1.2; }
+.wo-log-date strong { font-size: 17px; font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.wo-log-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.wo-log-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wo-log-name strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; }
+.wo-log-name em { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px; background: var(--wo-soft); color: var(--wo-accent); font-style: normal; font-size: 11.5px; font-weight: 700; }
+.wo-log-facts { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wo-log-facts span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.wo-chev { flex: none; display: grid; color: var(--muted); }
+
+@keyframes wo-grow-x { from { transform: scaleX(0); } }
+@keyframes wo-from-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes wo-from-left { from { opacity: 0; transform: translateX(-28px); } }
+
+@media (max-width: 350px) {
+  .wo-day span { width: 32px; height: 32px; }
+  .wo-hero-text h2 { font-size: 22px; }
+  .wo-muscles-body { grid-template-columns: 1fr; }
+  .wo-hero-stats span { font-size: 11.5px; }
+}
+@media (max-width: 380px) {
+  .wo { --wo-gutter: 14px; }
+}
+@media (max-width: 380px) {
+  .wo-log-facts { gap: 3px 10px; }
+  .wo-log-facts svg { display: none; }
+}
+/* The full-window layout; elsewhere a wide screen still shows a phone's width. */
+.portal-frame.is-wide .wo-hero-text { min-height: 172px; }
+.portal-frame.is-wide .wo-hero-figure { right: 24px; }
+.portal-frame.is-wide .wo-muscles-body { grid-template-columns: 260px minmax(0, 1fr); gap: 36px; }
+@media (prefers-reduced-motion: reduce) {
+  .wo *, .wo *::before { animation: none !important; transition: none !important; }
+}
+
+/* 3D icons (js/artIcons.js). They bring their own colour, so the tile behind
+   one goes neutral: a tint would fight it and vary from row to row. */
+.art-icon { display: block; flex: none; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+body :is(
+  .portal-quick-icon, .portal-prof-ico, .portal-prof-tile-ico, .portal-sched-icon, .portal-paywall-feature-icon,
+  .portal-exd-record-icon, .portal-exd-empty-icon, .portal-lb-entry-icon, .portal-lb-joincard-icon, .portal-store-item-icon,
+  .portal-store-hero-icon, .portal-locker-icon, .portal-pay-plan-ico, .portal-pay-fact-ico, .portal-pay-row-ico,
+  .portal-pay-tile-ico, .portal-summary-stat-icon, .portal-myplan-ico, .portal-ex-ico, .portal-mini-ico,
+  .portal-meal-icon, .portal-notif-ico, .portal-push-primer-ico, .wo-plan-tile-icon
+):has(> .art-icon),
+.portal-mini-stat[class*='tone-'] .portal-mini-stat-icon:has(> .art-icon) {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.portal-dmacro .portal-dmacro-badge { width: 28px; height: 28px; border: 0; background: none; box-shadow: none; }
+.portal-pay-plan.is-empty .art-icon { filter: grayscale(1); opacity: 0.6; }
+.portal-quick-btn .art-icon, .wo-quick .art-icon { transition: transform 0.2s var(--ease); }
+:is(.portal-quick-btn, .wo-quick button):active .art-icon { transform: scale(0.9) rotate(-4deg); }
+@media (hover: hover) {
+  :is(.portal-quick-btn, .wo-quick button):hover .art-icon { transform: translateY(-2px) scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) { .art-icon { transition: none !important; transform: none !important; } }
+
+/* Ask Coach opens as a full-height sheet: blurring the whole page behind it
+   (and the frosted pills inside it) every frame of the slide is what made it
+   stutter on phones, and the sheet covers nearly all of that blur anyway. The
+   slide itself goes on its own GPU layer. */
+.modal-backdrop:has(> .coach-chat-modal) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.modal.coach-chat-modal { will-change: transform; backface-visibility: hidden; contain: layout paint; }
+@media (max-width: 560px) {
+  .modal.coach-chat-modal { animation: motion-coach-up 0.36s cubic-bezier(0.2, 0.9, 0.25, 1); }
+  .coach-pill { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@keyframes motion-coach-up { from { transform: translate3d(0, 100%, 0); } to { transform: translate3d(0, 0, 0); } }
+@media (prefers-reduced-motion: reduce) { .modal.coach-chat-modal { animation: none; } }
+
 /* ------------------------------------------------------------- changelog
    "What's new" (staff app) and the public #/changelog — views/changelog.js. */
 .nav-link.has-unseen::after {
@@ -14389,3 +14585,174 @@ button.portal-cmp-exercise { width: 100%; border: 0; background: transparent; co
 .cl-popup .cl-entry:first-child { border-top: 0; padding-top: 4px; }
 .cl-more { list-style: none; padding: 10px 0 0; border-top: 1px solid var(--border); font-size: 13px; }
 .cl-page .landing-top .spacer { flex: 1; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Pinned headers — every screen keeps its name and main controls in reach
+ * while it scrolls. Sticky does the pinning; js/stickyHeader.js adds
+ * .is-scrolled / .is-stuck so a bar is plain at rest and turns to frosted
+ * glass with a hairline once content runs under it. A pinned bar never
+ * changes height, so nothing below it jumps.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* On body, where the mode and theme set --bg: declared on :root these would
+   resolve against the root's colours and stay dark in light mode. */
+body {
+  --pin-glass: color-mix(in srgb, var(--bg) 93%, transparent);
+  --pin-line: color-mix(in srgb, var(--border) 85%, transparent);
+  --pin-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.45);
+}
+
+/* -- Member app: the top bar -- */
+.portal-topbar { border-bottom: 1px solid transparent; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.portal-app:has(> .portal-content.is-scrolled) > .portal-topbar { border-bottom-color: var(--pin-line); box-shadow: var(--pin-shadow); }
+.portal-topbar-name { display: grid; align-items: center; }
+.portal-topbar-brand, .portal-topbar-page { grid-area: 1 / 1; min-width: 0; transition: opacity 0.2s ease, transform 0.24s var(--ease); }
+.portal-topbar-page {
+  font-size: 18px; font-weight: 750; letter-spacing: -0.02em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transform: translateY(10px); pointer-events: none;
+}
+.portal-topbar.shows-page .portal-topbar-page { opacity: 1; transform: none; }
+.portal-topbar.shows-page .portal-topbar-brand { opacity: 0; transform: translateY(-8px); }
+
+/* -- Member app: a screen's own header -- */
+
+/* A full-bleed first row. It carries the content area's top padding (and the
+   status bar's), because sticky rests inside padding and would leave a gap. */
+.portal-content:has(.pin-top) { padding-top: 0; }
+.pin-top {
+  position: sticky; top: calc(-1 * var(--pin-tuck, 0px)); z-index: 12;
+  margin-inline: -18px; padding: calc(14px + var(--safe-top)) 18px 10px;
+}
+/* The glass is its own layer, so it can fade without the header's text. */
+.pin-top::before, .pin-under::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--pin-glass);
+  backdrop-filter: blur(18px) saturate(180%); -webkit-backdrop-filter: blur(18px) saturate(180%);
+  border-bottom: 1px solid var(--pin-line); box-shadow: var(--pin-shadow);
+  opacity: 0; transition: opacity 0.18s ease;
+}
+.pin-top.is-stuck::before, .pin-under.is-stuck::before { opacity: 1; }
+.portal-topbar.is-screen-hidden { display: none; }
+/* A student's laptop layout: the top bar spans the window and stays. */
+@media (min-width: 900px) {
+  .portal-frame.is-wide .portal-topbar.is-screen-hidden { display: flex; }
+  .portal-frame.is-wide .portal-content:has(.pin-top) { padding-top: 0; }
+  .portal-frame.is-wide .pin-top { padding-top: 24px; }
+}
+
+/* Pushed screens: the back arrow and the title. */
+.portal-screen-head.pin-top { padding-top: calc(10px + var(--safe-top)); margin-bottom: -8px; }
+.portal-screen-title h2, .portal-screen-title p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Workout: the date tucks away and the title shrinks beside kg / lb. */
+.wo-top.pin-top { --pin-tuck: 24px; margin-bottom: -10px; }
+.wo-top p, .wo-top h1 { transition: opacity 0.16s ease, transform 0.22s var(--ease); transform-origin: 0 60%; }
+.wo-top.is-stuck p { opacity: 0; }
+.wo-top.is-stuck h1 { transform: scale(0.72); }
+
+/* Diet: the month tucks away, the week stays, and once the calorie ring has
+   gone a one-line summary of the day hangs under it. */
+.portal-diet-dates.pin-top { --pin-tuck: 40px; padding-bottom: 4px; margin-bottom: -8px; }
+.portal-diet-datebar { transition: opacity 0.14s ease; }
+.portal-diet-dates.is-stuck .portal-diet-datebar { opacity: 0; pointer-events: none; }
+.portal-diet-dates.pin-top::before { transition: opacity 0.18s ease, bottom 0.2s var(--ease); }
+.portal-diet-dates.is-past::before { bottom: -32px; }
+.portal-diet-sum {
+  position: absolute; left: 18px; right: 18px; top: 100%; height: 30px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums;
+  opacity: 0; transform: translateY(-6px); pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.2s var(--ease);
+}
+.portal-diet-sum strong { font-size: 13.5px; font-weight: 750; color: var(--text); }
+.portal-diet-sum > span { display: flex; gap: 12px; }
+.portal-diet-dates.is-past .portal-diet-sum { opacity: 1; transform: none; }
+
+/* Store: delivery address, search and cart; then the list's title and sort. */
+.bk-top.pin-top { margin-bottom: -10px; }
+.pin-under {
+  position: sticky; top: var(--pin-under-top, 0px); z-index: 10;
+  margin-inline: -18px; padding: 8px 18px;
+}
+.bk-home .pin-under { --pin-under-top: calc(70px + var(--safe-top)); margin-block: -8px; }
+.bk-home .bk-section { scroll-margin-top: calc(70px + var(--safe-top)); }
+/* Two bars in a row read as one: the lower one takes over the edge. */
+.bk-home:has(.pin-under.is-stuck) > .pin-top::before { border-bottom-color: transparent; box-shadow: none; }
+
+/* -- Sheets and dialogs: title and close at the top, buttons at the foot -- */
+.modal-backdrop { --sheet-gap: 48px; }
+@media (max-width: 560px) { .modal-backdrop { --sheet-gap: 36px; } }
+/* Out past the backdrop's padding, so it rests at the edge of the screen (or
+   the status bar). */
+.modal-head { position: sticky; top: calc(-1 * var(--sheet-gap)); z-index: 6; transition: box-shadow 0.18s ease; }
+.modal-head.is-stuck { background: var(--surface); box-shadow: 0 1px 0 var(--border), var(--pin-shadow); }
+.modal-head.is-stuck::before {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 140px; background: var(--surface); pointer-events: none;
+}
+/* clip rather than hidden: the same rounded corners, but not a scroll box of
+   its own for the header to get stuck in. */
+.pf-modal { overflow: clip; }
+.pf-modal .modal-head { position: sticky; }
+.modal > .modal-foot {
+  position: sticky; bottom: 0; z-index: 5;
+  background: color-mix(in srgb, var(--muted) 5%, var(--surface));
+}
+/* A field tabbed to, or scrolled to by the keyboard, lands clear of the head. */
+.modal-backdrop { scroll-padding-top: 76px; }
+
+/* -- Staff app -- */
+.topbar { transition: box-shadow 0.2s ease; }
+body.is-scrolled .topbar { box-shadow: var(--pin-shadow); }
+.toolbar.pin-on { position: sticky; top: calc(var(--topbar-h, 64px) + 8px); z-index: 15; }
+.toolbar.pin-on::before {
+  content: ''; position: absolute; inset: -8px -14px; z-index: -1; pointer-events: none; border-radius: 0 0 14px 14px;
+  background: var(--pin-glass);
+  backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border-bottom: 1px solid var(--pin-line); box-shadow: var(--pin-shadow);
+  opacity: 0; transition: opacity 0.18s ease;
+}
+.toolbar.pin-on.is-stuck::before { opacity: 1; }
+.table-wrap.pin-heads { overflow: visible; }
+.table-wrap.pin-heads thead th {
+  position: sticky; top: calc(var(--topbar-h, 64px) + var(--pin-h, 0px)); z-index: 8;
+  background: color-mix(in srgb, var(--muted) 6%, var(--surface));
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+@media (max-width: 700px) {
+  .topbar > .row { transition: opacity 0.16s ease; }
+  /* A long title ellipsizes rather than pushing the buttons onto a row of their own. */
+  .topbar-title { flex: 1 1 0; min-width: 0; }
+  .topbar > .spacer { display: none; }
+  body.bar-compact .topbar { clip-path: inset(0 0 var(--topbar-row, 0px) 0); }
+  body.bar-compact .topbar > .row { opacity: 0; pointer-events: none; }
+  body.bar-compact .topbar::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: var(--topbar-row, 0px); height: 1px; background: var(--border);
+  }
+  .toolbar.pin-on { transition: top 0.18s var(--ease); }
+  body.bar-compact .toolbar.pin-on { top: calc(var(--topbar-h, 64px) - var(--topbar-row, 0px) + 8px); }
+}
+
+/* -- Operator console and seller panel: a slim bar with the page's title, up
+   once the real header has gone. No height of its own, so nothing moves. -- */
+.op-pinbar { position: sticky; top: 0; z-index: 25; height: 0; }
+.op-pinbar-in {
+  display: flex; align-items: center; gap: 10px;
+  padding: calc(13px + var(--safe-top)) clamp(16px, 3.4vw, 40px) 13px;
+  background: var(--pin-glass);
+  backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border-bottom: 1px solid var(--pin-line); box-shadow: var(--pin-shadow);
+  opacity: 0; transform: translateY(-8px); pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.2s var(--ease);
+}
+.op-pinbar-in .svg-icon { color: var(--brand); }
+.op-pinbar-in strong { font-size: 15.5px; font-weight: 700; letter-spacing: -0.015em; }
+.op-pinbar.is-on .op-pinbar-in { opacity: 1; transform: none; }
+/* Below this the console's own tab strip is what stays pinned. */
+@media (max-width: 900px) { .op-pinbar { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-topbar-brand, .portal-topbar-page, .wo-top p, .wo-top h1, .portal-diet-sum, .portal-diet-datebar,
+  .pin-top::before, .portal-diet-dates.pin-top::before, .pin-under::before, .op-pinbar-in, .topbar > .row, .toolbar.pin-on { transition: none; }
+}

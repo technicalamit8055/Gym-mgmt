@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "8bc6b127cc50",
+      "date": "2026-11-25T01:19:30+05:30",
+      "type": "new",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Add animated navigation bar component and 3D art icons, statistics body map and sticky headers"
+    },
+    {
       "key": "9bfa66397829",
       "date": "2026-11-22T00:24:34+05:30",
       "type": "new",

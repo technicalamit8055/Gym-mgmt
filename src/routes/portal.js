@@ -956,9 +956,10 @@ portalRoutes.get('/workouts/current', requireMemberAuth, requireModule('fitness'
   const lastIndex = lastDay ? plan.days.findIndex((d) => d.id === lastDay.day_id) : -1;
   const todayDay = plan.days.length ? plan.days[(lastIndex + 1) % plan.days.length] : null;
 
-  // Pre-fill the "Previous" column for today's exercises in one query, so the
-  // logger opens with every row already showing what there is to beat.
-  const names = todayDay ? todayDay.exercises.map((e) => e.exercise_name) : [];
+  // Pre-fill the "Previous" column in one query, so the logger opens with every
+  // row already showing what there is to beat — for the whole plan, because the
+  // member can start any of its days, not only the one that is up next.
+  const names = [...new Set(plan.days.flatMap((day) => day.exercises.map((e) => e.exercise_name)))];
 
   return res.json({
     assignment,
@@ -1579,13 +1580,13 @@ portalRoutes.delete('/workouts/logs/:id', requireMemberAuth, requireModule('fitn
 
 portalRoutes.get('/workouts/prs', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   res.json({
-    items: all(
+    items: attachCatalogToExercises(all(
       `SELECT p.*, e.muscle_group
        FROM exercise_prs p
        LEFT JOIN exercise_library e ON e.name = p.exercise_name COLLATE NOCASE
        WHERE p.member_id = ? ORDER BY p.est_1rm_kg DESC`,
       [req.member.id],
-    ),
+    )),
     // Rides along here because the Workout tab already loads this, and it
     // decides whether the tab shows the leaderboard card.
     leaderboard_enabled: leaderboardConfig().enabled,

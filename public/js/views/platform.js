@@ -1412,6 +1412,8 @@ function consoleShell(rerender, body, { actions = [] } = {}) {
     h(
       'main',
       { class: 'op-main' },
+      // The title again, slim, once the header below has scrolled off (stickyHeader.js).
+      h('div', { class: 'op-pinbar', 'aria-hidden': 'true' }, h('div', { class: 'op-pinbar-in' }, renderIcon(current.icon, { size: 17 }), h('strong', {}, current.title))),
       h(
         'header',
         { class: 'op-page-head' },

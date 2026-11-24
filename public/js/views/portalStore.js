@@ -1936,7 +1936,7 @@ export function renderLiveStore({ store, memberId }) {
   });
   const top = h(
     'header',
-    { class: 'bk-top' },
+    { class: 'bk-top pin-top' },
     where,
     h('button', { type: 'button', class: 'bk-top-btn', 'aria-label': 'Search', onclick: () => ctx.openSearch() }, renderIcon('search', { size: 19, stroke: 2.2 })),
     h('button', { type: 'button', class: 'bk-top-btn', 'aria-label': 'Cart', onclick: () => ctx.openCart() }, renderIcon('cart', { size: 19, stroke: 2.2 }), badge),
@@ -2093,7 +2093,7 @@ export function renderLiveStore({ store, memberId }) {
   const gridSection = h(
     'section',
     { class: 'bk-section' },
-    h('div', { class: 'bk-section-head' }, h('div', { class: 'bk-title-row' }, gridTitle, clearFilter), sortBtn),
+    h('div', { class: 'bk-section-head pin-under' }, h('div', { class: 'bk-title-row' }, gridTitle, clearFilter), sortBtn),
     grid,
   );
   function paintGrid() {

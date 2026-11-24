@@ -25,6 +25,7 @@ import {
   today,
   verifiedTick,
 } from '../ui.js';
+import { artIcon } from '../artIcons.js';
 import { cameraProblem, startBarcodeScan } from '../barcodeScanner.js';
 import { coachStatus, openCoachSheet, openPlanGenerator, resetCoachThread } from '../coach.js';
 import { askLiveWorkoutPermission, setLiveWorkoutHandler, syncLiveWorkout } from '../liveWorkout.js';
@@ -39,8 +40,10 @@ import {
   writeToHealthConnect,
 } from '../healthConnect.js';
 import { flushMemberSync, memberSynced } from '../memberSync.js';
+import { navBar } from '../navBar.js';
 import { suggestNextSet } from '../nextSet.js';
-import { cropAndResizeImage } from '../photo.js';
+import { openCropModal } from '../photo.js';
+import { pinAfter, syncPins } from '../stickyHeader.js';
 import { RADAR, openWorkoutShare, radarPath } from '../shareCards.js';
 import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
 import { clearWidgets, refreshWidgets, setWidgetHandler } from '../widgets.js';
@@ -56,6 +59,18 @@ import * as sound from '../sound.js';
 // places that differ for CoachBook test isCoaching() first.
 import { getAppMode, isCoaching, isEducation as isLibrary, t, toggleAppMode } from '../vertical.js';
 import { COACHING_PORTAL_TABS, coachingPortalTabs } from './portalCoaching.js';
+import {
+  historyList,
+  musclesCard,
+  planCard,
+  plansRail,
+  progressCard,
+  quickActions,
+  recordsRail,
+  weekCard,
+  workoutHeader,
+  workoutSection,
+} from './portalWorkout.js';
 import {
   EXERCISE_THUMBS,
   SPLIT_REGIONS,
@@ -161,41 +176,34 @@ function progressRing(pct, { size = 76, stroke = 7 } = {}) {
   );
 }
 
-/** The coloured illustration icons in /images/portal — flame, bicep, leaf,
- * water, crown. Decorative only, so alt is empty. */
-const portalIcon = (name, className = 'portal-art-icon') =>
-  h('img', { class: className, src: `/images/portal/icon-${name}.svg`, alt: '', width: 24, height: 24 });
-
 /** `tone` (orange | purple | green | blue) tints the icon tile. */
 function quickAction(icon, label, onclick, tone = 'orange') {
   return h(
     'button',
     { class: 'portal-quick-btn', type: 'button', onclick },
-    h('div', { class: `portal-quick-icon tone-${tone}` }, renderIcon(icon, { size: 22 })),
+    h('div', { class: `portal-quick-icon tone-${tone}` }, artIcon(icon, { size: 40 })),
     h('span', {}, label),
   );
 }
 
-/** `tone` also switches on the little rising-bars flourish behind the number —
- * the Workout tab's stats call this without one and stay plain. */
+/** `tone` also switches on the little rising-bars flourish behind the number. */
 function miniStat(icon, value, label, tone) {
   return h(
     'div',
     { class: `portal-mini-stat${tone ? ` tone-${tone}` : ''}` },
-    h('div', { class: 'portal-mini-stat-icon' }, renderIcon(icon, { size: tone ? 18 : 16 })),
+    h('div', { class: 'portal-mini-stat-icon' }, tone ? artIcon(icon, { size: 30 }) : renderIcon(icon, { size: 16 })),
     h('div', { class: 'portal-mini-stat-value' }, String(value ?? 0)),
     h('div', { class: 'portal-mini-stat-label' }, label),
     tone ? h('div', { class: 'portal-mini-stat-bars', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')) : null,
   );
 }
 
-/** A section title with its "View all →" link on the right. `className` lets a
- * tab restyle the title (the Workout tab uses the small muted `is-label`);
- * leave `linkLabel` out for a title with no link. */
-function sectionHead(title, linkLabel, onLink, className = '') {
+/** A section title with its "View all →" link on the right; leave `linkLabel`
+ * out for a title with no link. */
+function sectionHead(title, linkLabel, onLink) {
   return h(
     'div',
-    { class: `portal-section-head${className ? ` ${className}` : ''}` },
+    { class: 'portal-section-head' },
     h('h3', {}, title),
     linkLabel
       ? h('button', { class: 'portal-section-link', type: 'button', onclick: onLink }, linkLabel, renderIcon('arrowRight', { size: 14 }))
@@ -238,63 +246,8 @@ const MUSCLE_BLURBS = {
   upper_back: 'Build a thicker upper back',
 };
 
-/** What a routine day is about, for the "Or train another day" tiles. Days
- * whose name carries no muscle list get one from this table, then from the
- * muscle groups their exercises actually hit. */
-const DAY_BLURBS = {
-  'push (volume)': 'Higher volume workout',
-  'pull (volume)': 'Back & Biceps (Volume)',
-  'legs & core': 'Quads, Hamstrings & Core',
-  'legs & conditioning': 'Strength & Cardio Mix',
-};
-
 const muscleLabel = (group) => String(group ?? '').replace('_', ' ');
-const joinList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} & ${items.at(-1)}` : (items[0] ?? ''));
 const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
-function dayCardMeta(day) {
-  const stripped = day.day_name.replace(/^Day \d+:\s*/, '');
-  const parens = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(stripped);
-  const listy = parens && (parens[2].length > 12 || /[,&]/.test(parens[2]));
-  const title = listy ? parens[1] : stripped;
-  const groups = [...new Set(day.exercises.map((e) => muscleLabel(e.muscle_group)))].map(capitalise);
-  const sub = listy ? parens[2] : (DAY_BLURBS[title.toLowerCase()] ?? joinList(groups));
-
-  const key = stripped.toLowerCase();
-  let icon = { name: 'weight', tone: 'orange' };
-  if (/conditioning|cardio/.test(key)) icon = { image: '/images/workout/icon-runner.svg', tone: 'green' };
-  else if (/volume/.test(key) && /push|upper|chest/.test(key)) icon = { name: 'barChart', tone: 'orange' };
-  else if (/pull|back/.test(key)) icon = { name: 'pullBar', tone: 'purple' };
-  else if (/leg|lower/.test(key)) icon = { name: 'weight', tone: 'blue' };
-  else if (/push|upper|chest/.test(key)) icon = { image: '/images/workout/icon-push.svg', tone: 'orange' };
-  return { title, sub, icon };
-}
-
-/** One tile of the "Or train another day" grid. */
-function dayCard(day, onStart, span) {
-  const { title, sub, icon } = dayCardMeta(day);
-  return h(
-    'button',
-    { class: `portal-day-card tone-${icon.tone}`, type: 'button', style: `--span:${span}`, onclick: () => onStart(day) },
-    h(
-      'span',
-      { class: 'portal-day-icon' },
-      icon.image ? h('img', { src: icon.image, alt: '', width: 22, height: 22 }) : renderIcon(icon.name, { size: 20 }),
-    ),
-    h('span', { class: 'portal-day-text' }, h('span', { class: 'portal-day-title' }, title), h('span', { class: 'portal-day-sub' }, sub)),
-  );
-}
-
-/** Rows of three, each row stretched to fill the grid: five other days lay out
- * as 3 + 2, four as 3 + 1, so there is never a gap at the end of a row. */
-function dayCardGrid(days, onStart) {
-  const spans = [];
-  for (let i = 0; i < days.length; i += 3) {
-    const rowLength = Math.min(3, days.length - i);
-    for (let j = 0; j < rowLength; j++) spans.push(6 / rowLength);
-  }
-  return h('div', { class: 'portal-day-grid' }, ...days.map((day, i) => dayCard(day, onStart, spans[i])));
-}
 
 /** A plan as the member's routine endpoints take it — from the plan builder's
  * draft, or from a plan as the server sent it (the coach's swap). */
@@ -721,8 +674,19 @@ function openSetTypeSheet({ current, number, onPick, onRemove }) {
   });
 }
 
-/** One exercise of today's routine: thumbnail, muscle badge, name and what to
- * aim for, the sets × reps pill and a chevron. */
+/** An exercise's small picture on the Workout tab: the operator's demo, then
+ * the bundled one, then the muscle it works. */
+function exerciseThumb(exercise) {
+  const thumb = EXERCISE_THUMBS[exercise.exercise_name.trim().toLowerCase()];
+  const src = thumb ? `/images/workout/ex-${thumb}.png` : muscleArtUrl(exercise.muscle_group);
+  return (
+    exerciseMedia(exercise, { still: true }) ??
+    (src ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async' }) : renderIcon('weight', { size: 22 }))
+  );
+}
+
+/** One exercise of a shared plan's day: thumbnail, muscle badge, name and what
+ * to aim for, the sets × reps pill and a chevron. */
 function routineExerciseRow(exercise) {
   const name = exercise.exercise_name;
   const thumb = EXERCISE_THUMBS[name.trim().toLowerCase()];
@@ -1283,7 +1247,7 @@ let exerciseLibraryCache = null;
  */
 function profileRow({ icon, tone, title, sub, value, control, onclick, className = '' }) {
   const parts = [
-    h('span', { class: 'portal-prof-ico' }, renderIcon(icon, { size: 22 })),
+    h('span', { class: 'portal-prof-ico' }, artIcon(icon, { size: 32 })),
     h('span', { class: 'portal-prof-text' }, h('strong', {}, title), sub ? h('small', {}, sub) : null),
     value != null ? h('span', { class: 'portal-prof-value' }, value) : null,
     control || null,
@@ -1430,7 +1394,7 @@ function scheduleCard(c, index, { onBook, onCancel }) {
     h(
       'div',
       { class: 'portal-sched-body' },
-      h('div', { class: 'portal-sched-icon' }, renderIcon(kind.icon, { size: 22 })),
+      h('div', { class: 'portal-sched-icon' }, artIcon(kind.icon, { size: 30 })),
       h(
         'div',
         { class: 'portal-sched-info' },
@@ -2017,7 +1981,7 @@ const MEAL_SLOTS = [
   { key: 'breakfast', label: 'Breakfast', icon: 'sun' },
   { key: 'lunch', label: 'Lunch', icon: 'utensils' },
   { key: 'dinner', label: 'Dinner', icon: 'moon' },
-  { key: 'snack', label: 'Snacks', icon: 'flame' },
+  { key: 'snack', label: 'Snacks', icon: 'apple' },
   { key: 'pre_workout', label: 'Pre-workout', icon: 'weight' },
   { key: 'post_workout', label: 'Post-workout', icon: 'weight' },
 ];
@@ -2652,7 +2616,7 @@ function upgradeSheet(status, { onRefresh } = {}) {
             h(
               'div',
               { class: `portal-paywall-feature tone-${tone}` },
-              h('div', { class: 'portal-paywall-feature-icon' }, renderIcon(icon, { size: 26, stroke: 2.2 })),
+              h('div', { class: 'portal-paywall-feature-icon' }, artIcon(icon, { size: 38 })),
               h('div', { class: 'portal-paywall-feature-text' }, h('strong', {}, title), h('p', {}, body)),
               h('span', { class: 'portal-paywall-feature-chev', 'aria-hidden': 'true' }, renderIcon('chevronRight', { size: 14, stroke: 2.4 })),
             ),
@@ -2858,7 +2822,7 @@ function openExerciseDetail(exercise, { tab = 'summary' } = {}) {
     return h(
       'div',
       { class: 'portal-exd-empty' },
-      h('span', { class: 'portal-exd-empty-icon' }, renderIcon('trendUp', { size: 24 })),
+      h('span', { class: 'portal-exd-empty-icon' }, artIcon('trendUp', { size: 38 })),
       h('strong', {}, 'No history yet'),
       h('span', {}, `Log ${name} in a workout and your progress shows up here.`),
     );
@@ -2996,7 +2960,7 @@ function openExerciseDetail(exercise, { tab = 'summary' } = {}) {
       h(
         'div',
         { class: 'portal-exd-record' },
-        h('span', { class: 'portal-exd-record-icon' }, renderIcon(icon, { size: 17 })),
+        h('span', { class: 'portal-exd-record-icon' }, artIcon(icon, { size: 22 })),
         h('span', { class: 'portal-exd-record-label' }, label),
         h('span', { class: 'portal-exd-record-value' }, value, sub ? h('small', {}, sub) : null),
       );
@@ -3296,7 +3260,7 @@ function leaderboardPanel(item) {
         h(
           'div',
           { class: 'portal-lb-joincard' },
-          h('span', { class: 'portal-lb-joincard-icon' }, renderIcon('trophy', { size: 20 })),
+          h('span', { class: 'portal-lb-joincard-icon' }, artIcon('trophy', { size: 28 })),
           h(
             'div',
             {},
@@ -3313,7 +3277,7 @@ function leaderboardPanel(item) {
         h(
           'div',
           { class: 'portal-exd-empty' },
-          h('span', { class: 'portal-exd-empty-icon' }, renderIcon('trophy', { size: 24 })),
+          h('span', { class: 'portal-exd-empty-icon' }, artIcon('trophy', { size: 38 })),
           h('strong', {}, 'No one on the board yet'),
           h('span', {}, period === 'month' ? `Log ${name} this month to take first place.` : `Log ${name} to take first place.`),
         ),
@@ -3493,7 +3457,7 @@ async function openMemberCompare(memberId, { exercise = null, period = 'all' } =
         h(
           'div',
           { class: 'portal-exd-empty' },
-          h('span', { class: 'portal-exd-empty-icon' }, renderIcon('weight', { size: 24 })),
+          h('span', { class: 'portal-exd-empty-icon' }, artIcon('weight', { size: 38 })),
           h('strong', {}, 'Nothing to compare yet'),
           h(
             'span',
@@ -3619,7 +3583,7 @@ async function openLeaderboardHub() {
         : h(
             'div',
             { class: 'portal-lb-joincard' },
-            h('span', { class: 'portal-lb-joincard-icon' }, renderIcon('trophy', { size: 20 })),
+            h('span', { class: 'portal-lb-joincard-icon' }, artIcon('trophy', { size: 28 })),
             h('div', {}, h('strong', {}, 'Join your gym’s leaderboard'), h('span', {}, 'See where you rank and compare lifts with other members.')),
             h('button', { class: 'btn primary sm', type: 'button', onclick: () => openLeaderboardJoin(res.settings, load) }, 'Join'),
           ),
@@ -4017,7 +3981,7 @@ function calorieRing(eaten, target, { size = 168, stroke = 13, compact = false, 
     h(
       'div',
       { class: 'portal-cal-center' },
-      icon ? portalIcon(icon, 'portal-cal-icon') : null,
+      icon ? h('span', { class: 'portal-cal-icon' }, artIcon(icon, { size: 26 })) : null,
       h('strong', {}, String(over ? Math.round(eaten - target) : remaining)),
       h('span', {}, over ? 'kcal over' : 'kcal left'),
       h('small', {}, `${Math.round(eaten)} of ${target}`),
@@ -4038,7 +4002,7 @@ function macroBar(label, eaten, target, tone, icon = null) {
     ),
     h('div', { class: `portal-macro-bar ${tone}` }, h('i', { style: `width:${pct}%` })),
   );
-  return h('div', { class: `portal-macro${icon ? ' has-icon' : ''}` }, icon ? portalIcon(icon, 'portal-macro-icon') : null, body);
+  return h('div', { class: `portal-macro${icon ? ' has-icon' : ''}` }, icon ? h('span', { class: 'portal-macro-icon' }, artIcon(icon, { size: 30 })) : null, body);
 }
 
 /* ── Quick track sheet ─────────────────────────────────────────────────── */
@@ -6647,144 +6611,6 @@ const seenNavBadges = {
 // CoachBook's Fees is off the bar while its store holds the slot (buildTabs).
 const TAB_HOME_OF = { schedule: 'home', pass: 'home', pay: 'profile', attendance: 'home', materials: 'home', fees: 'profile', live: 'home' };
 
-/**
- * The tab bar's own icons, apart from the app-wide set in ui.js because each
- * is drawn twice: `line` is the idle outline, and the active state is a solid,
- * brand-gradient version built from `body` (filled), `stroke` (gradient
- * strokes) and `cut` (white detail on top of the fill, like the bag's smile).
- * Both layers sit in one <svg> so the tab can cross-fade between them.
- */
-const NAV_ICONS = {
-  home: {
-    line: ['M4 10.2 12 3.6l8 6.6V19a2 2 0 0 1-2 2h-3.5v-4.5a2.5 2.5 0 0 0-5 0V21H6a2 2 0 0 1-2-2z'],
-    body: ['M4 10.2 12 3.6l8 6.6V19a2 2 0 0 1-2 2h-3.5v-4.5a2.5 2.5 0 0 0-5 0V21H6a2 2 0 0 1-2-2z'],
-  },
-  dumbbell: {
-    thick: true,
-    line: ['M2.8 9.8v4.4', 'M7.2 6.2v11.6', { tag: 'path', d: 'M7.2 12h9.6', 'stroke-width': 2.2 }, 'M16.8 6.2v11.6', 'M21.2 9.8v4.4'],
-    stroke: ['M2.8 9.8v4.4', 'M7.2 6.2v11.6', { tag: 'path', d: 'M7.2 12h9.6', 'stroke-width': 2.2 }, 'M16.8 6.2v11.6', 'M21.2 9.8v4.4'],
-  },
-  leaf: {
-    line: [
-      'M12.2 18.4C11.2 12 14.6 6.3 21 5.3c.4 7.1-3.5 12.3-8.8 13.1z',
-      'M10.2 17.6C6.3 17.3 3.6 14.3 3.1 10.6c3.4-.2 6.3 1.9 7.4 5.2',
-      'M11.4 21.4c.1-4.8 2.3-9.2 5.8-12.2',
-    ],
-    body: ['M12.2 18.4C11.2 12 14.6 6.3 21 5.3c.4 7.1-3.5 12.3-8.8 13.1z', 'M10.2 17.6C6.3 17.3 3.6 14.3 3.1 10.6c3.4-.2 6.3 1.9 7.4 5.2z'],
-    stroke: ['M11.4 21.4c.1-2 .5-3.9 1.2-5.6'],
-    cut: ['M12.9 15.4c1-2.4 2.4-4.4 4.3-6.2'],
-  },
-  bag: {
-    line: [
-      'M5.6 8h12.8a1.5 1.5 0 0 1 1.5 1.4l.8 9.9a2.5 2.5 0 0 1-2.5 2.7H5.8a2.5 2.5 0 0 1-2.5-2.7l.8-9.9A1.5 1.5 0 0 1 5.6 8z',
-      'M8.5 8V6.8a3.5 3.5 0 0 1 7 0V8',
-      'M9 12.5a3 3 0 0 0 6 0',
-    ],
-    body: ['M5.6 8h12.8a1.5 1.5 0 0 1 1.5 1.4l.8 9.9a2.5 2.5 0 0 1-2.5 2.7H5.8a2.5 2.5 0 0 1-2.5-2.7l.8-9.9A1.5 1.5 0 0 1 5.6 8z'],
-    stroke: ['M8.5 8V6.8a3.5 3.5 0 0 1 7 0V8'],
-    cut: ['M9 12.5a3 3 0 0 0 6 0'],
-  },
-  person: {
-    line: [{ tag: 'circle', cx: 12, cy: 7.5, r: 4 }, 'M4.5 20.5a7.5 7.5 0 0 1 15 0'],
-    body: [{ tag: 'circle', cx: 12, cy: 7.5, r: 4 }, 'M4.5 20.5a7.5 7.5 0 0 1 15 0z'],
-  },
-  idCard: {
-    line: [
-      { tag: 'rect', x: 3, y: 4.5, width: 18, height: 15, rx: 3 },
-      { tag: 'circle', cx: 9, cy: 10.6, r: 2.1 },
-      'M5.9 16.2a3.3 3.3 0 0 1 6.2 0',
-      'M14.5 10h3.5',
-      'M14.5 13.5h2.5',
-    ],
-    body: [{ tag: 'rect', x: 3, y: 4.5, width: 18, height: 15, rx: 3 }],
-    cut: [{ tag: 'circle', cx: 9, cy: 10.6, r: 2.1 }, 'M5.9 16.2a3.3 3.3 0 0 1 6.2 0', 'M14.5 10h3.5', 'M14.5 13.5h2.5'],
-  },
-  seat: {
-    line: [
-      'M18.5 9V6a2 2 0 0 0-2-2h-9a2 2 0 0 0-2 2v3',
-      'M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z',
-      'M5.5 18v2.5',
-      'M18.5 18v2.5',
-    ],
-    body: [
-      'M18.5 9V6a2 2 0 0 0-2-2h-9a2 2 0 0 0-2 2v3z',
-      'M3 16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z',
-    ],
-    stroke: ['M5.5 18v2.5', 'M18.5 18v2.5'],
-  },
-  // CoachBook's Batches, Timetable, Tests and Fees tabs.
-  batchesTab: {
-    line: ['M7 3.5h10', { tag: 'rect', x: 3, y: 6.5, width: 18, height: 14, rx: 3 }, 'M10.5 10.6v5.8l4.8-2.9z'],
-    body: [{ tag: 'rect', x: 3, y: 6.5, width: 18, height: 14, rx: 3 }],
-    stroke: ['M7 3.5h10'],
-    cut: ['M10.5 10.6v5.8l4.8-2.9z'],
-  },
-  calendarTab: {
-    line: [{ tag: 'rect', x: 3, y: 5, width: 18, height: 16, rx: 3 }, 'M8 3v4', 'M16 3v4', 'M3 10h18', 'M7.5 14h2', 'M14.5 14h2', 'M7.5 17.5h2'],
-    body: [{ tag: 'rect', x: 3, y: 5, width: 18, height: 16, rx: 3 }],
-    stroke: ['M8 3v4', 'M16 3v4'],
-    cut: ['M3 10h18', 'M7.5 14h2', 'M14.5 14h2', 'M7.5 17.5h2'],
-  },
-  trophyTab: {
-    line: ['M7 4h10v5a5 5 0 0 1-10 0z', 'M17 5.5h2.5v1.5a3 3 0 0 1-3 3', 'M7 5.5H4.5V7a3 3 0 0 0 3 3', 'M12 14v4', 'M8 21h8'],
-    body: ['M7 4h10v5a5 5 0 0 1-10 0z'],
-    stroke: ['M17 5.5h2.5v1.5a3 3 0 0 1-3 3', 'M7 5.5H4.5V7a3 3 0 0 0 3 3', 'M12 14v4', 'M8 21h8'],
-  },
-  walletTab: {
-    line: [
-      'M6 6.5 15.4 4a1.6 1.6 0 0 1 2 1.5v1',
-      { tag: 'rect', x: 3, y: 6.5, width: 18, height: 14, rx: 3 },
-      { tag: 'circle', cx: 16.5, cy: 13.5, r: 1.3 },
-    ],
-    body: [{ tag: 'rect', x: 3, y: 6.5, width: 18, height: 14, rx: 3 }],
-    stroke: ['M6 6.5 15.4 4a1.6 1.6 0 0 1 2 1.5v1'],
-    cut: [{ tag: 'circle', cx: 16.5, cy: 13.5, r: 1.3 }],
-  },
-};
-
-function navIcon(name, key) {
-  const def = NAV_ICONS[name];
-  // userSpaceOnUse, not the default bounding box: a straight line (the
-  // dumbbell's bar) has a zero-height box and would not paint at all.
-  const gradId = `pnav-grad-${key}`;
-  const paint = `url(#${gradId})`;
-  const shape = (spec, attrs) =>
-    typeof spec === 'string' ? svg('path', { d: spec, ...attrs }) : svg(spec.tag, { ...spec, tag: undefined, ...attrs });
-  return svg(
-    'svg',
-    {
-      class: 'pnav-svg',
-      viewBox: '0 0 24 24',
-      width: 28,
-      height: 28,
-      fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': def.thick ? 3.2 : 2,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      'aria-hidden': 'true',
-    },
-    svg(
-      'defs',
-      {},
-      svg(
-        'linearGradient',
-        { id: gradId, gradientUnits: 'userSpaceOnUse', x1: 6, y1: 2, x2: 18, y2: 22 },
-        svg('stop', { class: 'pnav-stop-a', offset: '0' }),
-        svg('stop', { class: 'pnav-stop-b', offset: '1' }),
-      ),
-    ),
-    svg('g', { class: 'pnav-line' }, (def.line ?? []).map((s) => shape(s))),
-    svg(
-      'g',
-      { class: 'pnav-fill' },
-      (def.body ?? []).map((s) => shape(s, { fill: paint, stroke: paint })),
-      (def.stroke ?? []).map((s) => shape(s, { stroke: paint })),
-      (def.cut ?? []).map((s) => shape(s, { stroke: '#fff', 'stroke-width': 1.9 })),
-    ),
-  );
-}
-
 function renderPortalApp(ctx, initialMe) {
   const TABS = buildTabs(initialMe.monetization?.store_status, initialMe.nav_badges);
   let me = initialMe;
@@ -6895,24 +6721,18 @@ function renderPortalApp(ctx, initialMe) {
   window.addEventListener('hashchange', stopTicking);
 
   const content = h('div', { class: 'portal-content' });
-  const tabbar = h('nav', { class: 'portal-tabbar' });
   // The tracking tabs say what they are under the gym's name; the rest keep
   // the header to the name alone.
   const TOPBAR_SUBTITLES = { workout: 'Workout tracking', diet: 'Diet tracking' };
   const topbarSub = h('div', { class: 'portal-topbar-sub' });
 
   /**
-   * Tapping a tab: a press-in squeeze, a ripple out of the pill, a haptic
-   * tick, then the pill springs open and the filled icon pops in. Tapping the
-   * tab already open goes back to its top (or out of a pushed screen) instead
-   * of reloading it, the way native apps behave.
+   * Tapping a tab opens it. Tapping the one already open goes back to its top
+   * (or out of a pushed screen) instead of reloading it, the way native apps
+   * behave.
    */
-  function onTabTap(tabDef, button) {
+  function onTabTap(tabDef) {
     sound.tapHaptic();
-    const pill = button.querySelector('.portal-tab-icon');
-    const ripple = h('span', { class: 'portal-tab-ripple' });
-    ripple.addEventListener('animationend', () => ripple.remove());
-    pill.append(ripple);
     if (tabDef.key === active && !screenOpen) {
       content.scrollTo({ top: 0, behavior: 'smooth' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -6921,44 +6741,17 @@ function renderPortalApp(ctx, initialMe) {
     switchTab(tabDef.key);
   }
 
-  // Built once and then only re-classed, so the CSS transitions between the
-  // idle and active states actually play instead of being swapped for new
-  // nodes mid-animation.
-  const tabButtons = TABS.map((tabDef) => {
-    const button = h(
-      'button',
-      { class: 'portal-tab', type: 'button', 'aria-label': tabDef.label },
-      h(
-        'span',
-        { class: 'portal-tab-icon' },
-        navIcon(tabDef.icon, tabDef.key),
-        tabDef.badgeImage
-          ? h('img', { class: 'portal-tab-badge is-image', src: tabDef.badgeImage, alt: tabDef.badge, width: 26, height: 26, decoding: 'async' })
-          : tabDef.badge
-            ? h('span', { class: `portal-tab-badge${tabDef.badgeTone && tabDef.badgeTone !== 'brand' ? ` tone-${tabDef.badgeTone}` : ''}` }, tabDef.badge)
-            : null,
-      ),
-      h('span', { class: 'portal-tab-label' }, tabDef.label),
-    );
-    button.addEventListener('click', () => onTabTap(tabDef, button));
-    return button;
-  });
-  tabbar.append(...tabButtons);
+  const tabbar = navBar({ tabs: TABS, label: 'Main', class: 'portal-tabbar', onSelect: onTabTap });
 
   function paintTabbar() {
-    const lit = TABS.some((tabDef) => tabDef.key === active) ? active : TAB_HOME_OF[active];
-    TABS.forEach((tabDef, i) => {
-      const isActive = lit === tabDef.key;
-      // A hide-when-seen badge goes once the member has actually opened its tab.
-      if (isActive && tabDef.key === active && tabDef.badgeOnce) {
-        seenNavBadges.mark(tabDef.key, tabDef.badgeOnce);
-        tabDef.badgeOnce = null;
-        tabButtons[i].querySelector('.portal-tab-badge')?.remove();
-      }
-      tabButtons[i].classList.toggle('active', isActive);
-      if (isActive) tabButtons[i].setAttribute('aria-current', 'page');
-      else tabButtons[i].removeAttribute('aria-current');
-    });
+    const open = TABS.find((tabDef) => tabDef.key === active);
+    tabbar.setActive(open ? active : TAB_HOME_OF[active]);
+    // A hide-when-seen badge goes once the member has actually opened its tab.
+    if (open?.badgeOnce) {
+      seenNavBadges.mark(open.key, open.badgeOnce);
+      open.badgeOnce = null;
+      tabbar.removeBadge(open.key);
+    }
   }
 
   /**
@@ -7023,7 +6816,7 @@ function renderPortalApp(ctx, initialMe) {
     }
     const head = h(
       'div',
-      { class: 'portal-screen-head' },
+      { class: 'portal-screen-head pin-top' },
       h(
         'button',
         { class: 'portal-screen-back', type: 'button', 'aria-label': 'Back', onclick: goBack },
@@ -7033,8 +6826,11 @@ function renderPortalApp(ctx, initialMe) {
       action,
     );
     content.classList.remove('is-refresh');
+    // One pinned header at a time: the screen's own takes the app's place.
+    topbar.classList.add('is-screen-hidden');
     clear(content).append(h('div', { class: 'portal-tab-body portal-screen' }, head, portalLoader()));
     content.scrollTop = 0;
+    syncPins(content);
     try {
       const node = await render();
       if (!screenOpen) return; // Backed out while it was loading.
@@ -7069,6 +6865,19 @@ function renderPortalApp(ctx, initialMe) {
     screenLayer = null;
   }
 
+  /** The top bar steps aside only for a tab that draws its own pinned header.
+   * One showing something else — the tracker's paywall, a store still to open
+   * — keeps it, so no screen scrolls with nothing held at the top. */
+  function keepHeader() {
+    const own = Boolean(content.querySelector('.pin-top, .portal-session-head'));
+    const tracker = active === 'workout' || active === 'diet';
+    topbar.classList.toggle('is-store-hidden', active === 'store' && own);
+    topbar.classList.toggle('is-tracker-hidden', tracker && own);
+    content.classList.toggle('is-store', active === 'store' && own);
+    content.classList.toggle('is-tracker', tracker && own);
+    syncPins(content);
+  }
+
   async function switchTab(key) {
     // Leaving a pushed screen through the tab bar.
     dropScreen();
@@ -7085,8 +6894,9 @@ function renderPortalApp(ctx, initialMe) {
     // pass and bell) would only push the logging rows down, so it hides too.
     topbar.classList.toggle('is-tracker-hidden', key === 'workout' || key === 'diet');
     content.classList.toggle('is-tracker', key === 'workout' || key === 'diet');
-    tabbar.classList.toggle('is-store', key === 'store');
+    tabbar.node.classList.toggle('is-store', key === 'store');
     content.classList.toggle('is-store', key === 'store');
+    topbar.classList.remove('is-screen-hidden');
     content.classList.remove('is-refresh');
     clear(content).append(portalLoader());
     try {
@@ -7096,6 +6906,7 @@ function renderPortalApp(ctx, initialMe) {
       if (active !== key) return;
       clear(content).append(node);
       content.scrollTop = 0;
+      keepHeader();
     } catch (err) {
       if (active !== key) return;
       clear(content).append(
@@ -7122,6 +6933,7 @@ function renderPortalApp(ctx, initialMe) {
       content.classList.add('is-refresh'); // Same page, so skip the fade-in.
       clear(content).append(node);
       content.scrollTop = scroll;
+      keepHeader();
     } catch (err) {
       toast(err.message || 'Could not refresh this page', 'error');
     }
@@ -7365,9 +7177,9 @@ function renderPortalApp(ctx, initialMe) {
           h(
             'div',
             { class: 'portal-macro-stack' },
-            macroBar('Protein', totals.protein_g, targets.target_protein_g, 'protein', 'bicep'),
-            macroBar('Carbs', totals.carbs_g, targets.target_carbs_g, 'carbs', 'leaf'),
-            macroBar('Fats', totals.fats_g, targets.target_fats_g, 'fats', 'water'),
+            macroBar('Protein', totals.protein_g, targets.target_protein_g, 'protein', 'protein'),
+            macroBar('Carbs', totals.carbs_g, targets.target_carbs_g, 'carbs', 'carbs'),
+            macroBar('Fats', totals.fats_g, targets.target_fats_g, 'fats', 'fats'),
           ),
         ),
       );
@@ -7441,7 +7253,7 @@ function renderPortalApp(ctx, initialMe) {
           h(
             'div',
             { class: 'portal-hero-label' },
-            portalIcon('crown', 'portal-hero-crown'),
+            h('span', { class: 'portal-hero-crown' }, artIcon('crown', { size: 24 })),
             h('span', {}, sub ? t('membership') : 'No active plan'),
           ),
           h('div', { class: 'portal-hero-plan' }, sub ? sub.plan_name : `Visit the desk to ${isLibrary() ? 'buy a pass' : 'join a plan'}`),
@@ -7491,7 +7303,7 @@ function renderPortalApp(ctx, initialMe) {
       quickAction('idCard', 'Digital Pass', () => switchTab('pass'), 'orange'),
       quickAction(isLibrary() ? 'seats' : 'classes', isLibrary() ? 'My Shift' : 'Book Class', () => switchTab('schedule'), 'purple'),
       quickAction('billing', 'Invoices', () => switchTab('pay'), 'green'),
-      quickAction('member', 'Support', openSupportModal, 'blue'),
+      quickAction('support', 'Support', openSupportModal, 'blue'),
     );
 
     const statsRow = h(
@@ -7822,7 +7634,7 @@ function renderPortalApp(ctx, initialMe) {
       h(
         'div',
         { class: `portal-store-item tone-${tone}${image ? '' : ' no-art'}` },
-        h('span', { class: 'portal-store-item-icon' }, renderIcon(icon, { size: 26, stroke: 2.2 })),
+        h('span', { class: 'portal-store-item-icon' }, artIcon(icon, { size: 34 })),
         h('div', { class: 'portal-store-item-text' }, h('strong', {}, title), h('span', {}, sub)),
         image ? art(image, 'portal-store-item-art') : null,
         h('span', { class: 'portal-store-item-chev', 'aria-hidden': 'true' }, renderIcon('chevronRight', { size: 16, stroke: 2.4 })),
@@ -7845,7 +7657,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-store-hero-copy' },
-          h('span', { class: 'portal-store-hero-icon' }, renderIcon(coaching ? 'book' : 'store', { size: 36, stroke: 2 })),
+          h('span', { class: 'portal-store-hero-icon' }, artIcon(coaching ? 'book' : 'store', { size: 48 })),
           h('span', { class: 'portal-store-chip' }, 'Coming soon'),
           h('h2', {}, coaching ? 'The study store ' : 'The gym store ', h('span', {}, 'is on its way')),
           swash,
@@ -7884,7 +7696,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-locker-card' },
-          h('div', { class: 'portal-locker-icon' }, renderIcon('lockers', { size: 22 })),
+          h('div', { class: 'portal-locker-icon' }, artIcon('lockers', { size: 30 })),
           h(
             'div',
             {},
@@ -7939,7 +7751,7 @@ function renderPortalApp(ctx, initialMe) {
           'div',
           { class: 'portal-pay-plan-top' },
           payArt('plan-hero', 'portal-pay-plan-art'),
-          h('span', { class: 'portal-pay-plan-ico' }, renderIcon('crown', { size: 34, stroke: 2 })),
+          h('span', { class: 'portal-pay-plan-ico' }, artIcon('crown', { size: 44 })),
           h(
             'div',
             { class: 'portal-pay-plan-who' },
@@ -7967,7 +7779,7 @@ function renderPortalApp(ctx, initialMe) {
               h(
                 'div',
                 { class: 'portal-pay-fact' },
-                h('span', { class: 'portal-pay-fact-ico' }, renderIcon('calendar', { size: 22 })),
+                h('span', { class: 'portal-pay-fact-ico' }, artIcon('calendar', { size: 30 })),
                 h('div', {}, h('small', {}, 'Valid till'), h('strong', {}, `${date(sub.start_date)} – ${date(sub.end_date)}`)),
               ),
             )
@@ -8013,7 +7825,7 @@ function renderPortalApp(ctx, initialMe) {
                 type: 'button',
                 onclick: () => openMemberPayment(api, r.id, { onChange: refreshPayTab }).catch((err) => toast(err.message, 'error')),
               },
-              h('span', { class: 'portal-pay-row-ico' }, renderIcon('wallet', { size: 22 })),
+              h('span', { class: 'portal-pay-row-ico' }, artIcon('wallet', { size: 30 })),
               h('div', { class: 'portal-pay-row-meta' }, h('strong', {}, r.title), h('small', {}, `${label[r.status]} · ref ${r.ref_code}`)),
               h('div', { class: 'portal-pay-row-amount' }, money(r.amount)),
             ),
@@ -8102,7 +7914,7 @@ function renderPortalApp(ctx, initialMe) {
     return h(
       'div',
       { class: 'portal-pay-row' },
-      h('span', { class: 'portal-pay-row-ico' }, renderIcon(cash ? 'revenue' : 'fileText', { size: 24 })),
+      h('span', { class: 'portal-pay-row-ico' }, artIcon(cash ? 'revenue' : 'fileText', { size: 30 })),
       h(
         'div',
         { class: 'portal-pay-row-meta' },
@@ -8184,7 +7996,7 @@ function renderPortalApp(ctx, initialMe) {
       h(
         'div',
         { class: 'portal-pay-tile-top' },
-        h('span', { class: 'portal-pay-tile-ico' }, renderIcon(look.icon, { size: 26, stroke: 2 })),
+        h('span', { class: 'portal-pay-tile-ico' }, artIcon(look.icon, { size: 32 })),
         h(
           'div',
           { class: 'portal-pay-tile-price' },
@@ -9600,7 +9412,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-summary-stat', 'data-tone': tone },
-          h('span', { class: 'portal-summary-stat-icon' }, renderIcon(icon, { size: 24, stroke: 2.4 })),
+          h('span', { class: 'portal-summary-stat-icon' }, artIcon(icon, { size: 32 })),
           h('div', {}, h('strong', {}, value), h('span', {}, label)),
         );
       openModal({
@@ -9640,7 +9452,7 @@ function renderPortalApp(ctx, initialMe) {
                   h(
                     'strong',
                     {},
-                    h('span', { class: 'portal-summary-kcal-icon' }, renderIcon('flame', { size: 26, stroke: 1.6 })),
+                    h('span', { class: 'portal-summary-kcal-icon' }, artIcon('flame', { size: 34 })),
                     `~${res.log.calories_burned} kcal burned`,
                   ),
                   h('span', {}, 'counted on your Diet tab'),
@@ -10661,17 +10473,15 @@ function renderPortalApp(ctx, initialMe) {
     });
   }
 
-  /** One plan in a list: icon, name and a line about it, then either the
-   * live marker or a quick action, and the "more" sheet. */
-  const planRow = ({ icon, tone, title, sub, active, onUse, useLabel = 'Use', actions }) =>
+  /** One plan in a list: icon, name and a line about it, then a quick action
+   * and the "more" sheet. */
+  const planRow = ({ icon, tone, title, sub, onUse, useLabel, actions }) =>
     h(
       'div',
-      { class: `portal-myplan tone-${tone}${active ? ' is-active' : ''}` },
-      h('span', { class: 'portal-myplan-ico' }, renderIcon(icon, { size: 20 })),
+      { class: `portal-myplan tone-${tone}` },
+      h('span', { class: 'portal-myplan-ico' }, artIcon(icon, { size: 28 })),
       h('div', { class: 'portal-myplan-text' }, h('strong', {}, title), h('small', {}, sub)),
-      active
-        ? h('span', { class: 'portal-myplan-active' }, renderIcon('check', { size: 13, stroke: 2.8 }), 'Active')
-        : h('button', { class: 'portal-myplan-use', type: 'button', onclick: onUse }, useLabel),
+      h('button', { class: 'portal-myplan-use', type: 'button', onclick: onUse }, useLabel),
       h(
         'button',
         { class: 'portal-ex-menu', type: 'button', 'aria-label': `${title} options`, onclick: () => actionSheet(title, actions) },
@@ -10686,7 +10496,7 @@ function renderPortalApp(ctx, initialMe) {
     return h(
       'div',
       { class: 'portal-section portal-myplans' },
-      sectionHead('Shared with you', null, null, 'is-label'),
+      workoutSection('Shared with you'),
       h(
         'div',
         { class: 'portal-myplan-list' },
@@ -10727,61 +10537,55 @@ function renderPortalApp(ctx, initialMe) {
   function myPlansSection(routines) {
     const { trainer, items } = routines;
 
-    const rows = [];
+    const plans = [];
     if (trainer) {
       const active = isActivePlan(routines, 'trainer');
-      rows.push(
-        planRow({
-          icon: 'crown',
-          tone: 'purple',
-          title: trainer.plan_name,
-          sub: [trainer.assigned_by_name ? `From ${trainer.assigned_by_name}` : 'From your trainer', daysLabel(trainer.day_count)].join(' · '),
-          active,
-          onUse: () => useWorkoutPlan(null, trainer.plan_name),
-          actions: [
-            !active && { icon: 'check', label: 'Train with this plan', onClick: () => useWorkoutPlan(null, trainer.plan_name) },
-            { icon: 'copy', label: 'Copy to my plans & edit', onClick: () => copyPlanToEdit(trainer.plan_id) },
-          ],
-        }),
-      );
+      plans.push({
+        icon: 'crown',
+        title: trainer.plan_name,
+        sub: [trainer.assigned_by_name ? `From ${trainer.assigned_by_name}` : 'From your trainer', daysLabel(trainer.day_count)].join(' · '),
+        active,
+        onUse: () => useWorkoutPlan(null, trainer.plan_name),
+        onMenu: () => actionSheet(trainer.plan_name, [
+          !active && { icon: 'check', label: 'Train with this plan', onClick: () => useWorkoutPlan(null, trainer.plan_name) },
+          { icon: 'copy', label: 'Copy to my plans & edit', onClick: () => copyPlanToEdit(trainer.plan_id) },
+        ]),
+      });
     }
     for (const plan of items) {
       const active = isActivePlan(routines, 'own', plan.id);
-      rows.push(
-        planRow({
-          icon: 'weight',
-          tone: 'orange',
-          title: plan.name,
-          sub: `Your plan · ${daysLabel(plan.day_count)} · ${plan.exercise_count} exercise${plan.exercise_count === 1 ? '' : 's'}`,
-          active,
-          onUse: () => useWorkoutPlan(plan.id, plan.name),
-          actions: [
-            !active && { icon: 'check', label: 'Train with this plan', onClick: () => useWorkoutPlan(plan.id, plan.name) },
-            { icon: 'edit', label: 'Edit plan', onClick: () => editOwnPlan(plan.id) },
-            { icon: 'copy', label: 'Duplicate', onClick: () => copyPlanToEdit(plan.id) },
-            { icon: 'userPlus', label: 'Share with a gym member', onClick: () => openSharePlan(plan) },
-            {
-              icon: 'trash',
-              label: 'Delete plan',
-              danger: true,
-              onClick: () =>
-                confirmDialog({
-                  title: `Delete ${plan.name}?`,
-                  message: active
-                    ? `Workouts you logged with it stay in your history.${trainer ? " You'll go back to your trainer's plan." : ''}`
-                    : 'Workouts you logged with it stay in your history.',
-                  confirmLabel: 'Delete',
-                  danger: true,
-                  onConfirm: async () => {
-                    await api.portal.deleteRoutine(plan.id);
-                    toast('Plan deleted');
-                    await switchTab('workout');
-                  },
-                }),
-            },
-          ],
-        }),
-      );
+      plans.push({
+        icon: 'weight',
+        title: plan.name,
+        sub: `${daysLabel(plan.day_count)} · ${plan.exercise_count} exercise${plan.exercise_count === 1 ? '' : 's'}`,
+        active,
+        onUse: () => useWorkoutPlan(plan.id, plan.name),
+        onMenu: () => actionSheet(plan.name, [
+          !active && { icon: 'check', label: 'Train with this plan', onClick: () => useWorkoutPlan(plan.id, plan.name) },
+          { icon: 'edit', label: 'Edit plan', onClick: () => editOwnPlan(plan.id) },
+          { icon: 'copy', label: 'Duplicate', onClick: () => copyPlanToEdit(plan.id) },
+          { icon: 'userPlus', label: 'Share with a gym member', onClick: () => openSharePlan(plan) },
+          {
+            icon: 'trash',
+            label: 'Delete plan',
+            danger: true,
+            onClick: () =>
+              confirmDialog({
+                title: `Delete ${plan.name}?`,
+                message: active
+                  ? `Workouts you logged with it stay in your history.${trainer ? " You'll go back to your trainer's plan." : ''}`
+                  : 'Workouts you logged with it stay in your history.',
+                confirmLabel: 'Delete',
+                danger: true,
+                onConfirm: async () => {
+                  await api.portal.deleteRoutine(plan.id);
+                  toast('Plan deleted');
+                  await switchTab('workout');
+                },
+              }),
+          },
+        ]),
+      });
     }
 
     // Create with AI: shown once the coach status says this gym has it.
@@ -10792,7 +10596,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'button',
           { class: 'portal-myplan-create is-ai', type: 'button', onclick: openAiPlan },
-          h('span', { class: 'portal-myplan-ico' }, renderIcon('sparkle', { size: 22, stroke: 2.2 })),
+          h('span', { class: 'portal-myplan-ico' }, artIcon('sparkle', { size: 28 })),
           h(
             'span',
             { class: 'portal-myplan-text' },
@@ -10804,33 +10608,9 @@ function renderPortalApp(ctx, initialMe) {
       );
     });
 
-    return h(
-      'div',
-      { class: 'portal-section portal-myplans' },
-      sectionHead('My plans', 'New plan', () => openPlanEditor(), 'is-label'),
-      rows.length ? h('div', { class: 'portal-myplan-list' }, ...rows) : null,
-      aiSlot,
-      items.length
-        ? null
-        : h(
-            'button',
-            { class: 'portal-myplan-create', type: 'button', onclick: () => openPlanEditor() },
-            h('span', { class: 'portal-myplan-ico' }, renderIcon('plus', { size: 22, stroke: 2.4 })),
-            h(
-              'span',
-              { class: 'portal-myplan-text' },
-              h('strong', {}, 'Build your own plan'),
-              h(
-                'small',
-                {},
-                trainer
-                  ? "Pick your exercises and set your own sets, reps and rest. Switch between it and your trainer's plan any time."
-                  : 'Pick your exercises and set your own sets, reps and rest for each day.',
-              ),
-            ),
-            h('span', { class: 'portal-myplan-chev' }, renderIcon('chevronRight', { size: 20, stroke: 2.4 })),
-          ),
-    );
+    // The live plan leads the rail, where it is in view without scrolling.
+    plans.sort((a, b) => Number(b.active) - Number(a.active));
+    return plansRail({ plans, onCreate: () => openPlanEditor(), footer: aiSlot });
   }
 
   async function renderWorkoutTab() {
@@ -10857,95 +10637,99 @@ function renderPortalApp(ctx, initialMe) {
       });
     }
 
-    const [current, history, prs, routines] = await Promise.all([
+    const [current, history, prs, routines, weekStats] = await Promise.all([
       api.portal.currentWorkout(),
-      api.portal.workoutLogs({ limit: 20 }),
+      api.portal.workoutLogs({ limit: 200 }),
       api.portal.personalRecords(),
       api.portal.routines(),
+      // Only feeds the muscle map, so the tab still opens without it.
+      api.portal.workoutStats('week').catch(() => null),
     ]);
+    const logs = history.items;
+    const { plan } = current;
 
-    const body = h('div', { class: 'portal-tab-body' });
-
+    const fmt = {
+      weight: weightLabel,
+      volume: (kg) => `${Math.round(toDisplayWeight(Number(kg) || 0)).toLocaleString()} ${weightUnit.get()}`,
+    };
     const startSession = (name, day) =>
       startWorkoutSession({
         name,
         day,
-        planId: current.plan?.id,
+        planId: plan?.id,
         previous: current.previous,
         lastSession: current.last_session,
         loggedWeights: current.logged_weights,
       });
+    const freestyle = () => startSession('Freestyle workout', null);
 
-    const startButton = (label, onclick) =>
-      h(
-        'button',
-        { class: 'btn primary block portal-start-btn portal-routine-start', type: 'button', onclick },
-        renderIcon('play', { size: 18 }),
-        h('span', {}, label),
-        renderIcon('arrowRight', { size: 18 }),
-      );
-
-    /* Today's routine */
-    if (current.today_day) {
-      const day = current.today_day;
-      const groups = [...new Set(day.exercises.map((e) => e.muscle_group))];
-      const otherDays = current.plan.days.filter((d) => d.id !== day.id);
-
-      body.append(
-        h(
+    const openLog = async (log) => {
+      try {
+        const full = await api.portal.workoutLog(log.id);
+        openWorkoutLogDetail(full, () => switchTab('workout'));
+      } catch (err) {
+        toast(err.message || 'Could not open that workout', 'error');
+      }
+    };
+    /** A day of the week strip: straight into its workout, or a choice of them. */
+    const openDay = (entries) =>
+      entries.length === 1
+        ? openLog(entries[0])
+        : actionSheet(
+            'Workouts',
+            entries.map((log) => ({ icon: 'weight', label: log.workout_name, hint: minutesLabel(log.duration_seconds), onClick: () => openLog(log) })),
+          );
+    const openAllRecords = () =>
+      openModal({
+        title: 'Personal records',
+        body: h(
           'div',
-          { class: 'portal-routine-card' },
-          h(
-            'div',
-            { class: 'portal-routine-hero has-switch' },
-            h('img', { class: 'portal-routine-art', src: '/images/workout/hero-pull-down.png', alt: '' }),
+          { class: 'portal-pr-wall' },
+          ...prs.items.map((pr) =>
             h(
               'button',
-              { class: 'portal-routine-switch', type: 'button', onclick: () => openPlanSwitcher(routines) },
-              renderIcon('refresh', { size: 14, stroke: 2.4 }),
-              h('span', {}, 'Switch'),
+              { class: 'portal-pr-card', type: 'button', title: 'See progress', onclick: () => openExerciseDetail(pr) },
+              h('div', { class: 'portal-pr-trophy' }, renderIcon('trophy', { size: 15 })),
+              h('div', { class: 'portal-pr-name' }, pr.exercise_name),
+              h('div', { class: 'portal-pr-value' }, `${weightLabel(pr.max_weight_kg)} × ${pr.max_reps}`),
+              h('div', { class: 'portal-pr-1rm' }, `~${weightLabel(pr.est_1rm_kg)} 1RM`),
             ),
-            h(
-              'div',
-              { class: 'portal-routine-kicker' },
-              renderIcon(current.source === 'own' ? 'member' : 'weight', { size: 20 }),
-              h('span', {}, current.plan.name),
-            ),
-            h('div', { class: 'portal-routine-source' }, current.source === 'own' ? 'Your own plan' : "Your trainer's plan"),
-            h('h2', { class: 'portal-routine-day' }, day.day_name),
-            day.notes ? h('p', { class: 'portal-routine-note' }, day.notes) : null,
-            h(
-              'div',
-              { class: 'portal-routine-chips' },
-              ...groups.map((group) => h('span', { class: 'portal-muscle-badge', 'data-m': group }, muscleLabel(group))),
-              h('span', { class: 'portal-routine-count' }, `${day.exercises.length} exercise${day.exercises.length === 1 ? '' : 's'}`),
-            ),
-          ),
-          h(
-            'div',
-            { class: 'portal-routine-sheet' },
-            h('div', { class: 'portal-routine-exercises' }, ...day.exercises.map(routineExerciseRow)),
-            startButton('Start workout', () => startSession(day.day_name, day)),
           ),
         ),
-      );
+      });
 
-      if (otherDays.length) {
-        const openAllDays = () => {
-          const modal = openModal({
-            title: current.plan.name,
-            body: dayCardGrid(current.plan.days, (d) => {
-              closeModal();
-              startSession(d.day_name, d);
-            }),
-          });
-          modal.classList.add('portal-days-modal');
-        };
-        body.append(
-          sectionHead('Or train another day', 'View all days', openAllDays, 'is-label'),
-          dayCardGrid(otherDays, (d) => startSession(d.day_name, d)),
-        );
-      }
+    const body = h(
+      'div',
+      { class: 'portal-tab-body wo' },
+      workoutHeader({
+        unit: weightUnit.get(),
+        onUnit: (unit) => {
+          weightUnit.set(unit);
+          refreshTab('workout');
+        },
+      }),
+    );
+    if (plan || logs.length) body.append(weekCard({ logs, goal: plan?.days.length ?? 0, onOpenDay: openDay }));
+
+    if (current.today_day) {
+      body.append(
+        planCard({
+          plan,
+          sourceLabel: current.source === 'own' ? 'Your own plan' : "Your trainer's plan",
+          todayId: current.today_day.id,
+          logs,
+          accent: `rgb(${statsBrandRgb().join(',')})`,
+          thumb: exerciseThumb,
+          lastSet: (exercise) => {
+            const previous = current.previous[exercise.exercise_name];
+            const summary = previous ? setSummary(previous) : '—';
+            return summary === '—' ? null : summary;
+          },
+          onStart: (day) => startSession(day.day_name, day),
+          onSwitch: () => openPlanSwitcher(routines),
+          onExercise: openExerciseDemo,
+        }),
+      );
     } else {
       body.append(
         h(
@@ -10962,7 +10746,13 @@ function renderPortalApp(ctx, initialMe) {
           h(
             'div',
             { class: 'portal-noroutine-actions' },
-            startButton('Start a freestyle workout', () => startSession('Freestyle workout', null)),
+            h(
+              'button',
+              { class: 'btn primary block portal-start-btn portal-routine-start', type: 'button', onclick: freestyle },
+              renderIcon('play', { size: 18 }),
+              h('span', {}, 'Start a freestyle workout'),
+              renderIcon('arrowRight', { size: 18 }),
+            ),
             h(
               'button',
               { class: 'btn block portal-noroutine-create', type: 'button', onclick: () => openPlanEditor() },
@@ -10974,153 +10764,54 @@ function renderPortalApp(ctx, initialMe) {
       );
     }
 
+    leaderboardsOn = prs.leaderboard_enabled !== false;
+    body.append(
+      quickActions([
+        current.today_day && { icon: 'zap', label: 'Freestyle', onClick: freestyle },
+        { icon: 'barChart', label: 'Statistics', onClick: openStatistics },
+        leaderboardsOn && { icon: 'trophy', label: 'Leaderboard', onClick: openLeaderboardHub },
+        { icon: 'dumbbell', label: 'Exercises', onClick: openMainExercises },
+      ]),
+    );
+
     const shared = sharedPlansSection(routines);
     if (shared) body.append(shared);
-    body.append(myPlansSection(routines));
 
-    /* Lifetime stats */
-    body.append(
-      sectionHead("Today's stats", null, null, 'is-label'),
-      h(
-        'div',
-        { class: 'portal-stat-row is-workout' },
-        miniStat('weight', history.stats.total_workouts, 'Workouts', 'orange'),
-        miniStat('trendUp', Math.round(history.stats.lifetime_volume_kg / 1000), 'Tonnes lifted', 'green'),
-        miniStat('trophy', prs.items.length, 'Records', 'purple'),
-      ),
-    );
-
-    /* Statistics entry */
-    body.append(
-      h(
-        'button',
-        { class: 'portal-lb-entry', type: 'button', onclick: openStatistics },
-        h('span', { class: 'portal-lb-entry-icon is-stats' }, renderIcon('barChart', { size: 20 })),
-        h('span', { class: 'portal-lb-entry-text' }, h('strong', {}, 'Statistics'), h('span', {}, 'Muscles trained, set counts and monthly reports')),
-        renderIcon('chevronRight', { size: 18 }),
-      ),
-    );
-
-    /* Gym leaderboard entry */
-    leaderboardsOn = prs.leaderboard_enabled !== false;
-    if (leaderboardsOn) body.append(
-      h(
-        'button',
-        { class: 'portal-lb-entry', type: 'button', onclick: openLeaderboardHub },
-        h('span', { class: 'portal-lb-entry-icon' }, renderIcon('trophy', { size: 20 })),
-        h('span', { class: 'portal-lb-entry-text' }, h('strong', {}, 'Gym leaderboard'), h('span', {}, 'See where you rank and compare lifts')),
-        renderIcon('chevronRight', { size: 18 }),
-      ),
-    );
-
-    /* PR wall: the best lift, with the rest behind "View all" */
-    if (prs.items.length) {
-      const best = prs.items[0];
-      const openAllRecords = () =>
-        openModal({
-          title: 'Personal records',
-          body: h(
-            'div',
-            { class: 'portal-pr-wall' },
-            ...prs.items.map((pr) =>
-              h(
-                'button',
-                { class: 'portal-pr-card', type: 'button', title: 'See progress', onclick: () => openExerciseDetail(pr) },
-                h('div', { class: 'portal-pr-trophy' }, renderIcon('trophy', { size: 15 })),
-                h('div', { class: 'portal-pr-name' }, pr.exercise_name),
-                h('div', { class: 'portal-pr-value' }, `${weightLabel(pr.max_weight_kg)} × ${pr.max_reps}`),
-                h('div', { class: 'portal-pr-1rm' }, `~${weightLabel(pr.est_1rm_kg)} 1RM`),
-              ),
-            ),
-          ),
-        });
-
-      body.append(
-        sectionHead('Personal records', 'View all', openAllRecords, 'is-label'),
-        h(
-          'button',
-          { class: 'portal-pr-feature', type: 'button', title: 'See progress', onclick: () => openExerciseDetail(best) },
-          h(
-            'div',
-            { class: 'portal-pr-feature-art', 'aria-hidden': 'true' },
-            h('img', { src: '/images/workout/pr-barbell.png', alt: '', width: 205, height: 74 }),
-            h('span', { class: 'portal-pr-feature-badge' }, renderIcon('crown', { size: 15 }), 'PR'),
-          ),
-          h('div', { class: 'portal-pr-feature-icon' }, renderIcon('trophy', { size: 24 })),
-          h(
-            'div',
-            { class: 'portal-pr-feature-info' },
-            h('div', { class: 'portal-pr-feature-name' }, best.exercise_name),
-            h('div', { class: 'portal-pr-feature-value' }, `${weightLabel(best.max_weight_kg)} × ${best.max_reps}`),
-            h('div', { class: 'portal-pr-feature-1rm' }, `~${weightLabel(best.est_1rm_kg)} 1RM`),
-          ),
-        ),
-      );
+    if (logs.length) {
+      body.append(progressCard({ logs, lifetime: history.stats, records: prs.items.length, fmt, onMore: openStatistics }));
+      if (weekStats) {
+        body.append(
+          musclesCard({
+            stats: weekStats,
+            load: (range) => api.portal.workoutStats(range),
+            figure: (sets, { blank = false } = {}) => {
+              const heat = muscleHeat(sets);
+              return heat || blank ? statsBodyPair(new Set(), heat?.fillFor) : null;
+            },
+            onMore: openMuscleHeatmap,
+            onError: (err) => toast(err.message || 'Could not load statistics', 'error'),
+          }),
+        );
+      }
     }
 
-    /* Units: one switch, which sits in the empty-history card until there is history. */
-    const unitsRow = h(
-      'div',
-      {
-        class: 'portal-units-row',
-        onclick: () => {
-          weightUnit.set(weightUnit.get() === 'kg' ? 'lb' : 'kg');
-          switchTab('workout');
-        },
-      },
-      renderIcon('weight', { size: 20 }),
-      h('span', {}, 'Show weights in pounds'),
-      settingsSwitch(weightUnit.get() === 'lb', 'Show weights in pounds'),
-    );
+    body.append(myPlansSection(routines));
 
-    /* History */
-    body.append(sectionHead('Recent workouts', null, null, 'is-label'));
+    if (prs.items.length) {
+      body.append(recordsRail({ records: prs.items, fmt, thumb: exerciseThumb, onOpen: openExerciseDetail, onAll: openAllRecords }));
+    }
+
     body.append(
-      history.items.length
-        ? h(
-            'div',
-            { class: 'portal-section' },
-            ...history.items.map((log) =>
-              h(
-                'button',
-                {
-                  class: 'portal-log-row',
-                  type: 'button',
-                  onclick: async () => {
-                    try {
-                      const full = await api.portal.workoutLog(log.id);
-                      openWorkoutLogDetail(full, () => switchTab('workout'));
-                    } catch (err) {
-                      toast(err.message || 'Could not open that workout', 'error');
-                    }
-                  },
-                },
-                h('div', { class: 'portal-log-icon' }, renderIcon('weight', { size: 15 })),
-                h(
-                  'div',
-                  { class: 'portal-log-meta' },
-                  h('div', { class: 'portal-log-name' }, log.workout_name),
-                  h('div', { class: 'muted' }, `${date(log.log_date)} · ${minutesLabel(log.duration_seconds)} · ${log.total_sets} sets`),
-                ),
-                h(
-                  'div',
-                  { class: 'portal-log-right' },
-                  h('div', { class: 'portal-log-volume' }, weightLabel(log.total_volume_kg)),
-                  log.pr_count ? h('span', { class: 'badge amber' }, `${log.pr_count} PR`) : null,
-                ),
-              ),
-            ),
-          )
+      logs.length
+        ? historyList({ logs, fmt, onOpen: openLog })
         : h(
             'div',
             { class: 'portal-history-empty' },
             h('img', { src: '/images/workout/empty-history.svg', alt: '', width: 240, height: 150 }),
             h('strong', {}, 'No workouts logged yet'),
             h('p', {}, 'Your first session will show up here.'),
-            unitsRow,
           ),
     );
-    if (history.items.length) body.append(unitsRow);
 
     return body;
   }
@@ -11187,15 +10878,17 @@ function renderPortalApp(ctx, initialMe) {
   function statsBodyColors() {
     const dark = getAppMode() !== 'light';
     const brand = statsBrandRgb();
-    const muscle = dark ? [96, 100, 110] : [201, 206, 214];
+    // A light grey anatomy chart in both themes (it reads best on black too);
+    // only the separation lines change, dark on dark and mid-grey on light.
+    const muscle = dark ? [190, 195, 203] : [218, 222, 228];
     return {
       brand,
       muscleRgb: muscle,
       colors: {
-        skin: dark ? '#474a52' : '#e3e6ea',
+        skin: dark ? '#9a9fa8' : '#bfc4cc',
         muscle: `rgb(${muscle.join(',')})`,
         accent: `rgb(${brand.join(',')})`,
-        line: dark ? '#23252a' : '#ffffff',
+        line: dark ? '#1c1d21' : '#80868f',
       },
     };
   }
@@ -11491,21 +11184,30 @@ function renderPortalApp(ctx, initialMe) {
     });
   }
 
+  /** How warm each muscle is for a { group: sets } map, or null when none of
+   * its sets worked a muscle the body figure draws. */
+  function muscleHeat(sets) {
+    const fullBody = sets.full_body ?? 0;
+    // A full-body move works everything a little: it warms every group.
+    const heat = (group) => (sets[group] ?? 0) + fullBody;
+    const drawn = MUSCLE_KEYS.filter((g) => !['cardio', 'full_body', 'other'].includes(g));
+    const max = Math.max(0, ...drawn.map(heat));
+    if (!max) return null;
+
+    const { brand, muscleRgb } = statsBodyColors();
+    const LEVELS = [0.3, 0.55, 0.8, 1];
+    const mix = (t) => `rgb(${muscleRgb.map((c, i) => Math.round(c + (brand[i] - c) * t)).join(',')})`;
+    const level = (n) => LEVELS[Math.min(LEVELS.length - 1, Math.floor((n / max) * LEVELS.length - 1e-9))];
+    const fillFor = (group) => (heat(group) > 0 ? mix(level(heat(group))) : null);
+    return { fullBody, heat, drawn, LEVELS, mix, level, fillFor };
+  }
+
   function openMuscleHeatmap() {
     openStatsRanged('Muscle heat map', (stats) => {
       const sets = Object.fromEntries(stats.muscles.map((m) => [m.group, m.sets]));
-      const fullBody = sets.full_body ?? 0;
-      // A full-body move works everything a little: it warms every group.
-      const heat = (group) => (sets[group] ?? 0) + fullBody;
-      const drawn = MUSCLE_KEYS.filter((g) => !['cardio', 'full_body', 'other'].includes(g));
-      const max = Math.max(0, ...drawn.map(heat));
-      if (!max) return [statsEmpty('No muscle work in this period yet. Log a workout to light up the map.')];
-
-      const { brand, muscleRgb } = statsBodyColors();
-      const LEVELS = [0.3, 0.55, 0.8, 1];
-      const mix = (t) => `rgb(${muscleRgb.map((c, i) => Math.round(c + (brand[i] - c) * t)).join(',')})`;
-      const level = (n) => LEVELS[Math.min(LEVELS.length - 1, Math.floor((n / max) * LEVELS.length - 1e-9))];
-      const fillFor = (group) => (heat(group) > 0 ? mix(level(heat(group))) : null);
+      const scale = muscleHeat(sets);
+      if (!scale) return [statsEmpty('No muscle work in this period yet. Log a workout to light up the map.')];
+      const { fullBody, heat, drawn, LEVELS, mix, level, fillFor } = scale;
 
       const ranked = drawn.filter((g) => sets[g]).sort((a, b) => sets[b] - sets[a]);
       return [
@@ -11618,7 +11320,7 @@ function renderPortalApp(ctx, initialMe) {
       h(
         'div',
         { class: 'portal-stats-tile' },
-        renderIcon(icon, { size: 18 }),
+        artIcon(icon, { size: 26 }),
         h('strong', {}, value),
         h('span', {}, label, delta),
       );
@@ -11715,7 +11417,7 @@ function renderPortalApp(ctx, initialMe) {
                 }
               },
             },
-            h('span', { class: 'portal-lb-entry-icon' }, renderIcon('trophy', { size: 20 })),
+            h('span', { class: 'portal-lb-entry-icon' }, artIcon('trophy', { size: 30 })),
             h(
               'span',
               { class: 'portal-lb-entry-text' },
@@ -12498,12 +12200,12 @@ function renderPortalApp(ctx, initialMe) {
   };
 
   /** A macro row: coloured badge, label, "eaten / target g", progress bar. */
-  const dietMacro = (label, eaten, target, tone, glyph) => {
+  const dietMacro = (label, eaten, target, tone) => {
     const pct = target > 0 ? Math.min((eaten / target) * 100, 100) : 0;
     return h(
       'div',
       { class: `portal-dmacro ${tone}` },
-      h('div', { class: 'portal-dmacro-badge' }, glyph ?? h('i')),
+      h('div', { class: 'portal-dmacro-badge' }, artIcon(tone, { size: 28 })),
       h(
         'div',
         { class: 'portal-dmacro-body' },
@@ -12584,10 +12286,11 @@ function renderPortalApp(ctx, initialMe) {
         return pill;
       }),
     );
-    body.append(
-      h(
+    const kcalLeft = Math.round(budgetTotal - day.totals.calories);
+    const gramsOf = (letter, eaten, target) => h('span', {}, `${letter} ${Math.round(eaten)}/${Math.round(target)}g`);
+    const dates = h(
         'div',
-        { class: 'portal-diet-dates' },
+        { class: 'portal-diet-dates pin-top' },
         h(
           'div',
           { class: 'portal-diet-datebar' },
@@ -12607,8 +12310,21 @@ function renderPortalApp(ctx, initialMe) {
           ),
         ),
         strip,
-      ),
+        // The day in one line, hung under the pinned week once the ring is gone.
+        h(
+          'div',
+          { class: 'portal-diet-sum', 'aria-hidden': 'true' },
+          h('strong', {}, kcalLeft >= 0 ? `${kcalLeft.toLocaleString()} kcal left` : `${Math.abs(kcalLeft).toLocaleString()} kcal over`),
+          h(
+            'span',
+            {},
+            gramsOf('P', day.totals.protein_g, targets.target_protein_g),
+            gramsOf('C', day.totals.carbs_g, targets.target_carbs_g),
+            gramsOf('F', day.totals.fats_g, targets.target_fats_g),
+          ),
+        ),
     );
+    body.append(dates);
     // The week fits a normal phone, but a narrow one overflows and would open
     // on the oldest day. Deferred a frame: no scrollWidth until it is mounted.
     if (activePill) {
@@ -12627,9 +12343,9 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-dmacro-stack' },
-          dietMacro('Protein', day.totals.protein_g, targets.target_protein_g, 'protein', renderIcon('droplet', { size: 13, stroke: 2.4 })),
+          dietMacro('Protein', day.totals.protein_g, targets.target_protein_g, 'protein'),
           dietMacro('Carbs', day.totals.carbs_g, targets.target_carbs_g, 'carbs'),
-          dietMacro('Fats', day.totals.fats_g, targets.target_fats_g, 'fats', renderIcon('droplet', { size: 13, stroke: 2.4 })),
+          dietMacro('Fats', day.totals.fats_g, targets.target_fats_g, 'fats'),
         ),
         h(
           'button',
@@ -12643,12 +12359,14 @@ function renderPortalApp(ctx, initialMe) {
                 render: () => buildNutritionInsights({ day, targets, logDate }),
               }),
           },
-          renderIcon('barChart', { size: 17 }),
+          artIcon('barChart', { size: 22 }),
           h('span', {}, 'Nutrition insights'),
           renderIcon('chevronRight', { size: 16 }),
         ),
       ),
     );
+
+    pinAfter(dates, body.querySelector('.portal-diet-hero'));
 
     const askCoach = () =>
       openCoachSheet({
@@ -12669,7 +12387,7 @@ function renderPortalApp(ctx, initialMe) {
         return h(
           'button',
           { class: 'portal-plan-row', type: 'button', onclick: () => openPlanSheet(plan.plan, targets) },
-          h('span', { class: 'portal-plan-ico' }, renderIcon('target', { size: 22 })),
+          h('span', { class: 'portal-plan-ico' }, artIcon('target', { size: 28 })),
           h('span', { class: 'portal-plan-text' }, `Plan: ${plan.plan.name}`),
           renderIcon('chevronRight', { size: 18 }),
         );
@@ -12680,7 +12398,7 @@ function renderPortalApp(ctx, initialMe) {
       return h(
         'button',
         { class: `portal-plan-row${plan.target_source === 'default' ? ' static' : ''}`, type: 'button', onclick: openSettings },
-        h('span', { class: 'portal-plan-ico' }, renderIcon(plan.target_source === 'own' ? 'user' : 'target', { size: 22 })),
+        h('span', { class: 'portal-plan-ico' }, artIcon(plan.target_source === 'own' ? 'user' : 'target', { size: 28 })),
         h('span', { class: 'portal-plan-text' }, text),
         renderIcon('chevronRight', { size: 18 }),
       );
@@ -12716,7 +12434,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-ex-row' },
-          h('span', { class: 'portal-ex-ico' }, renderIcon(icon, { size: 17 })),
+          h('span', { class: 'portal-ex-ico' }, artIcon(icon, { size: 22 })),
           h('div', { class: 'portal-ex-text' }, h('strong', {}, name), h('small', {}, meta)),
           h('span', { class: 'portal-ex-kcal' }, `${kcal} kcal`),
           onRemove
@@ -12847,7 +12565,7 @@ function renderPortalApp(ctx, initialMe) {
       h(
         'button',
         { class: `portal-mini-tile ${tone}`, type: 'button', onclick },
-        h('span', { class: 'portal-mini-ico' }, renderIcon(icon, { size: 18, stroke: 2 })),
+        h('span', { class: 'portal-mini-ico' }, artIcon(icon, { size: 26 })),
         h('span', { class: 'portal-mini-text' }, h('small', {}, label), h('strong', {}, value), note ? h('em', {}, note) : null),
         renderIcon('chevronRight', { size: 16 }),
       );
@@ -12867,7 +12585,7 @@ function renderPortalApp(ctx, initialMe) {
         weights
           ? miniTile({
               tone: 'weight',
-              icon: 'weight',
+              icon: 'scale',
               label: 'Weight',
               value: latestWeight ? weightLabel(latestWeight.weight_kg) : 'Not logged',
               note: weightChange !== null ? signed(weightChange) : latestWeight ? shortDate(latestWeight.log_date) : 'Tap to log',
@@ -12903,7 +12621,7 @@ function renderPortalApp(ctx, initialMe) {
         h(
           'div',
           { class: 'portal-water-head' },
-          h('div', {}, renderIcon('droplet', { size: 20, stroke: 2 }), h('strong', {}, 'Water')),
+          h('div', {}, artIcon('droplet', { size: 28 }), h('strong', {}, 'Water')),
           h('span', {}, `${day.water_ml} / ${targets.target_water_ml} ml`),
         ),
         h(
@@ -13025,7 +12743,7 @@ function renderPortalApp(ctx, initialMe) {
           h(
             'div',
             { class: 'portal-meal-head' },
-            h('div', { class: 'portal-meal-icon' }, renderIcon(slot.icon, { size: 20, stroke: 2 })),
+            h('div', { class: 'portal-meal-icon' }, artIcon(slot.icon, { size: 28 })),
             h('div', { class: 'portal-meal-title' }, slot.label),
             h('div', { class: 'portal-meal-kcal' }, `${Math.round(eaten)} kcal`),
           ),
@@ -13290,7 +13008,7 @@ function renderPortalApp(ctx, initialMe) {
         const style = NOTIFICATION_STYLE[item.category] ?? NOTIFICATION_STYLE.announcement;
         const target = reachable.has(item.screen) ? item.screen : null;
         const parts = [
-          h('span', { class: 'portal-notif-ico' }, renderIcon(style.icon, { size: 20 })),
+          h('span', { class: 'portal-notif-ico' }, artIcon(style.icon, { size: 28 })),
           h(
             'span',
             { class: 'portal-notif-text' },
@@ -13381,7 +13099,7 @@ function renderPortalApp(ctx, initialMe) {
     const card = h(
       'div',
       { class: `portal-push-primer is-${mode}` },
-      h('span', { class: 'portal-push-primer-ico' }, renderIcon(mode === 'blocked' ? 'alert' : 'bell', { size: 22 })),
+      h('span', { class: 'portal-push-primer-ico' }, artIcon(mode === 'blocked' ? 'alert' : 'bell', { size: 30 })),
       h('div', { class: 'portal-push-primer-text' }, h('strong', {}, copy.title), h('span', {}, copy.text)),
       h(
         'div',
@@ -13464,7 +13182,7 @@ function renderPortalApp(ctx, initialMe) {
     const card = h(
       'div',
       { class: 'portal-push-primer is-install' },
-      h('span', { class: 'portal-push-primer-ico' }, renderIcon('download', { size: 22 })),
+      h('span', { class: 'portal-push-primer-ico' }, artIcon('download', { size: 30 })),
       h(
         'div',
         { class: 'portal-push-primer-text' },
@@ -13634,7 +13352,7 @@ function renderPortalApp(ctx, initialMe) {
           }
         },
       },
-      h('span', { class: 'portal-prof-ico' }, renderIcon('bell', { size: 20 })),
+      h('span', { class: 'portal-prof-ico' }, artIcon('bell', { size: 32 })),
       h(
         'span',
         { class: 'portal-prof-text' },
@@ -13718,7 +13436,7 @@ function renderPortalApp(ctx, initialMe) {
               if (label) toast(`🔊 ${label}`);
             },
           },
-          h('span', { class: 'portal-prof-ico' }, renderIcon('bell', { size: 20 })),
+          h('span', { class: 'portal-prof-ico' }, artIcon('bell', { size: 32 })),
           h(
             'span',
             { class: 'portal-prof-text' },
@@ -14171,7 +13889,8 @@ function renderPortalApp(ctx, initialMe) {
 
   async function uploadProfilePhoto(file) {
     try {
-      const dataUrl = await cropAndResizeImage(file, 320, 0.8);
+      const dataUrl = await openCropModal(file, { size: 320, quality: 0.8, title: 'Crop your photo' });
+      if (!dataUrl) return;
       me.member = await api.portal.setPhoto(dataUrl);
       toast('Photo updated');
       switchTab('profile');
@@ -14251,6 +13970,7 @@ function renderPortalApp(ctx, initialMe) {
     const photoInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
     photoInput.addEventListener('change', () => {
       const [file] = photoInput.files;
+      photoInput.value = ''; // so picking the same picture again still fires
       if (file) uploadProfilePhoto(file);
     });
     const status = (() => {
@@ -14340,8 +14060,8 @@ function renderPortalApp(ctx, initialMe) {
       h(
         'button',
         { class: `portal-prof-tile tone-${tone}`, type: 'button', onclick },
-        h('span', { class: 'portal-prof-tile-mark', 'aria-hidden': 'true' }, renderIcon(icon, { size: 56, stroke: 1.6 })),
-        h('span', { class: 'portal-prof-tile-ico' }, renderIcon(icon, { size: 28, stroke: 2 })),
+        h('span', { class: 'portal-prof-tile-mark', 'aria-hidden': 'true' }, artIcon(icon, { size: 72 })),
+        h('span', { class: 'portal-prof-tile-ico' }, artIcon(icon, { size: 36 })),
         h('span', { class: 'portal-prof-tile-text' }, h('strong', {}, title), h('small', {}, sub)),
         h('span', { class: 'portal-prof-tile-go' }, renderIcon('arrowRight', { size: 16, stroke: 2.4 })),
       );
@@ -14478,7 +14198,13 @@ function renderPortalApp(ctx, initialMe) {
       : isLibrary()
         ? h('div', { class: 'portal-topbar-logo' }, renderIcon(isCoaching() ? 'graduation' : 'book', { size: 16 }))
         : h('img', { class: 'portal-topbar-logo-img', src: '/icons/gym-logo.svg', alt: gymDisplayName(ctx) }),
-    h('div', { class: 'portal-topbar-name' }, h('div', {}, gymDisplayName(ctx)), topbarSub),
+    h(
+      'div',
+      { class: 'portal-topbar-name' },
+      h('div', { class: 'portal-topbar-brand' }, h('div', {}, gymDisplayName(ctx)), topbarSub),
+      // The page's heading, once it has scrolled under this bar (stickyHeader.js).
+      h('div', { class: 'portal-topbar-page', 'aria-hidden': 'true' }),
+    ),
     h(
       'div',
       { class: 'portal-topbar-actions' },
@@ -14568,7 +14294,7 @@ function renderPortalApp(ctx, initialMe) {
   // A student opening the institute on a laptop (to watch lectures, sit a
   // test) gets a full-screen layout with a sidebar instead of the phone
   // frame; see .portal-frame.is-wide in app.css.
-  const app = h('div', { class: 'portal-app' }, topbar, content, tabbar);
+  const app = h('div', { class: 'portal-app' }, topbar, content, tabbar.node);
   // A native app's tab bar stays behind the keyboard; in the WebView the page
   // resizes and the bar rides up over what the member is typing into (the
   // logger's KG / REPS boxes). While a typing field has focus, the bar goes.

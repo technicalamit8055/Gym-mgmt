@@ -1520,6 +1520,9 @@ export function openCoachSheet({
     subtitle: screen === 'plan' ? 'Your AI coach for this plan' : 'Your AI fitness assistant',
     icon: 'sparkle',
     className: 'coach-chat-modal',
+    // Focusing (then blurring) the box flashed the phone's keyboard, which
+    // resized the screen mid-slide and made the sheet judder open.
+    autofocus: false,
     body: h(
       'div',
       { class: 'coach-sheet' },
@@ -1547,10 +1550,6 @@ export function openCoachSheet({
       recording?.cancel();
     },
   });
-  // openModal focuses the first field, which on a phone would pop the
-  // keyboard over the sheet before the member has seen it.
-  input.blur();
-
   paintThread();
   paintCompose();
   sheet.setBusy();

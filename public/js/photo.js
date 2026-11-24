@@ -48,6 +48,234 @@ export async function cropAndResizeImage(source, size = 250, quality = 0.75) {
   return canvas.toDataURL('image/jpeg', quality);
 }
 
+/** Big camera photos (12 MP+) are shrunk once so dragging stays smooth on a phone. */
+const CROP_WORK_SIDE = 2048;
+const CROP_MAX_ZOOM = 5;
+
+/**
+ * Instagram/WhatsApp-style cropper: the picture sits under a round window and
+ * the person drags it to position, pinches (or uses the slider / mouse wheel)
+ * to zoom, and can rotate it in quarter turns. Resolves with a square JPEG
+ * data URL of what's inside the window, or null if they cancel.
+ */
+export async function openCropModal(source, { size = 320, quality = 0.8, title = 'Crop photo' } = {}) {
+  const loaded = await loadImage(source);
+  let img = loaded;
+  const big = Math.max(loaded.width, loaded.height);
+  if (big > CROP_WORK_SIDE) {
+    const k = CROP_WORK_SIDE / big;
+    const c = document.createElement('canvas');
+    c.width = Math.round(loaded.width * k);
+    c.height = Math.round(loaded.height * k);
+    c.getContext('2d').drawImage(loaded, 0, 0, c.width, c.height);
+    img = c;
+  }
+
+  return new Promise((resolve) => {
+    let result = null;
+    let view = 0; // viewport side in CSS px
+    let rot = 0; // quarter turns
+    let scale = 1;
+    let minScale = 1;
+    let cx = 0; // image centre offset from viewport centre, CSS px
+    let cy = 0;
+
+    const canvas = h('canvas', { class: 'photo-crop-canvas' });
+    const ctx = canvas.getContext('2d');
+    const frame = h('div', { class: 'photo-crop-frame' }, canvas, h('div', { class: 'photo-crop-mask' }));
+    const zoom = h('input', { type: 'range', min: 0, max: 1000, value: 0, class: 'photo-crop-zoom', 'aria-label': 'Zoom' });
+
+    const effW = () => (rot % 2 ? img.height : img.width);
+    const effH = () => (rot % 2 ? img.width : img.height);
+
+    const clamp = () => {
+      scale = Math.min(Math.max(scale, minScale), minScale * CROP_MAX_ZOOM);
+      const mx = Math.max(0, (effW() * scale - view) / 2);
+      const my = Math.max(0, (effH() * scale - view) / 2);
+      cx = Math.min(mx, Math.max(-mx, cx));
+      cy = Math.min(my, Math.max(-my, cy));
+    };
+
+    const paint = (target, side, px) => {
+      const k = px / side;
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.fillStyle = '#ffffff';
+      target.fillRect(0, 0, px, px);
+      target.setTransform(k, 0, 0, k, 0, 0);
+      target.translate(side / 2 + cx, side / 2 + cy);
+      target.rotate((rot * Math.PI) / 2);
+      target.scale(scale, scale);
+      target.imageSmoothingQuality = 'high';
+      target.drawImage(img, -img.width / 2, -img.height / 2);
+    };
+
+    const syncSlider = () => {
+      zoom.value = String(Math.round((Math.log(scale / minScale) / Math.log(CROP_MAX_ZOOM)) * 1000));
+    };
+
+    const draw = () => {
+      if (!view) return;
+      clamp();
+      paint(ctx, view, canvas.width);
+    };
+
+    /** Zooms to `next` keeping the point (px, py) — relative to the centre — still. */
+    const zoomAbout = (next, px = 0, py = 0) => {
+      const prev = scale;
+      scale = Math.min(Math.max(next, minScale), minScale * CROP_MAX_ZOOM);
+      const r = scale / prev;
+      cx = px - (px - cx) * r;
+      cy = py - (py - cy) * r;
+      draw();
+      syncSlider();
+    };
+
+    const fit = (keepRatio) => {
+      const ratio = keepRatio ? scale / minScale : 1;
+      minScale = view / Math.min(effW(), effH());
+      scale = minScale * ratio;
+      draw();
+      syncSlider();
+    };
+
+    const measure = () => {
+      const side = frame.clientWidth;
+      if (!side || side === view) return;
+      const first = !view;
+      const old = view;
+      view = side;
+      if (!first) {
+        cx *= view / old;
+        cy *= view / old;
+      }
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = canvas.height = Math.round(view * dpr);
+      fit(!first);
+    };
+
+    /* Drag with one pointer, pinch with two. */
+    const pointers = new Map();
+    let gesture = null;
+    const local = (e) => {
+      const r = frame.getBoundingClientRect();
+      return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 };
+    };
+    const snapshot = () => {
+      const pts = [...pointers.values()];
+      if (pts.length >= 2) {
+        const [a, b] = pts;
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+      }
+      return pts[0] ? { x: pts[0].x, y: pts[0].y, d: 0 } : null;
+    };
+    frame.addEventListener('pointerdown', (e) => {
+      frame.setPointerCapture?.(e.pointerId);
+      pointers.set(e.pointerId, local(e));
+      gesture = snapshot();
+      e.preventDefault();
+    });
+    frame.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, local(e));
+      const now = snapshot();
+      if (!gesture || !now) return;
+      cx += now.x - gesture.x;
+      cy += now.y - gesture.y;
+      if (now.d && gesture.d) zoomAbout(scale * (now.d / gesture.d), now.x, now.y);
+      else draw();
+      gesture = now;
+    });
+    const lift = (e) => {
+      pointers.delete(e.pointerId);
+      gesture = snapshot();
+    };
+    frame.addEventListener('pointerup', lift);
+    frame.addEventListener('pointercancel', lift);
+    frame.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        const p = local(e);
+        zoomAbout(scale * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+      },
+      { passive: false },
+    );
+
+    zoom.addEventListener('input', () => {
+      zoomAbout(minScale * CROP_MAX_ZOOM ** (Number(zoom.value) / 1000));
+    });
+
+    const rotateBtn = h(
+      'button',
+      {
+        class: 'btn sm ghost',
+        type: 'button',
+        onclick: () => {
+          rot = (rot + 1) % 4;
+          [cx, cy] = [-cy, cx];
+          fit(true);
+        },
+      },
+      renderIcon('refresh', { size: 15 }), 'Rotate',
+    );
+    const resetBtn = h(
+      'button',
+      {
+        class: 'btn sm ghost',
+        type: 'button',
+        onclick: () => {
+          rot = 0;
+          cx = cy = 0;
+          fit(false);
+        },
+      },
+      'Reset',
+    );
+
+    const saveBtn = h('button', { class: 'btn primary', type: 'button' }, renderIcon('check', { size: 16 }), 'Use photo');
+    saveBtn.addEventListener('click', () => {
+      const out = document.createElement('canvas');
+      out.width = out.height = size;
+      paint(out.getContext('2d'), view, size);
+      result = out.toDataURL('image/jpeg', quality);
+      closeModal();
+    });
+
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+
+    openModal({
+      title,
+      className: 'photo-crop-modal',
+      autofocus: false,
+      body: h(
+        'div',
+        { class: 'photo-crop' },
+        frame,
+        h(
+          'div',
+          { class: 'photo-crop-zoom-row' },
+          renderIcon('minus', { size: 14 }),
+          zoom,
+          renderIcon('plus', { size: 14 }),
+        ),
+        h('div', { class: 'muted photo-crop-hint' }, 'Drag to move · pinch or slide to zoom'),
+      ),
+      footer: [
+        h('div', { class: 'row', style: 'gap:6px;margin-right:auto' }, rotateBtn, resetBtn),
+        h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'),
+        saveBtn,
+      ],
+      onClose: () => {
+        ro?.disconnect();
+        resolve(result);
+      },
+    });
+
+    if (ro) ro.observe(frame);
+    requestAnimationFrame(measure);
+  });
+}
+
 /**
  * Scales a picture down to fit `maxSide` (never up), keeping its shape, and
  * re-encodes it as JPEG until the data URL is under `maxChars`. For pictures
@@ -288,7 +516,8 @@ export function createPhotoPicker({ initialUrl = null, onChange } = {}) {
     const file = fileInput.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await cropAndResizeImage(file);
+      const dataUrl = await openCropModal(file, { size: 250, quality: 0.75 });
+      if (!dataUrl) return;
       updatePreview(dataUrl);
       toast('Photo selected');
     } catch (err) {

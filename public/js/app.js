@@ -29,6 +29,7 @@ import {
 } from './ui.js';
 import { applyGymIcons, onInstallChange, promptInstall } from './pwa.js';
 import { releaseStaffPush, staffBell } from './staffBell.js';
+import { installStickyHeaders, measureTopbar } from './stickyHeader.js';
 import {
   getAppMode,
   getAppTheme,
@@ -747,6 +748,7 @@ function renderShell() {
     ),
   );
   root().className = '';
+  measureTopbar(document.querySelector('.topbar'));
   return { nav, title, titleIcon, subtitle, content, actions, navToggle, scrim, tabbar };
 }
 
@@ -1101,6 +1103,7 @@ function renderBootFailure(err) {
 
 async function boot() {
   installMotion();
+  installStickyHeaders();
   try {
     platform = await loadPlatformContext();
     // The real fix for a currency that used to come from /api/health, which

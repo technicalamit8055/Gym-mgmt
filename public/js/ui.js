@@ -1419,7 +1419,7 @@ document.addEventListener('keydown', (event) => {
  * one-line explanation under the title; `className` lets a dialog restyle
  * itself without a global override.
  */
-export function openModal({ title, subtitle, icon, className, body, footer, wide = false, onClose }) {
+export function openModal({ title, subtitle, icon, className, body, footer, wide = false, onClose, autofocus = true }) {
   const root = document.getElementById('modal-root');
   const backdrop = h(
     'div',
@@ -1452,7 +1452,9 @@ export function openModal({ title, subtitle, icon, className, body, footer, wide
   root.append(backdrop);
   modalCount++;
 
-  const firstInput = backdrop.querySelector('input, select, textarea');
+  // autofocus:false for a sheet whose field shouldn't pop the phone's
+  // keyboard before it has even slid in (Ask Coach).
+  const firstInput = autofocus ? backdrop.querySelector('input, select, textarea') : null;
   if (firstInput) firstInput.focus();
   return backdrop;
 }

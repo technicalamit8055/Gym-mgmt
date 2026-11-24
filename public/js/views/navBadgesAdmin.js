@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { navBadge } from '../navBar.js';
 import { append, clear, closeModal, confirmDialog, date, dateField, h, openModal, renderIcon, toast, today } from '../ui.js';
 
 /** Replaces an element's children. ui.js's append, not the DOM's: the DOM's
@@ -38,7 +39,7 @@ const STICKER_PX = 96;
 
 /** The pill as the member app draws it (same class, so the same look). */
 const pill = (label, tone) =>
-  h('span', { class: `nb-pill portal-tab-badge${tone && tone !== 'brand' ? ` tone-${tone}` : ''}` }, label);
+  navBadge({ text: label, tone, class: 'nb-pill' });
 
 const sticker = (src, label) => h('img', { class: 'nb-sticker', src, alt: label || '' });
 
@@ -173,7 +174,7 @@ function openBadgeModal(tabKey, badge, onSaved) {
   function drawPreview() {
     const text = state.label.trim();
     let mark = null;
-    if (state.style === 'image') mark = imageSrc() ? h('img', { class: 'nb-pill portal-tab-badge is-image', src: imageSrc(), alt: '' }) : null;
+    if (state.style === 'image') mark = imageSrc() ? navBadge({ image: imageSrc(), class: 'nb-pill' }) : null;
     else if (text) mark = pill(text, state.tone);
     fill(
       preview,
