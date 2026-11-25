@@ -1867,6 +1867,74 @@ const MIGRATIONS = [
     // created by blocking, which must not read as the member opting out.
     ensureColumn(db, 'member_social', 'member_decided', 'INTEGER NOT NULL DEFAULT 1');
   },
+  /* --------------------------------------- The AI coach as a chat app --- */
+  // Saved conversations with the coach (src/coachAgent.js). A turn is one
+  // question and its answer; `cards` (JSON) are what the answer showed — a meal
+  // plan, a chart, a food log to confirm — each with whether the member used
+  // it, so reopening a chat never offers to log the same lunch twice. Photos
+  // are never stored, only that there was one.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_coach_chats (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        title      TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ai_coach_chats_member ON ai_coach_chats(member_id, updated_at)');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_coach_turns (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id    INTEGER NOT NULL REFERENCES ai_coach_chats(id) ON DELETE CASCADE,
+        screen     TEXT NOT NULL,
+        question   TEXT NOT NULL,
+        has_photo  INTEGER NOT NULL DEFAULT 0 CHECK (has_photo IN (0, 1)),
+        answer     TEXT NOT NULL,
+        cards      TEXT NOT NULL DEFAULT '[]',
+        follow_ups TEXT NOT NULL DEFAULT '[]',
+        feedback   INTEGER CHECK (feedback IN (-1, 1)),
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ai_coach_turns_chat ON ai_coach_turns(chat_id, id)');
+    // One row per answered question, apart from the chat so that deleting a
+    // conversation neither keeps its words nor hands back its questions.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_coach_usage (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id     INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        input_tokens  INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ai_coach_usage_member_day ON ai_coach_usage(member_id, created_at)');
+    // What the coach remembers between chats. The member sees every line and
+    // can remove any of them.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_coach_memories (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        fact       TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_ai_coach_memories_member ON ai_coach_memories(member_id)');
+    // How the member wants to be coached. The daily check-in is a push
+    // notification and is off until they switch it on.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_coach_settings (
+        member_id     INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+        style         TEXT NOT NULL DEFAULT 'friendly' CHECK (style IN ('friendly', 'tough', 'calm', 'expert')),
+        length        TEXT NOT NULL DEFAULT 'balanced' CHECK (length IN ('short', 'balanced', 'detailed')),
+        daily_checkin INTEGER NOT NULL DEFAULT 0,
+        checkin_time  TEXT NOT NULL DEFAULT '08:00',
+        updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

@@ -1033,6 +1033,22 @@ export const api = {
     // Streamed: onEvent gets step / thought / answer / done / error as the
     // coach works (see the route in src/routes/portal.js).
     coachAskStream: (payload, onEvent, options) => streamRequest('/portal/coach/ask', payload, onEvent, options),
+    // The coach's chat (src/routes/coachChat.js): one message, streamed, with
+    // step / thought / answer / card / done / error events; the conversations
+    // kept; the daily brief; what it remembers and how it coaches.
+    coachChatStream: (payload, onEvent, options) => streamRequest('/portal/coach/chat', payload, onEvent, options),
+    coachBrief: () => request('GET', '/portal/coach/brief', undefined, { member: true }),
+    coachChats: (params) => request('GET', `/portal/coach/chats${query(params)}`, undefined, { member: true }),
+    coachChat: (id) => request('GET', `/portal/coach/chats/${id}`, undefined, { member: true }),
+    coachRenameChat: (id, title) => request('PUT', `/portal/coach/chats/${id}`, { title }, { member: true }),
+    coachDeleteChat: (id) => request('DELETE', `/portal/coach/chats/${id}`, undefined, { member: true }),
+    coachDeleteAllChats: () => request('DELETE', '/portal/coach/chats', undefined, { member: true }),
+    coachFeedback: (turnId, value) => request('PUT', `/portal/coach/turns/${turnId}/feedback`, { value }, { member: true }),
+    coachCardDone: (turnId, index) => request('POST', `/portal/coach/turns/${turnId}/cards/${index}/done`, {}, { member: true }),
+    coachSettings: () => request('GET', '/portal/coach/settings', undefined, { member: true }),
+    coachSaveSettings: (patch) => request('PUT', '/portal/coach/settings', patch, { member: true }),
+    coachRemember: (fact) => request('POST', '/portal/coach/memories', { fact }, { member: true }),
+    coachForget: (id) => request('DELETE', `/portal/coach/memories/${id}`, undefined, { member: true }),
     // A spoken question as text, for the composer: { audio (base64), mime_type, screen }.
     coachTranscribe: (payload) => request('POST', '/portal/coach/transcribe', payload, { member: true }),
     // The AI workout generator: a draft plan to open in the plan builder.

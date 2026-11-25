@@ -1,30 +1,47 @@
 import { ApiError, api, memberSession } from './api.js';
+import { coachCard } from './coachCards.js';
+import { inlineRuns, markdownBlocks, plainText } from './coachMarkdown.js';
+import { briefNode, openHistoryPanel, openSettingsPanel, readsAloud } from './coachPanels.js';
 import { SETTLE_CHARS, answerTokens, plainLength } from './coachText.js';
+import { fitImage } from './photo.js';
 import { MUSCLE_CHOICES, bestExercisesQuestion, planReplyExtras } from './planCoach.js';
-import { h, openModal, closeModal, renderIcon, svg, toast } from './ui.js';
+import { append, h, openModal, closeModal, renderIcon, svg, toast } from './ui.js';
 
 /**
- * Ask Coach: the member app's chat sheet, opened from the workout logger, the
- * next-set chip's "why?" and the Diet tab. The server (src/aiCoach.js) adds
- * everything it knows about the member; all the phone has to send is the
- * question and, mid-workout, the session that exists only on the phone.
+ * Ask Coach: the member app's chat, opened from Home, the workout logger, the
+ * next-set chip's "why?" and the Diet tab. The server (src/coachAgent.js) adds
+ * everything it knows about the member and looks up the rest; all the phone
+ * has to send is the question, a photo if there is one and, mid-workout, the
+ * session that exists only on the phone.
  *
- * The sheet follows the design: what the coach can help with, the mascot and
- * its speech bubble, then the thread on a white card, with today's macro rings
- * under a diet answer and meal ideas to tap, and the quick prompts and the
- * composer docked at the bottom.
+ * Those screens share one conversation. Conversations are kept on the server:
+ * a chat opens on the daily brief, earlier ones are under the clock, and an
+ * answer can carry cards that do something when tapped (coachCards.js), follow
+ * -up questions, and the usual tools (copy, read aloud, another answer, thumbs).
+ *
+ * The plan editor opens the same sheet on its 'plan' screen, which is still
+ * one-shot questions about the draft in front of it (src/aiCoach.js): no
+ * history, photos or cards beyond the plan's own.
  *
  * Replies are streamed, and the bubble shows the coach at work the way the big
  * assistants do: what it is reading ticks off line by line, Gemini's thinking
  * headlines shimmer in the header, then the answer is typed out word by word
  * and the thinking folds away under "Thought for 3s".
  *
- * The thread is kept per screen for as long as the app is open, so closing
- * the sheet to log a set and opening it again picks up where it left off —
- * even mid-answer: each bubble is one node that lives with its turn.
+ * The open thread is kept for as long as the app is open, so closing the sheet
+ * to log a set and opening it again picks up where it left off — even
+ * mid-answer: each bubble is one node that lives with its turn.
  */
 
+const SCAN_PROMPT = 'Scan my meal';
 const QUICK_PROMPTS = {
+  // Until the daily brief brings ones for this member, today.
+  home: [
+    ['dumbbell', 'What should I train today?'],
+    ['utensils', 'What should I eat next?'],
+    ['camera', SCAN_PROMPT],
+    ['barChart', 'How was my week?'],
+  ],
   workout: [
     ['barbell', 'What weight for my next set?'],
     ['sets', 'How many reps should I do?'],
@@ -33,6 +50,7 @@ const QUICK_PROMPTS = {
   ],
   diet: [
     ['utensils', 'What should I eat next?'],
+    ['camera', SCAN_PROMPT],
     // Both read the member's last month of food (eating_habits on the server).
     ['history', 'Plan my day from foods I usually eat'],
     ['activity', 'Analyse my eating habits'],
@@ -51,24 +69,17 @@ const QUICK_PROMPTS = {
 };
 const RATE_PROMPT = QUICK_PROMPTS.plan[0][1];
 const FEATURES = {
-  workout: [
-    ['barbell', 'Personalised', 'advice', 'blue'],
-    ['apple', 'Nutrition', 'guidance', 'green'],
-    ['target', 'Workout', 'suggestions', 'blue'],
-  ],
   plan: [
     ['trophy', 'Plan', 'rating', 'blue'],
     ['barChart', 'Volume', 'check', 'green'],
     ['barbell', 'Exercise', 'ideas', 'blue'],
   ],
 };
-FEATURES.diet = FEATURES.workout;
 const HERO = {
-  workout: 'Got a question about food, workouts or your goals? I’m here to help! 💪',
   plan: 'Building a plan? I’ll rate it, spot what’s missing and pick the best exercises from your gym. 💪',
 };
-HERO.diet = HERO.workout;
 const HINTS = {
+  home: 'Ask anything about training, food or recovery. The coach knows your plan and your history.',
   workout: 'The coach sees your plan, your history and this session — no need to explain.',
   diet: 'The coach sees your targets, today’s food and what you usually eat — no need to explain.',
   plan: 'The coach sees this plan as you edit it, your profile and your injuries — no need to explain.',
@@ -115,6 +126,8 @@ const art = (name, attrs = {}) => h('img', { src: asset(name), alt: '', decoding
 const UNAVAILABLE = 'The coach could not answer just now — try again in a moment';
 /** The longest question, typed or spoken (MAX_QUESTION_LENGTH on the server). */
 const MAX_QUESTION = 500;
+/** And in the chat (MAX_CHAT_QUESTION). */
+const MAX_CHAT_QUESTION = 2000;
 
 /* ── Voice questions ── */
 
@@ -313,9 +326,15 @@ const STEP_MS = 260;
 /** Gap between typed words; a backlog is typed faster so a long reply never lags. */
 const WORD_MS = 38;
 
-const threads = { workout: [], diet: [], plan: [] };
-/** Each screen's question being answered, as the AbortController that stops it. */
-const inFlight = { workout: null, diet: null, plan: null };
+/** The open conversation, shared by every screen but the plan editor. */
+/** `replace` is the first saved turn a question being asked again takes the
+ * place of, until an answer to it has been saved. */
+const chat = { id: null, title: null, replace: null };
+const threads = { chat: [], plan: [] };
+/** Each thread's question being answered, as the AbortController that stops it. */
+const inFlight = { chat: null, plan: null };
+/** Device text-to-speech. Android's WebView has none, so the button hides there. */
+const canSpeak = typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
 
 /** Forgets a screen's thread: the plan editor's, each time a plan is opened,
  * since that chat was about another plan. */
@@ -484,6 +503,143 @@ function createTyper(node) {
     },
   };
 }
+
+/* ── Chat answers ─────────────────────────────────────────────────────── */
+
+const runNodes = (text) =>
+  inlineRuns(text).map(({ text: words, kind }) =>
+    kind === 'bold' ? h('strong', {}, words) : kind === 'italic' ? h('em', {}, words) : kind === 'code' ? h('code', {}, words) : words,
+  );
+
+function blockNode(block) {
+  switch (block.type) {
+    case 'heading':
+      return h(`h${block.level + 2}`, {}, runNodes(block.text));
+    case 'list':
+      return h(
+        block.ordered ? 'ol' : 'ul',
+        block.ordered && block.start > 1 ? { start: block.start } : {},
+        ...block.items.map((item) => h('li', { class: item.depth ? 'is-nested' : null }, runNodes(item.text))),
+      );
+    case 'table':
+      return h(
+        'div',
+        { class: 'coach-md-table' },
+        h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, ...block.head.map((cell) => h('th', {}, runNodes(cell))))),
+          h('tbody', {}, ...block.rows.map((row) => h('tr', {}, ...row.map((cell) => h('td', {}, runNodes(cell)))))),
+        ),
+      );
+    case 'quote':
+      return h('blockquote', {}, runNodes(block.text));
+    case 'rule':
+      return h('hr');
+    default:
+      return h('p', {}, runNodes(block.text));
+  }
+}
+
+/**
+ * createTyper for a Markdown answer: the same handle, revealing the text a few
+ * words at a time and redrawing only the blocks that changed.
+ */
+function createMarkdownTyper(node) {
+  const caret = h('span', { class: 'coach-caret', 'aria-hidden': 'true' });
+  node.append(caret);
+  let drawn = [];
+  let target = '';
+  let final = false;
+  let shown = 0;
+  let last = 0;
+  let raf = 0;
+  let resolveDone;
+  const finished = new Promise((resolve) => (resolveDone = resolve));
+
+  const draw = () => {
+    const blocks = markdownBlocks(target.slice(0, shown));
+    const next = blocks.map((block, i) => {
+      const key = JSON.stringify(block);
+      return drawn[i]?.key === key ? drawn[i] : { key, node: blockNode(block) };
+    });
+    caret.remove();
+    node.replaceChildren(...next.map((d) => d.node));
+    drawn = next;
+    const tail = drawn.at(-1)?.node ?? node;
+    (tail.querySelector('li:last-child, tr:last-child td:last-child') ?? tail).append(caret);
+  };
+  /** How far the text may be shown: whole words, so none is drawn half-written. */
+  const ready = () => (final ? target.length : Math.max(shown, target.search(/\s\S*$/) + 1));
+  const tick = (now) => {
+    raf = 0;
+    const limit = ready();
+    if (limit > shown && now - last >= 32) {
+      const backlog = limit - shown;
+      const word = /^\s*\S+/.exec(target.slice(shown, limit))?.[0].length ?? backlog;
+      shown = reducedMotion() ? limit : Math.min(limit, shown + Math.max(word, Math.ceil(backlog / 14)));
+      last = now;
+      draw();
+      grow();
+    }
+    if (shown < ready()) raf = requestAnimationFrame(tick);
+    else if (final) resolveDone();
+  };
+  const kick = () => {
+    if (!raf) raf = requestAnimationFrame(tick);
+  };
+  return {
+    get started() {
+      return target.trim().length > 0;
+    },
+    get shown() {
+      return shown;
+    },
+    push(chunk) {
+      target += chunk;
+      kick();
+    },
+    end(full) {
+      if (full != null) target = full;
+      final = true;
+      kick();
+      return finished;
+    },
+    halt() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      caret.remove();
+      resolveDone();
+    },
+  };
+}
+
+/** Reads an answer out with the phone's own voice; a second call stops it. */
+let speakingTurn = null;
+function stopSpeaking() {
+  if (!canSpeak || !speakingTurn) return;
+  speakingTurn = null;
+  window.speechSynthesis.cancel();
+}
+function speak(turn) {
+  const again = speakingTurn === turn;
+  stopSpeaking();
+  activeSheet?.repaintTools();
+  if (again) return;
+  const words = new window.SpeechSynthesisUtterance(plainText(turn.text).slice(0, 4000));
+  words.lang = DEVANAGARI.test(turn.text) ? 'hi-IN' : 'en-IN';
+  const ended = () => {
+    if (speakingTurn !== turn) return;
+    speakingTurn = null;
+    activeSheet?.repaintTools();
+  };
+  words.onend = ended;
+  words.onerror = ended;
+  speakingTurn = turn;
+  window.speechSynthesis.speak(words);
+  activeSheet?.repaintTools();
+}
+const DEVANAGARI = /[\u0900-\u097f]/;
 
 /** Today's four macros as rings, eaten against target, under a diet answer. */
 function macroRings(diet) {
@@ -725,9 +881,11 @@ export function mealPlanCard(plan, { onTrackPlan } = {}) {
  * One coach reply, live from the moment the question is sent. Its methods
  * are fed the stream's events; the turn object keeps what it ends up saying.
  * `plan` is the plan editor's { getPlan, onAdd, onReplace }, for the rating
- * and the suggestion cards under a plan answer.
+ * and the suggestion cards under a plan answer; without it this is the chat,
+ * whose answers are Markdown with cards (coachCards.js) under them.
  */
-function createCoachView(turn, { plan } = {}) {
+function createCoachView(turn, { plan, weightLabel = (kg) => `${kg} kg` } = {}) {
+  const isChat = !plan;
   const startedAt = performance.now();
   let thoughtFor = 0;
   let userToggled = false;
@@ -750,9 +908,9 @@ function createCoachView(turn, { plan } = {}) {
     head,
     h('div', { class: 'coach-think-body' }, h('div', { class: 'coach-think-inner' }, steps, thoughts)),
   );
-  const answer = h('div', { class: 'coach-answer' });
+  const answer = h('div', { class: `coach-answer${isChat ? ' coach-md' : ''}` });
   const actions = h('div', { class: 'coach-actions' });
-  const bubble = h('div', { class: 'coach-msg-text is-empty' }, answer, actions);
+  const bubble = h('div', { class: 'coach-msg-text is-empty' }, answer, isChat ? null : actions);
   const extras = h('div', { class: 'coach-extras' });
   const row = h(
     'div',
@@ -760,8 +918,38 @@ function createCoachView(turn, { plan } = {}) {
     coachAvatar(),
     h('div', { class: 'coach-msg-body' }, think, bubble),
   );
-  const node = h('div', { class: 'coach-turn' }, row, extras);
-  const typer = createTyper(answer);
+  // In the chat the tools sit under the cards, at the very end of the answer.
+  const node = h('div', { class: 'coach-turn' }, row, extras, isChat ? actions : null);
+  const typer = isChat ? createMarkdownTyper(answer) : createTyper(answer);
+
+  /** The chat's answer as it stays: its text, its cards. */
+  const settleChat = (reply) => {
+    Object.assign(turn, {
+      live: false,
+      text: reply.answer,
+      id: reply.turn_id ?? reply.id ?? null,
+      cards: reply.cards ?? [],
+      followUps: reply.follow_ups ?? [],
+      feedback: reply.feedback ?? null,
+    });
+    answer.replaceChildren(...markdownBlocks(reply.answer).map(blockNode));
+    const nodes = turn.cards.map((card, index) =>
+      coachCard(card, {
+        weightLabel,
+        sheet: () => activeSheet,
+        markDone: () => {
+          if (turn.id) api.portal.coachCardDone(turn.id, index).catch(() => {});
+        },
+        mealPlan: (mealPlan) =>
+          mealPlanCard(mealPlan, {
+            onTrackPlan: activeSheet?.onTrackPlan ? (saved) => activeSheet?.onTrackPlan?.(saved) : undefined,
+          }),
+      }),
+    );
+    extras.replaceChildren(...nodes.filter(Boolean));
+    const rings = reply.diet ? macroRings(reply.diet) : null;
+    if (rings) extras.append(rings);
+  };
 
   const setOpen = (open) => {
     think.classList.toggle('is-open', open);
@@ -858,6 +1046,13 @@ function createCoachView(turn, { plan } = {}) {
       await typer.end(reply.answer);
       // Stopped while the last of it was still being typed.
       if (turn.stopped) return;
+      if (isChat) {
+        settle();
+        settleChat(reply);
+        activeSheet?.repaintTools();
+        grow();
+        return;
+      }
       Object.assign(turn, {
         live: false,
         text: reply.answer,
@@ -888,6 +1083,16 @@ function createCoachView(turn, { plan } = {}) {
       }
       activeSheet?.paintActions(turn);
       grow();
+    },
+
+    /** An answer from a conversation opened again: no typing, no thinking. */
+    restore(reply) {
+      think.remove();
+      typer.halt();
+      row.classList.remove('is-live');
+      row.removeAttribute('aria-busy');
+      bubble.classList.remove('is-empty');
+      settleChat(reply);
     },
 
     fail(message) {
@@ -924,7 +1129,7 @@ function createCoachView(turn, { plan } = {}) {
 
 /**
  * @param {object} opts
- * @param {'workout'|'diet'} opts.screen
+ * @param {'home'|'workout'|'diet'|'plan'} opts.screen
  * @param {() => object|null} [opts.getSession] the live workout, read at send time
  * @param {(suggestion: {exercise: string, weight_kg: number, reps: number}) => boolean} [opts.onApply]
  *   fills the next set; returns false when no exercise in the session matches
@@ -940,6 +1145,11 @@ function createCoachView(turn, { plan } = {}) {
  * @param {{getPlan: () => object, onAdd: Function, onReplace: Function}} [opts.plan]
  *   with screen 'plan', the plan editor's draft and how to put a suggested
  *   exercise in it (see openPlanCoach in planCoach.js)
+ * @param {(card: {name: string, exercises: object[]}) => Promise<boolean>|boolean} [opts.onStartWorkout]
+ *   starts a workout the coach built; false when it could not
+ * @param {(plan: object) => boolean|void} [opts.onOpenPlan] opens its plan in the plan builder
+ * @param {() => void} [opts.onChanged] a card logged something
+ * @param {boolean} [opts.scan] opens straight into picking a photo of a meal
  */
 export function openCoachSheet({
   screen,
@@ -952,8 +1162,15 @@ export function openCoachSheet({
   onTrackPlan,
   getExercises,
   plan,
+  onStartWorkout,
+  onOpenPlan,
+  onChanged,
+  scan = false,
 }) {
-  const thread = threads[screen];
+  const isChat = screen !== 'plan';
+  const slot = isChat ? 'chat' : 'plan';
+  const thread = threads[slot];
+  const maxQuestion = isChat ? MAX_CHAT_QUESTION : MAX_QUESTION;
   const counts = countsFor(screen);
   // Follow the reply down as it grows, unless the member scrolled up to reread.
   let stick = true;
@@ -961,7 +1178,9 @@ export function openCoachSheet({
   const list = h('div', { class: 'coach-thread', 'aria-live': 'polite' });
   const remainingNode = h('span', { class: 'coach-remaining' });
   const placeholder =
-    screen === 'diet'
+    screen === 'home'
+      ? 'Ask your coach anything…'
+      : screen === 'diet'
       ? 'Ask about food, macros, your goal…'
       : screen === 'plan'
         ? getExercises
@@ -973,7 +1192,7 @@ export function openCoachSheet({
   const input = h('textarea', {
     class: 'coach-input',
     rows: 1,
-    maxlength: MAX_QUESTION,
+    maxlength: maxQuestion,
     placeholder,
     'aria-label': 'Ask the coach',
   });
@@ -991,7 +1210,7 @@ export function openCoachSheet({
       'aria-label': 'Stop answering',
       title: 'Stop',
       hidden: true,
-      onclick: () => inFlight[screen]?.abort(),
+      onclick: () => inFlight[slot]?.abort(),
     },
     h('span', { class: 'coach-stop-square', 'aria-hidden': 'true' }),
   );
@@ -1020,10 +1239,93 @@ export function openCoachSheet({
         '@',
       )
     : null;
+  /* A photo to ask about: a meal, a label, a machine. It rides on the next
+     message and is not kept after it. */
+  let photo = null; // { url, mime_type, data }
+  let spoken = false;
+  const photoInput = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    hidden: true,
+    onchange: async () => {
+      const file = photoInput.files?.[0];
+      photoInput.value = '';
+      if (!file) return;
+      try {
+        const url = await fitImage(file, { maxSide: 1280, maxChars: 1_300_000 });
+        const [, mime, data] = /^data:([^;]+);base64,(.+)$/.exec(url) ?? [];
+        if (!data) throw new Error('That picture could not be read');
+        photo = { url, mime_type: mime, data };
+        paintPhoto();
+        input.focus();
+      } catch (err) {
+        toast(err.message || 'That picture could not be read', 'error');
+      }
+    },
+  });
+  const photoBtn = isChat
+    ? h(
+        'button',
+        { class: 'coach-photo-btn', type: 'button', 'aria-label': 'Add a photo', title: 'Add a photo', onclick: () => photoInput.click() },
+        renderIcon('camera', { size: 19, stroke: 2 }),
+      )
+    : null;
+  const attached = h('div', { class: 'coach-attached', hidden: true });
+  /** Editing an earlier question: sending replaces it and what came after. */
+  let editing = null;
+  function paintPhoto() {
+    attached.hidden = !photo && !editing;
+    attached.replaceChildren(
+      ...[
+        editing
+          ? h(
+              'span',
+              { class: 'coach-editing' },
+              renderIcon('edit', { size: 14 }),
+              'Editing your question',
+              h('button', { type: 'button', onclick: () => stopEditing() }, 'Cancel'),
+            )
+          : null,
+        photo
+          ? h(
+              'span',
+              { class: 'coach-attached-photo' },
+              h('img', { src: photo.url, alt: 'Your photo' }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  'aria-label': 'Remove photo',
+                  onclick: () => {
+                    photo = null;
+                    paintPhoto();
+                  },
+                },
+                renderIcon('close', { size: 13, stroke: 2.6 }),
+              ),
+            )
+          : null,
+      ].filter(Boolean),
+    );
+    paintCompose();
+  }
+  function stopEditing() {
+    editing = null;
+    photo = null;
+    input.value = '';
+    input.style.height = '';
+    paintPhoto();
+  }
+  const scanMeal = () => {
+    if (!input.value.trim()) input.value = 'Log this meal for me';
+    photoInput.click();
+  };
+
+  // A div: a label would send a tap on the camera to the box as well.
   const field = h(
-    'label',
+    isChat ? 'div' : 'label',
     { class: 'coach-field' },
-    h('span', { class: 'coach-field-ico' }, renderIcon('sparkle', { size: 18, stroke: 2 })),
+    photoBtn ?? h('span', { class: 'coach-field-ico' }, renderIcon('sparkle', { size: 18, stroke: 2 })),
     input,
     mentionBtn,
   );
@@ -1087,15 +1389,16 @@ export function openCoachSheet({
     input.placeholder = voiceState === 'writing' ? 'Writing down what you said…' : placeholder;
     if (mentionBtn) mentionBtn.disabled = voiceState !== 'idle';
     if (langSwitch) for (const button of langButtons) button.disabled = voiceState !== 'idle';
-    const busy = Boolean(inFlight[screen]);
+    const busy = Boolean(inFlight[slot]);
     stopBtn.hidden = !busy;
     if (!voiceOn) {
       sendBtn.hidden = busy;
       return;
     }
-    const typed = input.value.trim() !== '';
+    const typed = input.value.trim() !== '' || photo !== null;
     sendBtn.hidden = busy || voiceState !== 'idle' || !typed;
     micBtn.hidden = busy || (voiceState === 'idle' && typed);
+    if (photoBtn) photoBtn.disabled = voiceState !== 'idle';
     micBtn.classList.toggle('is-recording', recordingNow);
     micBtn.classList.toggle('is-writing', voiceState === 'writing');
     micBtn.disabled = voiceState === 'writing';
@@ -1108,7 +1411,8 @@ export function openCoachSheet({
    * can be part typed, part spoken. */
   function insertSpoken(text) {
     const typed = input.value.trim();
-    input.value = (typed ? `${typed} ${text}` : text).slice(0, MAX_QUESTION);
+    input.value = (typed ? `${typed} ${text}` : text).slice(0, maxQuestion);
+    spoken = true;
     growInput();
   }
 
@@ -1180,7 +1484,7 @@ export function openCoachSheet({
       const { text } = await api.portal.coachTranscribe({
         audio: await blobBase64(clip),
         mime_type: clip.type,
-        screen: screen === 'plan' ? 'workout' : screen,
+        screen: screen === 'diet' ? 'diet' : 'workout',
       });
       if (text) insertSpoken(text);
       else toast("Didn't catch that — try again a little closer to the phone", 'error');
@@ -1278,29 +1582,122 @@ export function openCoachSheet({
 
   const actionButtons = (turn) => [swapButton(turn), applyButton(turn)];
 
+  const tool = (icon, label, onclick, on = false) =>
+    h(
+      'button',
+      { class: `coach-tool${on ? ' is-on' : ''}`, type: 'button', 'aria-label': label, title: label, 'aria-pressed': on ? 'true' : null, onclick },
+      renderIcon(icon, { size: 16, stroke: 2 }),
+    );
+  const rate = (turn, value) => {
+    turn.feedback = turn.feedback === value ? null : value;
+    paintTools(turn);
+    api.portal.coachFeedback(turn.id, turn.feedback).catch(() => {});
+    if (turn.feedback === -1) toast('Thanks. Tell me what was off and I’ll fix it', 'info');
+  };
+  /** What sits under a chat answer once it is finished. */
+  function chatTools(turn) {
+    if (turn.live) return [];
+    const isLast = thread.at(-1) === turn;
+    if (turn.error) {
+      const asked = thread[thread.indexOf(turn) - 1];
+      return isLast && asked
+        ? [h('button', { class: 'coach-retry', type: 'button', onclick: () => resend(asked) }, renderIcon('refresh', { size: 15, stroke: 2.2 }), 'Try again')]
+        : [];
+    }
+    return [
+      tool('copy', 'Copy', async () => toast(...((await copyText(plainText(turn.text))) ? ['Copied'] : ['Could not copy on this device', 'error']))),
+      canSpeak ? tool(speakingTurn === turn ? 'volumeX' : 'volume', speakingTurn === turn ? 'Stop reading' : 'Read aloud', () => speak(turn), speakingTurn === turn) : null,
+      turn.id ? tool('thumbUp', 'Good answer', () => rate(turn, 1), turn.feedback === 1) : null,
+      turn.id ? tool('thumbDown', 'Bad answer', () => rate(turn, -1), turn.feedback === -1) : null,
+      isLast && turn.id ? tool('refresh', 'Answer again', () => resend(thread[thread.indexOf(turn) - 1])) : null,
+      navigator.share ? tool('send', 'Share', () => navigator.share({ text: plainText(turn.text) }).catch(() => {})) : null,
+    ];
+  }
+  function paintTools(turn) {
+    turn.view.setActions(...(isChat ? chatTools(turn) : actionButtons(turn)));
+  }
+
   const turnNode = (turn) => {
     if (turn.role === 'user') {
       return h(
         'div',
         { class: 'coach-msg is-user' },
-        h('div', { class: 'coach-msg-text' }, mentionText(turn.text, turn.mentions)),
-        h('span', { class: 'coach-user-avatar' }, renderIcon('user', { size: 18, stroke: 2 })),
+        isChat
+          ? h(
+              'button',
+              {
+                class: 'coach-edit',
+                type: 'button',
+                'aria-label': 'Edit this question',
+                title: 'Edit',
+                onclick: () => {
+                  if (inFlight[slot]) return;
+                  editing = turn;
+                  photo = turn.photo ?? null;
+                  input.value = turn.text;
+                  growInput();
+                  paintPhoto();
+                  input.focus();
+                },
+              },
+              renderIcon('edit', { size: 14 }),
+            )
+          : null,
+        h(
+          'div',
+          { class: 'coach-msg-text' },
+          turn.photo
+            ? h('img', { class: 'coach-msg-photo', src: turn.photo.url, alt: 'Your photo' })
+            : turn.hasPhoto
+              ? h('span', { class: 'coach-msg-hadphoto' }, renderIcon('camera', { size: 14 }), 'Photo')
+              : null,
+          mentionText(turn.text, turn.mentions),
+        ),
+        isChat ? null : h('span', { class: 'coach-user-avatar' }, renderIcon('user', { size: 18, stroke: 2 })),
       );
     }
-    turn.view.setActions(...actionButtons(turn));
+    paintTools(turn);
     return turn.view.node;
   };
 
-  const chipButtons = QUICK_PROMPTS[screen].map(([icon, prompt]) =>
-    h('button', { class: 'coach-chip', type: 'button', onclick: () => send(prompt) }, renderIcon(icon, { size: 16, stroke: 2.2 }), h('span', {}, prompt)),
-  );
-  /** The chip for the question last asked stays lit, as in the design. */
+  /** Follow-ups to the last answer, or somewhere to start. */
+  const chipsRow = h('div', { class: 'coach-chips' });
+  let prompts = QUICK_PROMPTS[screen];
   const markChips = () => {
     const asked = thread.findLast((turn) => turn.role === 'user')?.text;
-    chipButtons.forEach((chip, i) => chip.classList.toggle('is-on', QUICK_PROMPTS[screen][i][1] === asked));
+    const last = thread.at(-1);
+    const followUps = isChat && last?.role === 'coach' && !last.live && last.followUps?.length ? last.followUps.map((text) => ['sparkle', text]) : null;
+    chipsRow.replaceChildren(
+      ...(followUps ?? prompts).map(([icon, prompt]) =>
+        h(
+          'button',
+          {
+            class: `coach-chip${prompt === asked ? ' is-on' : ''}`,
+            type: 'button',
+            onclick: () => (prompt === SCAN_PROMPT ? scanMeal() : send(prompt)),
+          },
+          renderIcon(icon, { size: 16, stroke: 2.2 }),
+          h('span', {}, prompt),
+        ),
+      ),
+    );
+    chipsRow.scrollLeft = 0;
   };
 
-  const hint = h('p', { class: 'coach-empty' }, HINTS[screen]);
+  const hint = h('div', { class: 'coach-start' }, h('p', { class: 'coach-empty' }, HINTS[screen]));
+  /** The start of a chat: today's brief, with its own questions to tap. */
+  async function loadBrief() {
+    let data;
+    try {
+      data = await api.portal.coachBrief();
+    } catch {
+      return; // Offline: the hint and the stock questions still stand.
+    }
+    if (thread.length) return;
+    if (screen === 'home' && data.brief.prompts.length) prompts = data.brief.prompts.map(({ icon, text }) => [icon, text]);
+    hint.replaceChildren(briefNode(data, send, { onOpenChat: openChat }));
+    markChips();
+  }
 
   const notice = noticeSeen()
     ? null
@@ -1308,7 +1705,7 @@ export function openCoachSheet({
         'div',
         { class: 'coach-notice' },
         renderIcon('info', { size: 16 }),
-        h('span', {}, 'The coach uses your profile and your workout and diet logs to answer. Questions are processed by Google Gemini.'),
+        h('span', {}, 'The coach uses your profile and your workout and diet logs to answer. Questions and photos are processed by Google Gemini.'),
         h(
           'button',
           {
@@ -1364,31 +1761,50 @@ export function openCoachSheet({
           )
         : null;
 
+  const downBtn = h(
+    'button',
+    {
+      class: 'coach-down',
+      type: 'button',
+      'aria-label': 'Latest message',
+      hidden: true,
+      onclick: () => {
+        stick = true;
+        scroller.scrollTop = scroller.scrollHeight;
+      },
+    },
+    renderIcon('arrowDown', { size: 18, stroke: 2.2 }),
+  );
   const scroller = h(
     'div',
     { class: 'coach-scroll' },
-    h(
-      'div',
-      { class: 'coach-pills' },
-      ...FEATURES[screen].map(([icon, first, second, tone]) =>
-        h(
+    isChat
+      ? null
+      : h(
           'div',
-          { class: `coach-pill tone-${tone}` },
-          h('span', { class: 'coach-pill-ico' }, renderIcon(icon, { size: 15, stroke: 2.2 })),
-          h('span', {}, first, h('br'), second),
+          { class: 'coach-pills' },
+          ...FEATURES[screen].map(([icon, first, second, tone]) =>
+            h(
+              'div',
+              { class: `coach-pill tone-${tone}` },
+              h('span', { class: 'coach-pill-ico' }, renderIcon(icon, { size: 15, stroke: 2.2 })),
+              h('span', {}, first, h('br'), second),
+            ),
+          ),
         ),
-      ),
-    ),
-    h(
-      'div',
-      { class: 'coach-hero' },
-      h('p', { class: 'coach-hero-bubble' }, HERO[screen]),
-      art('coach-hero', { class: 'coach-hero-art', width: 180, height: 200 }),
-    ),
+    isChat
+      ? null
+      : h(
+          'div',
+          { class: 'coach-hero' },
+          h('p', { class: 'coach-hero-bubble' }, HERO[screen]),
+          art('coach-hero', { class: 'coach-hero-art', width: 180, height: 200 }),
+        ),
     h('div', { class: 'coach-card' }, notice, hint, list, ideas),
   );
   scroller.addEventListener('scroll', () => {
     stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+    downBtn.hidden = stick || !thread.length;
   });
 
   const scrollDown = () => {
@@ -1397,30 +1813,108 @@ export function openCoachSheet({
 
   const paintThread = () => {
     hint.hidden = thread.length > 0;
+    if (ideas && isChat) ideas.hidden = thread.length > 0;
     list.replaceChildren(...thread.map(turnNode));
     markChips();
     stick = true;
     // Opened fresh: start at the top, with the hero. Opened mid-chat: the latest reply.
-    if (thread.length) scrollDown();
+    if (thread.length) {
+      const toEnd = () => scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' });
+      toEnd();
+      // Again once the sheet has its size: opened mid-chat, it had none yet.
+      requestAnimationFrame(toEnd);
+    }
   };
 
   const sheet = {
     onGrow: scrollDown,
     onTrackPlan,
-    paintActions: (turn) => turn.view.setActions(...actionButtons(turn)),
+    onApply,
+    onSwap,
+    onStartWorkout,
+    onOpenPlan,
+    onChanged,
+    close: closeModal,
+    paintActions: paintTools,
+    repaintTools: () => {
+      for (const turn of thread) if (turn.role === 'coach') paintTools(turn);
+      markChips();
+      paintTitle();
+    },
     // Repaints for this screen's own question, whichever screen's just ended.
     setBusy: () => {
       paintCompose();
       // The muscle and meal picks would only start another question; they come back with the answer.
-      if (ideas) ideas.hidden = Boolean(inFlight[screen]);
+      if (ideas) ideas.hidden = Boolean(inFlight[slot]) || (isChat && thread.length > 0);
     },
     paintRemaining,
   };
   activeSheet = sheet;
 
-  async function send(question) {
+  /* ── Conversations ── */
+
+  let titleNode = null;
+  function paintTitle() {
+    if (titleNode) titleNode.textContent = chat.title || 'Your AI fitness coach';
+  }
+  /** Empties the thread for another conversation. An answer still coming stops. */
+  function leaveChat() {
+    inFlight.chat?.abort();
+    inFlight.chat = null;
+    stopSpeaking();
+    thread.length = 0;
+    Object.assign(chat, { id: null, title: null, replace: null });
+    stopEditing();
+  }
+  function newChat() {
+    leaveChat();
+    paintTitle();
+    paintThread();
+    sheet.setBusy();
+    scroller.scrollTop = 0;
+    loadBrief();
+  }
+  async function openChat(id) {
+    if (id === chat.id) return;
+    let data;
+    try {
+      data = await api.portal.coachChat(id);
+    } catch (err) {
+      toast(err.message || 'Could not open that chat', 'error');
+      return;
+    }
+    leaveChat();
+    Object.assign(chat, { id: data.id, title: data.title });
+    for (const saved of data.turns) {
+      const turn = { role: 'coach', steps: [], thoughts: '', text: saved.answer };
+      turn.view = createCoachView(turn, { weightLabel });
+      turn.view.restore(saved);
+      thread.push({ role: 'user', text: saved.question, hasPhoto: saved.has_photo, turnId: saved.id }, turn);
+    }
+    paintTitle();
+    paintThread();
+    sheet.setBusy();
+  }
+
+  /** Asks a question again, in place of the answer it had (if it had one). */
+  function resend(asked) {
+    if (!asked || inFlight[slot]) return;
+    if (asked.hasPhoto && !asked.photo && !asked.text) {
+      toast('That photo is no longer here. Add it again to ask about it', 'info');
+      return;
+    }
+    send(asked.text, { from: asked, withPhoto: asked.photo ?? null });
+  }
+
+  /**
+   * @param {string} question
+   * @param {object} [again] asking an earlier question again: `from` its turn,
+   *   `withPhoto` its photo
+   */
+  async function send(question, again = null) {
     const text = String(question ?? '').trim();
-    if (!text || inFlight[screen]) return;
+    const sentPhoto = again ? again.withPhoto : photo;
+    if ((!text && !sentPhoto) || inFlight[slot]) return;
     if (!navigator.onLine) {
       toast('The coach needs a connection — your workout is still saved on this phone', 'error');
       return;
@@ -1439,16 +1933,34 @@ export function openCoachSheet({
     // The plan coach is told what was said before; Ask Coach reads it on the server.
     const history = screen === 'plan' ? planHistory(thread) : undefined;
     const stopper = new AbortController();
-    inFlight[screen] = stopper;
-    sheet.setBusy();
+    inFlight[slot] = stopper;
+    const bySpeech = spoken && !again;
+    spoken = false;
+    stopSpeaking();
+    // The question being asked again, and everything after it, makes way.
+    const from = again?.from ?? editing;
+    const at = from ? thread.indexOf(from) : -1;
+    if (at !== -1) {
+      // Kept until it is answered: one that fails or is stopped leaves the
+      // saved answer behind, and the next question still has to replace it.
+      chat.replace ??= thread.slice(at).find((earlier) => earlier.turnId)?.turnId ?? null;
+      thread.length = at;
+      list.replaceChildren(...thread.map(turnNode));
+    }
+    editing = null;
+    photo = null;
+    attached.hidden = true;
+    attached.replaceChildren();
     const picked = mentions?.mentionsIn(text) ?? [];
     input.value = '';
     input.style.height = '';
     mentions?.close();
     paintCompose();
     const turn = { role: 'coach', live: true, steps: [], thoughts: '', text: '' };
-    turn.view = createCoachView(turn, { plan });
-    thread.push({ role: 'user', text, mentions: picked }, turn);
+    turn.view = createCoachView(turn, { plan, weightLabel });
+    const asked = { role: 'user', text, mentions: picked, photo: sentPhoto ?? undefined };
+    thread.push(asked, turn);
+    sheet.setBusy();
     // Appended rather than repainted, so earlier bubbles don't replay their entrance.
     hint.hidden = true;
     list.append(turnNode(thread.at(-2)), turnNode(turn));
@@ -1471,8 +1983,17 @@ export function openCoachSheet({
       const plain =
         screen === 'plan'
           ? await api.portal.coachPlanReviewStream({ question: text, mode, plan: draft, history }, onEvent, { signal: stopper.signal })
-          : await api.portal.coachAskStream(
-              { question: text, screen, unit, session: getSession?.() ?? undefined, mentions: picked.length ? picked : undefined },
+          : await api.portal.coachChatStream(
+              {
+                question: text,
+                screen,
+                unit,
+                chat_id: chat.id ?? undefined,
+                replace_turn_id: chat.replace ?? undefined,
+                photo: sentPhoto ? { mime_type: sentPhoto.mime_type, data: sentPhoto.data } : undefined,
+                session: getSession?.() ?? undefined,
+                mentions: picked.length ? picked : undefined,
+              },
               onEvent,
               { signal: stopper.signal },
             );
@@ -1481,7 +2002,12 @@ export function openCoachSheet({
       const reply = done ?? plain;
       if (!reply?.answer) throw new ApiError(502, UNAVAILABLE);
       if (status) status[counts.left] = reply.remaining_today;
+      if (isChat && !stopper.signal.aborted) {
+        Object.assign(chat, { id: reply.chat_id, title: reply.title, replace: null });
+        asked.turnId = reply.turn_id;
+      }
       await turn.view.finish(reply);
+      if (isChat && bySpeech && canSpeak && readsAloud() && !turn.stopped) speak(turn);
     } catch (err) {
       // Stopped: the abort listener has already said so, and the server
       // does not count a question it never finished.
@@ -1489,8 +2015,10 @@ export function openCoachSheet({
       turn.view.fail(err instanceof ApiError && err.message ? err.message : UNAVAILABLE);
       if (err instanceof ApiError && err.details?.code === counts.capped && status) status[counts.left] = 0;
     } finally {
-      inFlight[screen] = null;
+      // Unless another conversation was opened meanwhile and is asking now.
+      if (inFlight[slot] === stopper) inFlight[slot] = null;
       // Whichever sheet is open now, which may not be the one that asked.
+      (activeSheet ?? sheet).repaintTools();
       (activeSheet ?? sheet).setBusy();
       (activeSheet ?? sheet).paintRemaining();
     }
@@ -1515,23 +2043,25 @@ export function openCoachSheet({
   });
   micBtn.addEventListener('click', () => (voiceState === 'recording' ? endVoice(true) : startVoice()));
 
-  openModal({
+  const body = h('div', { class: 'coach-sheet' });
+  const backdrop = openModal({
     title: 'Ask Coach',
-    subtitle: screen === 'plan' ? 'Your AI coach for this plan' : 'Your AI fitness assistant',
+    subtitle: isChat ? chat.title || 'Your AI fitness coach' : 'Your AI coach for this plan',
     icon: 'sparkle',
-    className: 'coach-chat-modal',
+    className: `coach-chat-modal${isChat ? ' is-chat' : ''}`,
     // Focusing (then blurring) the box flashed the phone's keyboard, which
     // resized the screen mid-slide and made the sheet judder open.
     autofocus: false,
-    body: h(
-      'div',
-      { class: 'coach-sheet' },
+    body: append(body, [
       scroller,
+      h('div', { class: 'coach-down-wrap' }, downBtn),
       h(
         'div',
         { class: 'coach-dock' },
         mentions?.node,
-        h('div', { class: 'coach-chips' }, ...chipButtons),
+        chipsRow,
+        attached,
+        photoInput,
         h(
           'div',
           { class: 'coach-compose' },
@@ -1543,18 +2073,45 @@ export function openCoachSheet({
         ),
         h('div', { class: 'coach-dock-foot' }, langSwitch, remainingNode),
       ),
-    ),
+    ]),
     onClose: () => {
+      stopSpeaking();
       if (activeSheet === sheet) activeSheet = null;
       // Never leave the mic on behind a closed sheet.
       recording?.cancel();
     },
   });
+  if (isChat) {
+    titleNode = backdrop.querySelector('.modal-head-text p');
+    const headButton = (icon, label, onclick) =>
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': label, title: label, onclick }, renderIcon(icon, { size: 18 }));
+    backdrop.querySelector('.modal-head .spacer').after(
+      headButton('plus', 'New chat', newChat),
+      headButton('history', 'Your chats', () =>
+        openHistoryPanel(body, {
+          currentId: () => chat.id,
+          onOpen: openChat,
+          onNew: newChat,
+          onDeleted: (id) => {
+            if (id === null || id === chat.id) newChat();
+          },
+          onRenamed: (id, title) => {
+            if (id !== chat.id) return;
+            chat.title = title;
+            paintTitle();
+          },
+        }),
+      ),
+      headButton('settings', 'Coach settings', () => openSettingsPanel(body, { canSpeak })),
+    );
+  }
   paintThread();
   paintCompose();
   sheet.setBusy();
   coachStatus().then(paintRemaining);
+  if (isChat && !thread.length && !initialQuestion) loadBrief();
   if (initialQuestion) send(initialQuestion);
+  else if (scan) scanMeal();
 }
 
 /* ── @ exercise picker ── */
@@ -1686,7 +2243,7 @@ function createMentionPicker({ input, load, onPick }) {
     if (!open || !option) return;
     const caret = input.selectionStart ?? input.value.length;
     const text = `@${option.item.name} `;
-    input.value = (input.value.slice(0, open.start) + text + input.value.slice(caret)).slice(0, MAX_QUESTION);
+    input.value = (input.value.slice(0, open.start) + text + input.value.slice(caret)).slice(0, input.maxLength);
     const at = Math.min(open.start + text.length, input.value.length);
     input.setSelectionRange(at, at);
     input.focus();
@@ -1722,7 +2279,7 @@ function createMentionPicker({ input, load, onPick }) {
     const caret = input.selectionStart ?? input.value.length;
     const before = input.value.slice(0, caret);
     const text = before && !/\s$/.test(before) ? ' @' : '@';
-    input.value = (before + text + input.value.slice(caret)).slice(0, MAX_QUESTION);
+    input.value = (before + text + input.value.slice(caret)).slice(0, input.maxLength);
     const at = Math.min(caret + text.length, input.value.length);
     input.focus();
     input.setSelectionRange(at, at);

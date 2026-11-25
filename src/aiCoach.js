@@ -500,12 +500,14 @@ export function buildCoachContext(memberId, { screen, session, unit, planId, lib
 
 /* ── Asking ───────────────────────────────────────────────────────────── */
 
-/** This member's questions in the last 24 hours — the cap is a rolling day,
- * like plan sharing's, so it never depends on which timezone "today" is in. */
+/** This member's questions in the last 24 hours, here and in the chat
+ * (src/coachAgent.js) — the cap is a rolling day, like plan sharing's, so it
+ * never depends on which timezone "today" is in. */
 export function questionsToday(memberId) {
   return get(
-    "SELECT COUNT(*) AS n FROM ai_coach_messages WHERE member_id = ? AND created_at >= datetime('now', '-1 day')",
-    [memberId],
+    `SELECT (SELECT COUNT(*) FROM ai_coach_messages WHERE member_id = ? AND created_at >= datetime('now', '-1 day'))
+          + (SELECT COUNT(*) FROM ai_coach_usage WHERE member_id = ? AND created_at >= datetime('now', '-1 day')) AS n`,
+    [memberId, memberId],
   ).n;
 }
 

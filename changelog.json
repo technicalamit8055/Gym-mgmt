@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "329a37baef99",
+      "date": "2026-11-25T15:35:00+05:30",
+      "type": "improved",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Make the AI coach a chat app: saved chats, photos, tools, cards, memory, daily brief"
+    },
+    {
       "key": "8bc6b127cc50",
       "date": "2026-11-25T01:19:30+05:30",
       "type": "new",

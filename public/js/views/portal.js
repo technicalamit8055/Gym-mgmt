@@ -28,6 +28,7 @@ import {
 import { artIcon } from '../artIcons.js';
 import { cameraProblem, startBarcodeScan } from '../barcodeScanner.js';
 import { coachStatus, openCoachSheet, openPlanGenerator, resetCoachThread } from '../coach.js';
+import { weekDots } from '../coachPanels.js';
 import { askLiveWorkoutPermission, setLiveWorkoutHandler, syncLiveWorkout } from '../liveWorkout.js';
 import {
   HEALTH_CONNECT,
@@ -7336,6 +7337,7 @@ function renderPortalApp(ctx, initialMe) {
       heroCard,
       pushPrimerSlot(),
       installPrimerSlot(),
+      coachHomeCard(),
       quickActions,
       todaysFocus,
       activityCard,
@@ -8266,11 +8268,10 @@ function renderPortalApp(ctx, initialMe) {
 
     const askCoach = (initialQuestion) =>
       openCoachSheet({
+        ...coachHandlers(),
         screen: 'workout',
         getSession: sessionSnapshot,
         getExercises: coachExercises,
-        unit: weightUnit.get(),
-        weightLabel,
         initialQuestion,
         onApply: (suggestion) => {
           const name = suggestion.exercise.trim().toLowerCase();
@@ -12370,9 +12371,8 @@ function renderPortalApp(ctx, initialMe) {
 
     const askCoach = () =>
       openCoachSheet({
+        ...coachHandlers(),
         screen: 'diet',
-        unit: weightUnit.get(),
-        weightLabel,
         // "Track foods" on a meal plan: the coach makes way for Quick track,
         // open on that plan.
         onTrackPlan: (saved) => {
@@ -12796,6 +12796,137 @@ function renderPortalApp(ctx, initialMe) {
     );
   }
 
+  /** What the coach's cards can do wherever it is opened from; a screen adds
+   * its own (a running workout's next set, say) or replaces one. */
+  function coachHandlers() {
+    let changed = false;
+    return {
+      unit: weightUnit.get(),
+      weightLabel,
+      onTrackPlan: async (saved) => {
+        closeModal();
+        dietDate = today();
+        await switchTab('diet');
+        if (active === 'diet' && !screenOpen) {
+          openFoodSearch({ logDate: today(), onAdded: () => refreshTab('diet'), startTab: 'plans', openPlanId: saved.id });
+        }
+      },
+      onStartWorkout: async (card) => {
+        if (activeSession.read()) {
+          toast('Finish the workout you have running first', 'error');
+          return false;
+        }
+        // Last time's sets for each exercise, as a plan's own day brings.
+        const known = new Map();
+        try {
+          for (const item of (await api.portal.exercises()).items) known.set(item.name, item);
+        } catch {
+          // Offline: it starts without them.
+        }
+        const pick = (field) => Object.fromEntries(card.exercises.map((e) => [e.exercise_name, known.get(e.exercise_name)?.[field] ?? null]));
+        closeModal();
+        startWorkoutSession({
+          name: card.name,
+          day: { exercises: card.exercises.map((e) => ({ ...known.get(e.exercise_name), ...e })) },
+          previous: pick('previous'),
+          lastSession: pick('last_session'),
+          loggedWeights: pick('logged_weights'),
+        });
+        return true;
+      },
+      // The builder belongs to the Workout tab, whichever tab this is.
+      onOpenPlan: async (plan) => {
+        closeModal();
+        await switchTab('workout');
+        if (active === 'workout') openPlanEditor(plan);
+      },
+      // The screen underneath shows what a card just logged. Never while a
+      // workout is on it: that is repainted by the logger alone.
+      onChanged: (type) => {
+        if (changed || ['workout', 'plan', 'next_set', 'swap', 'memory'].includes(type)) return;
+        if (screenOpen || !['home', 'diet'].includes(active)) return;
+        changed = true;
+        setTimeout(() => {
+          changed = false;
+          if (!screenOpen && ['home', 'diet'].includes(active)) refreshTab(active);
+        }, 400);
+      },
+    };
+  }
+
+  const openCoachFromHome = (opts = {}) => openCoachSheet({ ...coachHandlers(), screen: 'home', ...opts });
+
+  /**
+   * Home's coach: today in a line, this week, the one thing most worth
+   * knowing, and the questions people open it for. Its slot stays empty for a
+   * member or gym without the coach.
+   */
+  function coachHomeCard() {
+    const slot = h('div', { class: 'coach-home-slot' });
+    if (isLibrary() || isCoaching()) return slot;
+    api.portal
+      .coachBrief()
+      .then(({ brief }) => {
+        const insight = brief.insights[0];
+        slot.replaceChildren(
+          h(
+            'section',
+            { class: 'coach-home', 'aria-label': 'Your AI coach' },
+            h(
+              'div',
+              { class: 'coach-home-head' },
+              h(
+                'span',
+                { class: 'coach-home-face' },
+                renderIcon('sparkle', { size: 20, stroke: 2 }),
+                h('img', { src: '/images/coach/coach-avatar.webp', alt: '', decoding: 'async', onerror: (e) => e.currentTarget.remove() }),
+              ),
+              h('div', { class: 'coach-home-text' }, h('strong', {}, 'Your coach'), h('p', {}, brief.headline)),
+              weekDots(brief.week),
+            ),
+            insight
+              ? h(
+                  'button',
+                  { class: 'coach-insight', type: 'button', onclick: () => openCoachFromHome({ initialQuestion: insight.ask }) },
+                  h('span', { class: 'coach-insight-ico' }, renderIcon(insight.icon, { size: 18, stroke: 2.1 })),
+                  h('span', { class: 'coach-insight-text' }, h('strong', {}, insight.title), h('small', {}, insight.text)),
+                  renderIcon('chevronRight', { size: 16, stroke: 2.2 }),
+                )
+              : null,
+            h(
+              'div',
+              { class: 'coach-home-ask' },
+              h('button', { class: 'coach-home-box', type: 'button', onclick: () => openCoachFromHome() }, 'Ask your coach anything…'),
+              h(
+                'button',
+                { class: 'coach-home-scan', type: 'button', 'aria-label': 'Scan a meal', title: 'Scan a meal', onclick: () => openCoachFromHome({ scan: true }) },
+                renderIcon('camera', { size: 20, stroke: 2 }),
+              ),
+            ),
+            h(
+              'div',
+              { class: 'coach-chips' },
+              ...brief.prompts
+                .filter((p) => p.icon !== 'camera')
+                .slice(0, 4)
+                .map((p) =>
+                  h(
+                    'button',
+                    { class: 'coach-chip', type: 'button', onclick: () => openCoachFromHome({ initialQuestion: p.text }) },
+                    renderIcon(p.icon, { size: 16, stroke: 2.2 }),
+                    h('span', {}, p.text),
+                  ),
+                ),
+            ),
+          ),
+        );
+      })
+      .catch(() => {
+        // No add-on, switched off, or offline: Home simply has no coach card.
+      });
+    return slot;
+  }
+
   // Screens whose coach button has already shown its label this visit.
   const coachPeeked = new Set();
 
@@ -13006,7 +13137,7 @@ function renderPortalApp(ctx, initialMe) {
     clear(list).append(
       ...items.map((item) => {
         const style = NOTIFICATION_STYLE[item.category] ?? NOTIFICATION_STYLE.announcement;
-        const target = reachable.has(item.screen) ? item.screen : null;
+        const target = reachable.has(item.screen) || item.screen === 'coach' ? item.screen : null;
         const parts = [
           h('span', { class: 'portal-notif-ico' }, artIcon(style.icon, { size: 28 })),
           h(
@@ -13030,7 +13161,8 @@ function renderPortalApp(ctx, initialMe) {
                 type: 'button',
                 onclick: () => {
                   closeModal();
-                  switchTab(target);
+                  if (target === 'coach') openCoachFromHome();
+                  else switchTab(target);
                 },
               },
               ...parts,
@@ -14290,6 +14422,11 @@ function renderPortalApp(ctx, initialMe) {
     );
   }
   if (requested === 'notifications') openNotificationCenter();
+  if (requested === 'coach' && !isLibrary() && !isCoaching()) {
+    coachStatus().then((s) => {
+      if (s.enabled && content.isConnected) openCoachFromHome();
+    });
+  }
 
   // A student opening the institute on a laptop (to watch lectures, sit a
   // test) gets a full-screen layout with a sidebar instead of the phone

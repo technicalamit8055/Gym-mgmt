@@ -597,3 +597,31 @@ export function summariseSets(sets) {
     total_volume_kg: Math.round(volume * 10) / 10,
   };
 }
+
+/**
+ * Which plan drives the member's Workout tab: one of their own if they have
+ * switched to it, otherwise the trainer's assignment. `assignment` is returned
+ * either way, so the portal can offer the way back to the trainer's plan.
+ *
+ * The own-plan pointer is re-checked against ownership rather than trusted: a
+ * stale pointer (a plan since deleted, or never theirs) falls back to the
+ * trainer instead of serving someone else's routine.
+ */
+export function liveWorkoutFor(memberId) {
+  const assignment = get(
+    `SELECT a.*, u.name AS assigned_by_name, wp.name AS plan_name
+     FROM member_workout_assignments a
+     JOIN workout_plans wp ON wp.id = a.plan_id
+     LEFT JOIN users u ON u.id = a.assigned_by
+     WHERE a.member_id = ? AND a.status = 'active'`,
+    [memberId],
+  );
+  const own = get(
+    `SELECT wp.id FROM members m JOIN workout_plans wp ON wp.id = m.own_workout_plan_id
+     WHERE m.id = ? AND wp.member_id = m.id AND wp.member_created = 1`,
+    [memberId],
+  );
+  if (own) return { assignment: assignment ?? null, source: 'own', plan_id: own.id };
+  if (assignment) return { assignment, source: 'trainer', plan_id: assignment.plan_id };
+  return { assignment: null, source: null, plan_id: null };
+}

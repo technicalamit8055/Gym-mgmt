@@ -40,6 +40,7 @@ import {
   fitnessAccessFor,
   fitnessSettings,
   lastSessionSetsFor,
+  liveWorkoutFor,
   loggedWeightsFor,
   muscleGroupOf,
   previousSetsFor,
@@ -101,6 +102,7 @@ import {
   saveSocialSettings,
   socialSettings,
 } from '../leaderboard.js';
+import { coachChatRoutes } from './coachChat.js';
 import { MEMBER_SELECT, publicMember } from './members.js';
 import { dietPlanTree } from './diets.js';
 import { exercisePickerRows, parseDays, sendPlanReview, workoutPlanTree, writeDays } from './workouts.js';
@@ -900,34 +902,6 @@ portalRoutes.get('/store/orders', requireMemberAuth, (req, res) => {
  * have skipped it. A calendar-locked rotation would quietly delete a workout
  * from their week every time life got in the way.
  */
-/**
- * Which plan drives the member's Workout tab: one of their own if they have
- * switched to it, otherwise the trainer's assignment. `assignment` is returned
- * either way, so the portal can offer the way back to the trainer's plan.
- *
- * The own-plan pointer is re-checked against ownership rather than trusted: a
- * stale pointer (a plan since deleted, or never theirs) falls back to the
- * trainer instead of serving someone else's routine.
- */
-function liveWorkoutFor(memberId) {
-  const assignment = get(
-    `SELECT a.*, u.name AS assigned_by_name, wp.name AS plan_name
-     FROM member_workout_assignments a
-     JOIN workout_plans wp ON wp.id = a.plan_id
-     LEFT JOIN users u ON u.id = a.assigned_by
-     WHERE a.member_id = ? AND a.status = 'active'`,
-    [memberId],
-  );
-  const own = get(
-    `SELECT wp.id FROM members m JOIN workout_plans wp ON wp.id = m.own_workout_plan_id
-     WHERE m.id = ? AND wp.member_id = m.id AND wp.member_created = 1`,
-    [memberId],
-  );
-  if (own) return { assignment: assignment ?? null, source: 'own', plan_id: own.id };
-  if (assignment) return { assignment, source: 'trainer', plan_id: assignment.plan_id };
-  return { assignment: null, source: null, plan_id: null };
-}
-
 portalRoutes.get('/workouts/current', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   const { assignment, source, plan_id: planId } = liveWorkoutFor(req.member.id);
 
@@ -2020,6 +1994,12 @@ portalRoutes.post('/coach/plan-review', requireMemberAuth, requireModule('fitnes
     member: { ...member, first_name: undefined, last_7_days: recent },
   });
 });
+
+/** A conversation moves faster than single questions: follow-up chips, another
+ * answer, a retry. The daily cap is the same one. */
+const chatBurstLimiter = createLimiter({ maxAttempts: 10, windowMs: 60_000, lockoutMs: 30_000 });
+/* The chat app: conversations, photos, memory, settings (coachChat.js). */
+portalRoutes.use('/coach', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, coachChatRoutes({ limiter: chatBurstLimiter }));
 
 /* ── Diet tracking ────────────────────────────────────────────────────── */
 

@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
 import { gymOffsetMinutes } from './clock.js';
+import { checkinMembers, checkinMessage } from './coachBrief.js';
 import { config, DEFAULT_TENANT_SLUG } from './config.js';
 import { all, get, run, tenantStorage, tx } from './db.js';
 import { FCM_PREFIX, sendFcm } from './fcm.js';
-import { fitnessAccessFor } from './fitness.js';
+import { fitnessAccessFor, fitnessSettings } from './fitness.js';
 import { effectiveDietTargets } from './nutrition.js';
 import { addDays } from './validate.js';
 import { moduleEnabled, say } from './verticals.js';
@@ -378,12 +379,14 @@ function payloadFor(notification, prefs, { unread, sub, brand, urgent = false })
  *   with the same tag instead of stacking a second one.
  * @param {number} [n.ttl] Seconds a push service may hold it for an offline
  *   phone; past that the reminder is stale and better dropped.
+ * @param {boolean} [n.ignorePreference] Sent whatever the category's switch
+ *   says: the sender has a switch of its own (the coach's check-in).
  * @returns {Promise<{skipped?: string, id?: number, devices: number, delivered: number, failed: number}>}
  */
-export function notifyMember(memberId, { category, title, body, screen, dedupeKey, tag, ttl = 2 * 60 * 60, urgency = 'normal' }) {
+export function notifyMember(memberId, { category, title, body, screen, dedupeKey, tag, ttl = 2 * 60 * 60, urgency = 'normal', ignorePreference = false }) {
   const prefs = preferencesFor(memberId);
   const prefKey = CATEGORY_PREFERENCE[category];
-  if (prefKey && !prefs[prefKey]) return Promise.resolve({ skipped: 'preference', devices: 0, delivered: 0, failed: 0 });
+  if (prefKey && !ignorePreference && !prefs[prefKey]) return Promise.resolve({ skipped: 'preference', devices: 0, delivered: 0, failed: 0 });
 
   const inserted = run(
     `INSERT OR IGNORE INTO member_notifications (member_id, category, title, body, screen, dedupe_key)
@@ -724,6 +727,30 @@ function workoutNudges(settings, now) {
   return jobs;
 }
 
+/** The AI coach's daily check-in, for the members who switched it on, at the
+ * time each of them picked. Their own switch decides, so it does not also
+ * depend on the workout reminders' one. */
+function coachCheckins(clock) {
+  if (!config.aiCoach.project || fitnessSettings().ai_coach_enabled === 0) return [];
+  const time = `${String(Math.floor(clock.minutes / 60)).padStart(2, '0')}:${String(clock.minutes % 60).padStart(2, '0')}`;
+  const jobs = [];
+  for (const { member_id: memberId, checkin_time: slot } of checkinMembers()) {
+    if (!inSlot(clock, slot) || !fitnessAccessFor(memberId).has_access) continue;
+    jobs.push(
+      notifyMember(memberId, {
+        category: 'workout',
+        ignorePreference: true,
+        ...checkinMessage(memberId, { on: clock.date, now: time }),
+        screen: 'coach',
+        dedupeKey: `coach:${clock.date}`,
+        tag: 'coach-checkin',
+        ttl: 4 * 60 * 60,
+      }),
+    );
+  }
+  return jobs;
+}
+
 function membershipNudges(settings, clock) {
   const days = settings.membership_days_before;
   const target = addDays(clock.date, days);
@@ -776,6 +803,7 @@ export async function sweepPushNotifications({ now = new Date() } = {}) {
     if (settings.water_enabled) jobs.push(...hydrationNudges(settings, clock));
     if (settings.nutrition_enabled) jobs.push(...mealNudges(settings, clock));
     if (settings.workout_enabled) jobs.push(...workoutNudges(settings, now));
+    jobs.push(...coachCheckins(clock));
   }
   if (settings.membership_enabled) jobs.push(...membershipNudges(settings, clock));
   pruneOldNotifications();
