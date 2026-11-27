@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -15,7 +16,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WidgetsPlugin.class);
         registerPlugin(HealthConnectPlugin.class);
         registerPlugin(OrientationPlugin.class);
+        registerPlugin(BrandSplashPlugin.class);
+        // Before super: the launch theme's splash (the app icon on black) is
+        // handed to BrandSplash, which turns it into "GymVym × <gym>" for a
+        // signed-in member whose gym has a logo.
+        SplashScreen splash = SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
+        BrandSplash.install(this, splash);
 
         // No Android 12+ overscroll stretch on the page: a native screen stops
         // dead at its ends (app.css turns it off for inner scrollers too).

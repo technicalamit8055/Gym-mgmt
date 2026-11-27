@@ -9394,6 +9394,8 @@ function renderPortalApp(ctx, initialMe) {
     }
 
     const RPE_STEPS = [6, 7, 7.5, 8, 8.5, 9, 9.5, 10];
+    // Each stop's colour along the effort bar, green (easy) to red (max).
+    const RPE_COLORS = ['#34c759', '#7ccb3a', '#b8cc2a', '#e3c21c', '#f2a01c', '#f57a1f', '#f05424', '#e5302b'];
     const RPE_INFO = {
       10: ['Max Effort', 'No more reps left'],
       9.5: ['Near Max', 'Maybe 1 more rep'],
@@ -9508,13 +9510,25 @@ function renderPortalApp(ctx, initialMe) {
         const title = h('div', { class: 'wk-rpe-title' });
         const sub = h('div', { class: 'wk-rpe-sub' });
         const stops = RPE_STEPS.map((v) => h('span', { class: 'wk-rpe-stop' }, String(v)));
-        const track = h('div', { class: 'wk-rpe-track' }, ...stops);
+        // Hevy's bar: a green-to-red gradient filled up to the picked stop,
+        // with a big thumb in that stop's colour sitting on it.
+        const fill = h('div', { class: 'wk-rpe-fill' });
+        const thumb = h('div', { class: 'wk-rpe-thumb' });
+        const track = h('div', { class: 'wk-rpe-track' }, fill, ...stops, thumb);
         const show = () => {
           const v = set?.rpe != null ? Number(set.rpe) : null;
+          const at = v != null ? RPE_STEPS.indexOf(v) : -1;
           value.textContent = v != null ? String(v) : '–';
           title.textContent = v != null ? RPE_INFO[v]?.[0] ?? '' : 'Rate your effort';
           sub.textContent = v != null ? RPE_INFO[v]?.[1] ?? '' : 'Slide to how hard that set was';
-          stops.forEach((el, i) => el.classList.toggle('on', RPE_STEPS[i] === v));
+          stops.forEach((el, i) => {
+            el.classList.toggle('on', i === at);
+            el.classList.toggle('filled', at >= 0 && i < at);
+          });
+          track.classList.toggle('has-value', at >= 0);
+          const pos = at >= 0 ? ((at + 0.5) / RPE_STEPS.length) * 100 : 0;
+          track.style.setProperty('--rpe-pos', `${pos}%`);
+          track.style.setProperty('--rpe-color', at >= 0 ? RPE_COLORS[at] : 'transparent');
         };
         const pick = (v) => {
           if (!set || set.rpe === v) return;

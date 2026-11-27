@@ -305,12 +305,20 @@ export const memberSession = {
   save(token, member) {
     localStorage.setItem(MEMBER_TOKEN_KEY, token);
     localStorage.setItem(MEMBER_USER_KEY, JSON.stringify(member));
+    memberSessionChanged();
   },
   clear() {
     localStorage.removeItem(MEMBER_TOKEN_KEY);
     localStorage.removeItem(MEMBER_USER_KEY);
+    memberSessionChanged();
   },
 };
+
+/** Lets the Android launch screen's copy of the gym logo follow sign-in and
+ * sign-out (nativeSplash.js, listening in app.js). */
+function memberSessionChanged() {
+  window.dispatchEvent(new Event('gymbook:member-session'));
+}
 
 /**
  * The operator console's own credentials, kept apart from every gym session.

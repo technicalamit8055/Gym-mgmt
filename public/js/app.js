@@ -28,6 +28,7 @@ import {
   onFullscreenChange,
 } from './ui.js';
 import { applyGymIcons, onInstallChange, promptInstall } from './pwa.js';
+import { hideNativeSplash, syncNativeSplash } from './nativeSplash.js';
 import { releaseStaffPush, staffBell } from './staffBell.js';
 import { installStickyHeaders, measureTopbar } from './stickyHeader.js';
 import {
@@ -1126,6 +1127,11 @@ async function boot() {
     // it "<Gym> Member", matching the distinct manifest applyManifestLink()
     // picks for that route.
     applyGymIcons(platform.tenant?.app_icon_url, currentPath().startsWith('/portal') ? `${gymName()} Member` : gymName());
+    // The Android launch screen shows this gym's logo next to the app icon
+    // while a member is signed in (nativeSplash.js). Held back so the logo
+    // download never competes with the first screen.
+    const bootTenant = platform.tenant;
+    setTimeout(() => syncNativeSplash(bootTenant), 2500);
     await dispatch();
     awaitingReconnect = false;
   } catch (err) {
@@ -1205,6 +1211,9 @@ window.addEventListener('gymbook:member-signed-out', () => {
   if (currentPath().startsWith('/portal')) dispatch().catch(renderBootFailure);
 });
 
+// A member signed in or out: the Android launch screen's logo follows.
+window.addEventListener('gymbook:member-session', () => syncNativeSplash(platform.tenant));
+
 // Raised by the settings page after a rename or logo change. Repainting the brand
 // element beats rebuilding the shell and losing scroll position.
 window.addEventListener('gymbook:gym-updated', (event) => {
@@ -1265,6 +1274,8 @@ function dismissSplash() {
   const observer = new MutationObserver(() => {
     if (!root().childElementCount) return;
     observer.disconnect();
+    // The Android app's launch screen (BrandSplash.java) covers this one.
+    hideNativeSplash();
     splash.classList.add('is-done');
     // A timer, not transitionend: under reduced motion there's no transition
     // to end. Matches the 0.32s fade in app.css with a little to spare.

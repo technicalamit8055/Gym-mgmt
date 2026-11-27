@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "ccbcec42255f",
+      "date": "2026-11-28T01:39:22+05:30",
+      "type": "new",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Add co-branded gym launch screen in the member app and a gradient effort bar for RPE"
+    },
+    {
       "key": "65305c6499f1",
       "date": "2026-11-27T23:51:17+05:30",
       "type": "new",

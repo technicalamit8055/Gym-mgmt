@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BrandSplash's background: the same colour as the launch theme's windowSplashScreenBackground, so the handover from the system splash can't be seen. -->
+    <color name="brand_splash_background">#000000</color>
+</resources>
