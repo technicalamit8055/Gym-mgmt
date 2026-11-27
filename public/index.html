@@ -69,6 +69,11 @@
       }
       if (memberApp && !localStorage.getItem('gymbook.member.token' + (slug ? '.' + slug : ''))) {
         document.documentElement.dataset.splash = 'ink';
+      } else if (memberApp && document.body.dataset.mode === 'dark') {
+        // The member app's dark mode is true black (body[data-app='member']
+        // in app.css), but body has neither data-app nor data-vertical yet,
+        // so the splash would paint the staff navy for a few seconds.
+        document.documentElement.dataset.splash = 'black';
       }
       // Members get the gym illustration instead of the neutral tick. The
       // vertical isn't known until /api answers, so this goes on the one

@@ -391,6 +391,12 @@ html[data-splash='ink'] .splash {
   --border: rgba(255, 255, 255, 0.1); --hairline: rgba(255, 255, 255, 0.07);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
+/* A signed-in member in dark mode: the member app's true-black tokens, pinned
+   here because body doesn't carry data-app/data-vertical until boot() runs. */
+html[data-splash='black'] .splash {
+  --bg: #000000; --text: #f5f5f5; --muted: #a3a3a3;
+  --border: #2a2a2a; --hairline: rgba(255, 255, 255, 0.06);
+}
 /* Held back a beat so a fast boot goes straight from blank to app instead of
    flashing the mark for a frame. */
 .splash-inner {
