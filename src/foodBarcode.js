@@ -88,6 +88,24 @@ export function libraryFoodByBarcode(code) {
 const round1 = (n) => Math.round(n * 10) / 10;
 const finite = (...values) => values.map(Number).find((v) => Number.isFinite(v) && v >= 0);
 
+const PACK_UNITS = { kg: 1000, g: 1, gm: 1, gms: 1, gram: 1, grams: 1, mg: 0.001, l: 1000, ltr: 1000, litre: 1000, liter: 1000, ml: 1, cl: 10 };
+
+/**
+ * A pack's whole weight in grams (or its volume in ml, taken as grams) from
+ * the way labels and listings write it — "1 kg", "500 g", "2 x 200ml",
+ * "1.5L", "4.4 lb" — or null when there is no figure in it. A multipack is
+ * the whole pack. Used to work out how long a tub lasts the member logging it.
+ */
+export function packGrams(text) {
+  const t = String(text ?? '').toLowerCase().replace(/(\d),(\d)/g, '$1.$2');
+  const lb = /(\d+(?:\.\d+)?)\s*(?:lbs?|pounds?)\b/.exec(t);
+  if (lb) return Math.round(Number(lb[1]) * 453.6);
+  const m = /(?:(\d+)\s*[x×*]\s*)?(\d+(?:\.\d+)?)\s*(kg|gms?|grams?|g|mg|ltr|litre|liter|l|ml|cl)\b/.exec(t);
+  if (!m) return null;
+  const grams = Number(m[2]) * PACK_UNITS[m[3]] * (m[1] ? Number(m[1]) : 1);
+  return Number.isFinite(grams) && grams >= 5 && grams <= 20000 ? round1(grams) : null;
+}
+
 /**
  * Whether per-100 g (or ml) figures could describe a real food: no more than
  * 900 kcal (pure fat), no macro over 100 g, the macros together not over the
@@ -163,6 +181,7 @@ export function productToFood(product) {
     sugar_g: round1(macros.sugar_g),
     serving_size_g: servingG && servingG <= 2000 ? round1(servingG) : null,
     serving_label: product.serving_size ? String(product.serving_size).trim().slice(0, 60) : null,
+    pack_size_g: packGrams(product.quantity),
     verified: labelIsComplete(product) ? 1 : 0,
   };
   return plausibleNutrition(food) ? food : null;
@@ -182,8 +201,8 @@ export function insertSourcedFood(food, { source, barcode = null, externalId = n
   const info = run(
     `INSERT INTO food_library
        (name, category, serving_unit, calories, protein_g, carbs_g, fats_g, fiber_g, sugar_g, is_custom,
-        barcode, brand, serving_size_g, serving_label, source, external_id, verified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+        barcode, brand, serving_size_g, serving_label, pack_size_g, source, external_id, verified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       name,
       food.category ?? 'general',
@@ -198,6 +217,7 @@ export function insertSourcedFood(food, { source, barcode = null, externalId = n
       food.brand ?? null,
       food.serving_size_g ?? null,
       food.serving_label ?? null,
+      food.pack_size_g ?? null,
       source,
       externalId,
       food.verified ? 1 : 0,

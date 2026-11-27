@@ -2,7 +2,7 @@ import { MANAGES_BILLING } from './auth.js';
 import { all, get, getBusinessType, run, tx } from './db.js';
 import { branding, gymClock, pushToSubscriptions, track } from './notifications.js';
 import { addDays } from './validate.js';
-import { say } from './verticals.js';
+import { moduleEnabled, say } from './verticals.js';
 
 /**
  * Staff alerts: the bell in the staff app, for the things someone at the gym
@@ -80,11 +80,24 @@ export function alertCatalog() {
       hint: 'When a parent or student sends the enquiry form on your website',
       roles: DESK_ROLES,
     },
+    moduleEnabled('equipment') && {
+      key: 'equipment_issue',
+      label: 'Broken equipment reports',
+      hint: `When a ${member} scans a machine's sticker and reports a problem`,
+      roles: ALL_ROLES,
+    },
     !library && {
       key: 'chat_handoff',
       label: 'WhatsApp chats needing a reply',
       hint: 'When the WhatsApp assistant hands a chat over to the team',
       roles: DESK_ROLES,
+    },
+    // The desk shelf lives in Store & Commissions, which only billing roles open.
+    !coaching && !library && {
+      key: 'desk_hold',
+      label: 'Desk holds',
+      hint: `When a ${member} asks the desk to keep a product for them from the Diet tab`,
+      roles: MANAGES_BILLING,
     },
   ].filter(Boolean);
 }
@@ -191,7 +204,7 @@ const staffUrl = (prefix, link) => `${prefix || ''}/#${link || '/dashboard'}`;
  * Rows are written synchronously; the returned promise settles once every
  * device has been tried.
  */
-function deliver(userIds, { kind, title, body = '', link = null, dedupeKey = null, ttl = 6 * 60 * 60, urgency = 'normal' }) {
+function deliver(userIds, { kind, title, body = '', link = null, dedupeKey = null, ttl = 6 * 60 * 60, urgency = 'normal', imagePath = null }) {
   const inserted = tx(() =>
     userIds
       .map((userId) => {
@@ -229,6 +242,9 @@ function deliver(userIds, { kind, title, body = '', link = null, dedupeKey = nul
           url: staffUrl(sub.path_prefix, link),
           icon: brand.icon,
           badge: brand.badge,
+          // A picture in the notification itself (Android, desktop Chrome):
+          // the photo a member took of the broken machine.
+          ...(imagePath ? { image: `${sub.path_prefix || ''}${imagePath}` } : {}),
           tag: dedupeKey ? `staff-${dedupeKey}` : `staff-${kind}-${idFor.get(sub.user_id)}`,
           urgent: 0,
           sound: 1,
@@ -352,6 +368,35 @@ export function alertChatHandoff({ who, reason }) {
     link: getBusinessType() === 'coaching' ? '/admissions' : '/trials',
     urgency: 'high',
     ttl: 12 * 60 * 60,
+  });
+}
+
+/**
+ * A member (or someone on staff) reported a machine from its QR sticker
+ * (src/floor.js). The photo rides along as the notification's image.
+ */
+export function alertEquipmentIssue({ id, equipment, kind, note, reporter, photoToken = null, exceptUserId = null }) {
+  notifyStaffQuietly('equipment_issue', {
+    title: `${equipment}: ${kind.toLowerCase()}`,
+    body: `${note ? `“${note}” — ` : ''}reported by ${reporter}.${photoToken ? ' Photo attached.' : ''}`,
+    link: '/equipment/issues',
+    dedupeKey: `equipment-issue:${id}`,
+    imagePath: photoToken ? `/api/equipment-photos/${photoToken}` : null,
+    exceptUserId,
+    urgency: 'high',
+    ttl: 12 * 60 * 60,
+  });
+}
+
+/** A member asked the desk to keep a pack of the gym's own stock for them
+ * (src/foodDemand.js). */
+export function alertDeskHold({ id, product, quantity, member, hours }) {
+  notifyStaffQuietly('desk_hold', {
+    title: `Keep ${quantity > 1 ? `${quantity} × ` : ''}${product} at the desk`,
+    body: `${member} will pick it up — held for ${hours} hours.`,
+    link: '/billing/store/demand',
+    dedupeKey: `desk-hold:${id}`,
+    ttl: hours * 60 * 60,
   });
 }
 

@@ -1,7 +1,7 @@
 import { api, sellerSession } from '../api.js';
 import { buildForm, clear, closeModal, confirmDialog, date, h, openModal, renderIcon, table, toast } from '../ui.js';
 import { getAppMode, toggleAppMode } from '../vertical.js';
-import { categoryLabels, FULFILLMENT_TONE, inr, openProductModal, scanStoreProduct } from './storeAdmin.js';
+import { categoryLabels, FULFILLMENT_TONE, inr, listDemandedPack, openProductModal, scanStoreProduct } from './storeAdmin.js';
 
 /**
  * The Shop panel (#/seller) — what a partner shop signs in to: a supplement
@@ -35,8 +35,26 @@ const sections = () => [
   { id: 'today', icon: 'dashboard', label: 'Today', title: 'Today', sub: 'What needs packing, what is on its way, and what you are owed.' },
   { id: 'orders', icon: 'truck', label: 'Orders', title: 'Orders', sub: `Every paid order from the ${place.orgs} you serve.` },
   { id: 'products', icon: 'package', label: 'Products', title: 'Your products', sub: `What ${place.people} of your ${place.orgs} can buy from you.` },
+  // The diet tracker is a gym feature, so a bookshop has no demand to read.
+  place.store === 'gym'
+    ? { id: 'demand', icon: 'flame', label: 'Demand', title: 'What members eat', sub: 'Packs members at your gyms log and scan in their diet tracker, against your shelf.' }
+    : null,
   { id: 'shop', icon: 'store', label: 'Shop & payouts', title: 'Shop & payouts', sub: 'Your delivery promise, contact details, password and payouts.' },
-];
+].filter(Boolean);
+
+/** "due 7:42 pm" for an express order still on its clock. */
+function expressDue(order) {
+  if (!order.express || !order.promised_by || !['placed', 'packed', 'shipped'].includes(order.fulfillment_status)) return null;
+  const due = new Date(`${String(order.promised_by).replace(' ', 'T')}Z`);
+  const late = due.getTime() < Date.now();
+  return { late, text: `${late ? 'was due' : 'due'} ${due.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` };
+}
+
+function expressBadge(order) {
+  if (!order.express) return null;
+  const due = expressDue(order);
+  return h('span', { class: `badge ${due?.late ? 'red' : 'amber'} sp-express` }, renderIcon('zap', { size: 12, stroke: 2.4 }), due ? `Express · ${due.text}` : 'Express');
+}
 
 /** The shop's own words for each status — pickup orders go via the gym. */
 function statusText(order) {
@@ -134,6 +152,14 @@ function openOrder(order, onChanged) {
         wa ? h('a', { class: 'btn sm', href: wa, target: '_blank', rel: 'noopener' }, renderIcon('whatsapp', { size: 14 }), 'WhatsApp') : null,
       ),
     ),
+    order.express
+      ? h(
+          'div',
+          { class: 'sp-order-express' },
+          renderIcon('zap', { size: 16, stroke: 2.4 }),
+          h('p', {}, h('strong', {}, `Express — ${order.express_minutes} minute promise`), expressDue(order) ? ` · ${expressDue(order).text}` : ''),
+        )
+      : null,
     h(
       'div',
       { class: 'sp-order-where' },
@@ -159,6 +185,7 @@ function openOrder(order, onChanged) {
       'div',
       { class: 'sp-money' },
       line('Order value', inr(order.total_amount)),
+      order.express_fee > 0 ? line('of which express fee (yours)', inr(order.express_fee)) : null,
       order.commission_amount > 0 ? line(`${place.Org}’s share (${order.commission_pct}%)`, `− ${inr(order.commission_amount)}`) : null,
       order.seller_fee_amount > 0 ? line(`Platform fee (${order.seller_fee_pct}%)`, `− ${inr(order.seller_fee_amount)}`) : null,
       line(order.seller_paid_at ? 'Paid to you' : order.seller_fee_amount > 0 || order.commission_amount > 0 ? 'You receive' : 'You keep', inr(order.seller_amount), true),
@@ -245,11 +272,11 @@ function orderRow(order, onChanged) {
   return h(
     'div',
     { class: 'op-list-row interactive sp-row', onclick: () => openOrder(order, onChanged) },
-    h('span', { class: 'op-list-icon' }, renderIcon(order.fulfillment_method === 'pickup' ? 'building' : 'truck', { size: 16 })),
+    h('span', { class: `op-list-icon${order.express ? ' sp-express-icon' : ''}` }, renderIcon(order.express ? 'zap' : order.fulfillment_method === 'pickup' ? 'building' : 'truck', { size: 16 })),
     h(
       'div',
       { class: 'op-list-main' },
-      h('div', { class: 'op-list-title' }, `${order.order_code} · ${order.shipping_name}`),
+      h('div', { class: 'op-list-title' }, `${order.order_code} · ${order.shipping_name}`, expressBadge(order)),
       h(
         'div',
         { class: 'op-list-note' },
@@ -331,6 +358,7 @@ function todayPage(me, orders, products, { onChanged, go }) {
       ? h('div', { class: 'card sa-warn' }, renderIcon('alert', { size: 18 }), h('p', {}, `The ${place.person} store is not open yet, so no orders can come in. Stock your shelf now — it shows the moment the platform goes live.`))
       : null,
     gettingStarted(me, products, go),
+    expressCard(me, { onChanged }),
     h(
       'div',
       { class: 'op-kpis' },
@@ -382,6 +410,199 @@ function todayPage(me, orders, products, { onChanged, go }) {
             )
           : h('p', { class: 'muted', style: 'margin:0' }, `No ${place.orgs} assigned yet — the platform team adds the ${place.orgs} in your area.`),
       ),
+    ),
+  );
+}
+
+/**
+ * The shop's own switch for 10-minute express: on, or paused while the rider
+ * is out. Only shown to a shop the platform has switched express on for.
+ */
+function expressCard(me, { onChanged }) {
+  const s = me.seller;
+  if (!s.express_enabled) return null;
+  const paused = s.express_paused;
+  const toggle = async () => {
+    try {
+      await api.sellerUpdateMe({ express_paused: !paused });
+      toast(paused ? `Express is on — members see “Delivery in ${s.express_eta_minutes} mins”` : 'Express paused — members see your regular delivery promise');
+      await onChanged();
+    } catch (err) {
+      toast(err.message || 'Could not change express', 'error');
+    }
+  };
+  const pins = (s.express_pincodes || '').split(',').map((p) => p.trim()).filter(Boolean);
+  return h(
+    'div',
+    { class: `card sp-express-card${paused ? ' paused' : ''}` },
+    h('span', { class: 'sp-express-mark' }, renderIcon('zap', { size: 22, stroke: 2.2 })),
+    h(
+      'div',
+      { class: 'sp-express-text' },
+      h('strong', {}, paused ? '10-minute express is paused' : `10-minute express is live — ${s.express_eta_minutes} min promise`),
+      h(
+        'p',
+        { class: 'muted' },
+        [
+          pins.length ? `For PIN ${pins.join(', ')}` : 'Anywhere you deliver',
+          s.express_fee > 0 ? `${inr(s.express_fee)} rider fee, all yours` : 'No express fee',
+          'Express orders jump to the top of your list with the time they are due',
+        ].join(' · '),
+      ),
+    ),
+    h('button', { class: `btn ${paused ? 'primary' : ''}`, type: 'button', onclick: toggle }, paused ? 'Turn express on' : 'Pause express'),
+  );
+}
+
+/* ── Demand: what members at the shop's gyms eat ──────────────────────── */
+
+let demandFilter = 'missing';
+const SHELF_STATUS = {
+  missing: ['red', 'Not on your shelf'],
+  out_of_stock: ['amber', 'Out of stock'],
+  hidden: ['grey', 'Hidden'],
+  stocked: ['green', 'On your shelf'],
+};
+
+/**
+ * The heatmap: one row per pack members log or scan, one column per gym,
+ * the warmer the more members there. Counts only, and none below the
+ * platform's minimum, so no row can be traced back to a person.
+ */
+function demandPage(demand, products, { onChanged, redraw }) {
+  if (!demand.supported) {
+    return h('div', { class: 'card' }, h('p', { class: 'muted', style: 'margin:0' }, 'Demand from the diet tracker is for gym stores.'));
+  }
+  const items = demand.items;
+  const missing = items.filter((i) => i.shelf.status === 'missing');
+  const oos = items.filter((i) => i.shelf.status === 'out_of_stock' || i.shelf.status === 'hidden');
+  const filters = [
+    ['missing', 'Not on your shelf', (i) => i.shelf.status === 'missing'],
+    ['restock', 'Restock', (i) => i.shelf.status === 'out_of_stock' || i.shelf.status === 'hidden'],
+    ['all', 'All', () => true],
+  ];
+  const [, , test] = filters.find(([id]) => id === demandFilter) ?? filters[0];
+  const rows = items.filter(test);
+  const add = (item) => listDemandedPack(item, { lookup: api.sellerBarcode, onSaved: onChanged, badges: null, ops: SHOP_PRODUCT_OPS, vertical: 'gym' });
+  const open = (item) => {
+    const product = products.find((p) => p.id === item.shelf.product_id);
+    if (product) openProductModal(product, onChanged, null, SHOP_PRODUCT_OPS);
+  };
+
+  const cell = (c) => {
+    if (!c) return h('td', { class: 'sp-heat-cell empty' }, '');
+    return h(
+      'td',
+      { class: 'sp-heat-cell', style: `--heat:${c.heat}`, title: c.few ? `Fewer than ${demand.min_members} members` : `${c.members} members · ${c.logs} logs` },
+      c.few ? h('span', { class: 'muted' }, 'few') : h('strong', {}, String(c.members)),
+    );
+  };
+
+  return h(
+    'div',
+    { class: 'op-stack' },
+    h(
+      'div',
+      { class: 'op-kpis' },
+      kpi('Packs tracked', String(items.length), { icon: 'flame', tone: 'violet', foot: `Last ${demand.window_days} days, ${demand.gyms.length} gym${demand.gyms.length === 1 ? '' : 's'}` }),
+      kpi('Not on your shelf', String(missing.length), {
+        icon: 'alert',
+        tone: missing.length ? 'amber' : 'green',
+        foot: missing.length ? `${missing.reduce((n, i) => n + i.members, 0)} members want these` : 'You stock everything they track',
+      }),
+      kpi('To restock', String(oos.length), { icon: 'package', tone: oos.length ? 'amber' : 'green', foot: oos.length ? 'Listed but not buyable' : 'All in stock' }),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'card-head' },
+        cardTitle('flame', 'Demand heatmap', 'violet'),
+        h(
+          'div',
+          { class: 'filter-tabs', role: 'tablist' },
+          ...filters.map(([id, label, t]) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                role: 'tab',
+                class: `filter-tab${demandFilter === id ? ' active' : ''}`,
+                'aria-selected': String(demandFilter === id),
+                onclick: () => {
+                  demandFilter = id;
+                  redraw();
+                },
+              },
+              label,
+              h('span', { class: 'op-tab-count' }, items.filter(t).length),
+            ),
+          ),
+        ),
+      ),
+      h(
+        'p',
+        { class: 'muted', style: 'margin-top:0' },
+        `Members per gym who logged or scanned each pack. Packs fewer than ${demand.min_members} members track are left out, and a gym with fewer shows “few” — this is demand, never who.`,
+      ),
+      rows.length
+        ? h(
+            'div',
+            { class: 'sp-heat-wrap' },
+            h(
+              'table',
+              { class: 'sp-heat' },
+              h(
+                'thead',
+                {},
+                h(
+                  'tr',
+                  {},
+                  h('th', { class: 'sp-heat-pack' }, 'Pack'),
+                  ...demand.gyms.map((g) => h('th', { class: 'sp-heat-gym', title: [g.gym_name, g.city].filter(Boolean).join(' · ') }, g.gym_name)),
+                  h('th', {}, 'Total'),
+                  h('th', {}, 'Your shelf'),
+                  h('th', {}, ''),
+                ),
+              ),
+              h(
+                'tbody',
+                {},
+                ...rows.map((item) =>
+                  h(
+                    'tr',
+                    {},
+                    h(
+                      'td',
+                      { class: 'sp-heat-pack' },
+                      h('strong', {}, item.name ?? 'Unnamed pack'),
+                      h('div', { class: 'muted' }, [item.pack_label, item.barcode].filter(Boolean).join(' · ')),
+                    ),
+                    ...demand.gyms.map((g) => cell(item.cells[g.slug])),
+                    h('td', { class: 'sp-heat-total' }, h('strong', {}, String(item.members)), h('small', { class: 'muted' }, ` · ${item.logs + item.scans}×`)),
+                    h('td', {}, h('span', { class: `badge dot ${SHELF_STATUS[item.shelf.status][0]}` }, SHELF_STATUS[item.shelf.status][1])),
+                    h(
+                      'td',
+                      {},
+                      item.shelf.status === 'missing'
+                        ? h('button', { class: 'btn sm primary', type: 'button', onclick: () => add(item) }, renderIcon('plus', { size: 13 }), 'Add')
+                        : item.shelf.status === 'stocked'
+                          ? null
+                          : h('button', { class: 'btn sm', type: 'button', onclick: () => open(item) }, 'Restock'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+        : h(
+            'p',
+            { class: 'muted', style: 'margin:0' },
+            items.length
+              ? 'Nothing in this view — try All.'
+              : 'No demand yet. As members at your gyms log and scan packs in their diet tracker, they show up here.',
+          ),
     ),
   );
 }
@@ -807,8 +1028,14 @@ export async function renderSellerPanel({ rerender }) {
   let me;
   let orders;
   let products;
+  let demand = null;
   try {
-    [me, orders, products] = await Promise.all([api.sellerMe(), api.sellerOrders(), api.sellerProducts()]);
+    [me, orders, products, demand] = await Promise.all([
+      api.sellerMe(),
+      api.sellerOrders(),
+      api.sellerProducts(),
+      section === 'demand' ? api.sellerDemand() : null,
+    ]);
   } catch (err) {
     if (err.status === 401 || err.status === 403) {
       sellerSession.clear();
@@ -834,6 +1061,7 @@ export async function renderSellerPanel({ rerender }) {
   const page = () => {
     if (section === 'orders') return ordersPage(orders.items, ctx);
     if (section === 'products') return productsPage(products.items, ctx);
+    if (section === 'demand' && demand) return demandPage(demand, products.items, ctx);
     if (section === 'shop') return shopPage(me, ctx);
     return todayPage(me, orders.items, products.items, ctx);
   };

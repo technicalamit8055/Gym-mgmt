@@ -519,6 +519,43 @@ const SOURCE_NOTE = {
  * `lookup(code)` is the panel's own barcode endpoint; `vertical` the store
  * the list belongs to — on the coaching one a book's ISBN fills in the book.
  */
+/**
+ * A barcode lookup's answer as the product form: the listing that already
+ * carries it, or a new one filled in from what is known (`fallback`: what
+ * the caller knows when nothing else does — a tracked pack's name and brand).
+ */
+export function openListingFromLookup(res, { onSaved, badges = [], ops = CONSOLE_PRODUCT_OPS, vertical = 'gym', fallback = null }) {
+  if (res.existing) {
+    toast(`Already listed — ${res.existing.title}`);
+    openProductModal(res.existing, onSaved, badges, ops, { variantId: res.variant_id });
+    return;
+  }
+  const s = res.suggestion;
+  const prefill = { barcode: res.barcode };
+  if (s) {
+    Object.assign(prefill, {
+      title: s.title,
+      brand: s.brand ?? '',
+      category: s.category,
+      description: s.description,
+      nutrition_facts: s.nutrition_facts,
+      book_details: s.book_details ?? null,
+      lab_report_url: s.lab_report_url ?? null,
+      image_link: s.image_url,
+      mrp: s.mrp ?? '',
+    });
+    // A code belongs to one flavour × size: it goes on that variant.
+    if (s.flavor || s.size) {
+      prefill.variants = [{ flavor: s.flavor ?? '', weight: s.size ?? '', barcode: res.barcode, in_stock: 1 }];
+      prefill.barcode = '';
+    }
+  } else if (fallback) {
+    Object.assign(prefill, { title: fallback.title ?? '', brand: fallback.brand ?? '' });
+  }
+  toast(s ? SOURCE_NOTE[res.source] : res.lookup_error ? `${res.lookup_error} — add the details by hand` : `New barcode ${res.barcode} — add its details`);
+  openProductModal(null, onSaved, badges, ops, { prefill, vertical });
+}
+
 export function scanStoreProduct({ lookup, onSaved, badges = [], ops = CONSOLE_PRODUCT_OPS, vertical = 'gym' }) {
   openProductScanner({
     title: vertical === 'coaching' ? 'Scan a book or product' : 'Scan a product',
@@ -527,36 +564,26 @@ export function scanStoreProduct({ lookup, onSaved, badges = [], ops = CONSOLE_P
         ? 'Finds it on your list, or starts a new listing from its ISBN or barcode'
         : 'Finds it on your list, or starts a new listing from its barcode',
     resolve: lookup,
-    onDone: (res) => {
-      if (res.existing) {
-        toast(`Already listed — ${res.existing.title}`);
-        openProductModal(res.existing, onSaved, badges, ops, { variantId: res.variant_id });
-        return;
-      }
-      const s = res.suggestion;
-      const prefill = { barcode: res.barcode };
-      if (s) {
-        Object.assign(prefill, {
-          title: s.title,
-          brand: s.brand ?? '',
-          category: s.category,
-          description: s.description,
-          nutrition_facts: s.nutrition_facts,
-          book_details: s.book_details ?? null,
-          lab_report_url: s.lab_report_url ?? null,
-          image_link: s.image_url,
-          mrp: s.mrp ?? '',
-        });
-        // A code belongs to one flavour × size: it goes on that variant.
-        if (s.flavor || s.size) {
-          prefill.variants = [{ flavor: s.flavor ?? '', weight: s.size ?? '', barcode: res.barcode, in_stock: 1 }];
-          prefill.barcode = '';
-        }
-      }
-      toast(s ? SOURCE_NOTE[res.source] : res.lookup_error ? `${res.lookup_error} — add the details by hand` : `New barcode ${res.barcode} — add its details`);
-      openProductModal(null, onSaved, badges, ops, { prefill, vertical });
-    },
+    onDone: (res) => openListingFromLookup(res, { onSaved, badges, ops, vertical }),
   });
+}
+
+/**
+ * "Add this pack" from a demand screen: by its barcode when it has one (the
+ * listing then fills itself in), from its tracked name otherwise.
+ */
+export async function listDemandedPack(item, { lookup, onSaved, badges = [], ops = CONSOLE_PRODUCT_OPS, vertical = 'gym' }) {
+  const fallback = { title: item.name ?? '', brand: item.brand ?? '' };
+  if (!item.barcode) {
+    openProductModal(null, onSaved, badges, ops, { prefill: fallback, vertical });
+    return;
+  }
+  try {
+    openListingFromLookup(await lookup(item.barcode), { onSaved, badges, ops, vertical, fallback });
+  } catch (err) {
+    toast(err.message || 'Could not look that barcode up — add the details by hand', 'error');
+    openProductModal(null, onSaved, badges, ops, { prefill: { ...fallback, barcode: item.barcode }, vertical });
+  }
 }
 
 /* ── Orders ───────────────────────────────────────────────────────────── */
@@ -1256,6 +1283,115 @@ export function renderStoreAdminSection({ onExpired } = {}) {
     );
   }
 
+  /**
+   * What to onboard next: packs members across every gym log and scan that no
+   * shelf sells, searches the store cannot answer, and where that demand is.
+   * Gym store only — the diet tracker is a gym feature.
+   */
+  function demandCard(demand, badges, onChanged) {
+    if (!demand) return null;
+    const STATUS = {
+      missing: ['red', 'Nobody sells it'],
+      shop_only: ['amber', 'Partner shops only'],
+      listed: ['green', 'In the catalogue'],
+    };
+    const lookup = (code) => api.platformStoreBarcode(code, { vertical: 'gym' });
+    const s = demand.summary;
+    return h(
+      'div',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'card-head' },
+        h('h3', {}, renderIcon('flame', { size: 17 }), 'Priority SKUs from the diet tracker'),
+        h('span', { class: 'muted' }, `${demand.gyms} gym${demand.gyms === 1 ? '' : 's'} · last ${demand.window_days} days`),
+        h('div', { class: 'spacer' }),
+        h(
+          'button',
+          {
+            class: 'btn sm',
+            onclick: async () => {
+              try {
+                fill(slot, demandCard(await api.platformStoreDemand({ refresh: 1 }), badges, onChanged));
+                toast('Demand re-read from every gym');
+              } catch (err) {
+                toast(err.message || 'Could not refresh', 'error');
+              }
+            },
+          },
+          renderIcon('refreshCw', { size: 14 }),
+          'Refresh now',
+        ),
+      ),
+      h(
+        'p',
+        { class: 'muted', style: 'margin-top:0' },
+        `${s.missing} tracked pack${s.missing === 1 ? '' : 's'} no shelf sells, ${s.shop_only} only partner shops do, and ${s.unanswered_searches} search${s.unanswered_searches === 1 ? '' : 'es'} for packs the store cannot answer. Counts only — members stay in their gym.`,
+      ),
+      demand.cities.length
+        ? h(
+            'div',
+            { class: 'sa-demand-cities' },
+            ...demand.cities.slice(0, 6).map((c) =>
+              h('span', { class: 'sa-demand-city' }, renderIcon('mapPin', { size: 13 }), h('strong', {}, c.city), ` ${c.gyms} gym${c.gyms === 1 ? '' : 's'} · ${c.unmet} unmet`),
+            ),
+          )
+        : null,
+      table(
+        [
+          {
+            label: 'Pack',
+            render: (i) =>
+              h(
+                'div',
+                {},
+                h('strong', {}, i.name ?? 'Unknown pack'),
+                h('div', { class: 'muted' }, [i.pack_label, i.barcode, i.found ? null : 'not in any food database'].filter(Boolean).join(' · ')),
+              ),
+          },
+          { label: 'Members', align: 'right', render: (i) => h('strong', {}, String(i.members)) },
+          { label: 'Gyms', align: 'right', render: (i) => String(i.gyms) },
+          { label: 'Logs · scans', align: 'right', render: (i) => `${i.logs} · ${i.scans}` },
+          { label: 'Cities', render: (i) => i.cities.join(', ') || '—' },
+          { label: 'Status', render: (i) => badge(...STATUS[i.status]) },
+          {
+            label: '',
+            render: (i) =>
+              i.status === 'listed'
+                ? null
+                : h(
+                    'button',
+                    { class: 'btn sm primary', onclick: () => listDemandedPack(i, { lookup, onSaved: onChanged, badges, vertical: 'gym' }) },
+                    renderIcon('plus', { size: 14 }),
+                    'Onboard',
+                  ),
+          },
+        ],
+        demand.items,
+        { empty: 'Nothing tracked yet. As members log, scan and search packs in the Diet tab, the ones nobody sells rank here.' },
+      ),
+      demand.queries.length
+        ? [
+            h('h4', { class: 'sa-subhead' }, 'Searched for, not sold'),
+            h(
+              'div',
+              { class: 'sa-demand-queries' },
+              ...demand.queries.map((q) =>
+                h(
+                  'span',
+                  { class: 'sa-demand-query', title: `${q.searches} searches at ${q.gyms} gym${q.gyms === 1 ? '' : 's'}` },
+                  renderIcon('search', { size: 13 }),
+                  q.query,
+                  h('small', {}, ` ${q.members}`),
+                ),
+              ),
+            ),
+          ]
+        : null,
+    );
+  }
+  const slot = h('div', {});
+
   function ordersCard(orders, onChanged) {
     const filter = h(
       'select',
@@ -1343,6 +1479,10 @@ export function renderStoreAdminSection({ onExpired } = {}) {
     });
     if (!data) return;
     const [state, products, orders, commissions, banners, badges] = data;
+    // The onboarding queue reads every gym's demand: worth its own request,
+    // and never a reason for the rest of the page not to show.
+    const demand = store === 'gym' ? await guard(() => api.platformStoreDemand()).catch(() => null) : null;
+    fill(slot, demandCard(demand, badges.items, refresh));
     const { summary } = state;
     const status = STORE_STATUS[state.stores[store].store_status];
     const sales = summary.stores?.[store] ?? summary.store;
@@ -1373,6 +1513,7 @@ export function renderStoreAdminSection({ onExpired } = {}) {
       bannersCard(banners.items, products.items, refresh),
       badgesCard(badges.items, refresh),
       catalogCard(products.items, badges.items, refresh),
+      store === 'gym' ? slot : null,
       ordersCard(orders.items, refresh),
       payoutsCard(owedTo, refresh),
     );

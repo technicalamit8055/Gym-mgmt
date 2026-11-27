@@ -4,7 +4,9 @@ import { DEFAULT_TENANT_SLUG } from './config.js';
 import { badRequest, conflict, forbidden, notFound, unauthorized } from './errors.js';
 import {
   deleteStoreProduct,
+  expressFor,
   monetizationSettings,
+  parsePincodes,
   shopRates,
   STORE_VERTICALS,
   storeRegistry,
@@ -52,6 +54,12 @@ const SELLER_FIELDS = {
   owned: { type: 'boolean' },
   active: { type: 'boolean' },
   vertical: { type: 'enum', values: STORE_VERTICALS },
+  // 10-minute delivery: the operator decides which shops can promise it, how
+  // fast, for what fee and to which PIN codes (src/monetization.js).
+  express_enabled: { type: 'boolean' },
+  express_eta_minutes: { type: 'int', min: 5, max: 120 },
+  express_fee: { type: 'number', min: 0, max: 500 },
+  express_pincodes: { type: 'string', max: 600 },
 };
 // What a shop may change about itself. Its name, login, city and fee are the
 // operator's — they decide what members see and what the shop is paid.
@@ -61,8 +69,14 @@ const PROFILE_FIELDS = {
   gstin: SELLER_FIELDS.gstin,
   delivery_eta: { type: 'string', max: 60 },
   pickup_eta: { type: 'string', max: 60 },
+  // The shop's own off switch for express: the rider is out, the counter is busy.
+  express_paused: { type: 'boolean' },
 };
-const OPTIONAL = ['area', 'address', 'gstin', 'delivery_eta', 'pickup_eta', 'gym_commission_pct'];
+const OPTIONAL = ['area', 'address', 'gstin', 'delivery_eta', 'pickup_eta', 'gym_commission_pct', 'express_pincodes'];
+const EXPRESS_KEYS = ['express_enabled', 'express_eta_minutes', 'express_fee', 'express_pincodes'];
+
+/** The PIN codes as one tidy list, or null for "anywhere it delivers". */
+const cleanPincodes = (raw) => parsePincodes(raw).join(', ') || null;
 
 /** Easy to read out over the phone: no 0/O, 1/l/I. */
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -118,6 +132,10 @@ function present(row, stats, settings = monetizationSettings()) {
     // The rates its next order will carry, after its store's defaults.
     rates: shopRates(row, settings, row.vertical),
     must_change_password: Boolean(seller.must_change_password),
+    express_enabled: Boolean(seller.express_enabled),
+    express_paused: Boolean(seller.express_paused),
+    // What members are promised right now (null: no express at the moment).
+    express: expressFor(row),
     gyms: many('SELECT tenant_slug FROM store_seller_gyms WHERE seller_id = ? ORDER BY tenant_slug', row.id).map((g) => gymLabel(g.tenant_slug)),
     products,
     stats: Object.fromEntries(Object.entries({ ...EMPTY_STATS, ...s }).filter(([k]) => k !== 'seller_id').map(([k, v]) => [k, round2(v)])),
@@ -247,6 +265,15 @@ export function createSeller(payload) {
       body.vertical,
     );
     const id = Number(info.lastInsertRowid);
+    const express = EXPRESS_KEYS.filter((key) => body[key] !== undefined && body[key] !== null && body[key] !== '');
+    if (express.length) {
+      if (body.express_pincodes) body.express_pincodes = cleanPincodes(body.express_pincodes);
+      exec(
+        `UPDATE store_sellers SET ${express.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
+        ...express.map((c) => body[c]),
+        id,
+      );
+    }
     const moved = payload?.gyms !== undefined ? writeSellerGyms(id, payload.gyms, body.vertical) : [];
     return { seller: getSeller(id), password, moved };
   });
@@ -264,6 +291,7 @@ export function updateSeller(id, payload) {
     sets[key] = value;
   }
   if (sets.phone) assertPhone(sets.phone);
+  if (Object.hasOwn(sets, 'express_pincodes')) sets.express_pincodes = cleanPincodes(sets.express_pincodes);
   // A partner shop that is still owed money cannot become your own store —
   // own stores have no payouts, so those orders would never be settled.
   if (sets.owned === 1 && !current.owned && hasUnsettledOrders(id)) {

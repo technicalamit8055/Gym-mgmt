@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "04ff50d2820f",
+      "date": "2026-11-27T22:34:04+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add machine QR stickers, equipment issue reports and nutrition demand stocking for the gym store"
+    },
+    {
       "key": "f42e844cc2ec",
       "date": "2026-11-27T14:43:50+05:30",
       "type": "improved",

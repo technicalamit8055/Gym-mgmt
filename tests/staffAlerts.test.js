@@ -132,11 +132,11 @@ describe('staff alerts at a gym', () => {
 
   it('offers each role the alerts it can act on', async () => {
     const keys = async (who) => (await as(who, 'GET', '/api/staff-alerts/config')).body.kinds.map((k) => k.key);
-    assert.deepEqual(await keys('admin'), ['payment_claim', 'membership_expired', 'membership_expiring', 'trial_booked', 'chat_handoff']);
+    assert.deepEqual(await keys('admin'), ['payment_claim', 'membership_expired', 'membership_expiring', 'trial_booked', 'equipment_issue', 'chat_handoff', 'desk_hold']);
     assert.deepEqual(await keys('manager'), await keys('admin'));
-    assert.deepEqual(await keys('desk'), ['membership_expired', 'membership_expiring', 'trial_booked', 'chat_handoff']);
+    assert.deepEqual(await keys('desk'), ['membership_expired', 'membership_expiring', 'trial_booked', 'equipment_issue', 'chat_handoff']);
     // A trainer cannot confirm payments, and answering WhatsApp is the desk's job.
-    assert.deepEqual(await keys('coach'), ['membership_expired', 'membership_expiring', 'trial_booked']);
+    assert.deepEqual(await keys('coach'), ['membership_expired', 'membership_expiring', 'trial_booked', 'equipment_issue']);
 
     const config = (await as('coach', 'GET', '/api/staff-alerts/config')).body;
     assert.equal(config.preferences.membership_expired, true, 'everything is on until switched off');

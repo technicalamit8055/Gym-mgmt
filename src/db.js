@@ -1935,6 +1935,94 @@ const MIGRATIONS = [
       )
     `);
   },
+  /* ------------------------------- Machine QR stickers and floor demand --- */
+  // src/floor.js. `exercises` (JSON list of names) is what is done on a piece
+  // of kit, which is what ties logged sets to the floor: an empty list means
+  // "not linked yet", and the floor report guesses from the name until staff
+  // confirm it.
+  (db) => {
+    ensureColumn(db, 'equipment', 'exercises', "TEXT NOT NULL DEFAULT '[]'");
+    // A member's "this machine is broken". The photo is kept with the report
+    // and served at an unguessable URL (photo_token), because a push
+    // notification's image and an <img> cannot send a staff token.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS equipment_issues (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+        member_id    INTEGER REFERENCES members(id) ON DELETE SET NULL,
+        user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        kind         TEXT NOT NULL DEFAULT 'broken'
+                     CHECK (kind IN ('broken', 'cable', 'loose', 'noise', 'dirty', 'missing', 'other')),
+        note         TEXT,
+        photo        BLOB,
+        photo_mime   TEXT,
+        photo_token  TEXT UNIQUE,
+        status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
+        resolved_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        resolved_at  TEXT,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_equipment_issues_open ON equipment_issues(status, equipment_id)');
+    // Each time a member opens a machine from its sticker: a second, direct
+    // signal of use beside the logged sets, for kit nobody logs (a stretch mat).
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS equipment_scans (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+        member_id    INTEGER REFERENCES members(id) ON DELETE SET NULL,
+        created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_equipment_scans ON equipment_scans(equipment_id, created_at)');
+  },
+
+  /* ------------------------------------------------ Diet-to-store demand --- */
+  // What members look for in the Diet tab beyond what they end up logging:
+  // every pack scanned (found or not) and every food searched for, so demand
+  // for a pack nobody has logged yet — or one no food database knows — still
+  // counts. Read by src/foodDemand.js; only per-gym counts ever leave this
+  // file, and rows older than its window are pruned.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS food_demand_events (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id  INTEGER REFERENCES members(id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL CHECK (kind IN ('scan', 'search')),
+        barcode    TEXT,
+        query      TEXT,
+        food_id    INTEGER,
+        found      INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_food_demand_events ON food_demand_events(kind, created_at)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_food_demand_member ON food_demand_events(member_id, created_at)');
+    // The whole pack's weight off the label ("1 kg" tub → 1000), so how fast
+    // a member gets through it — and so how soon they need another — can be
+    // worked out from what they log. NULL when the label never said.
+    ensureColumn(db, 'food_library', 'pack_size_g', 'REAL');
+    // "Keep one for me at the desk": a member reserves a pack of the gym's own
+    // stock from the Diet tab. A hold lasts until `hold_until` (a UTC instant)
+    // and is either rung up as a sale (collected) or let go (released). Held
+    // units are not taken off stock_quantity — the sale does that — but they
+    // are not offered to other members while the hold lasts.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS gym_product_holds (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id  INTEGER NOT NULL REFERENCES gym_products(id) ON DELETE CASCADE,
+        member_id   INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        quantity    INTEGER NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 5),
+        status      TEXT NOT NULL DEFAULT 'held' CHECK (status IN ('held', 'collected', 'released')),
+        hold_until  TEXT NOT NULL,
+        sale_id     INTEGER REFERENCES gym_product_sales(id) ON DELETE SET NULL,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        closed_at   TEXT
+      )
+    `);
+    db.exec("CREATE INDEX IF NOT EXISTS idx_gym_holds_live ON gym_product_holds(status, product_id)");
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

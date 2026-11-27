@@ -295,7 +295,27 @@ function openShopModal(seller, gyms, onSaved, defaultsByStore = {}) {
     gstin: input('gstin', { maxlength: 20, placeholder: 'Optional' }),
     address: h('textarea', { name: 'address', rows: 2, maxlength: 300 }, s.address ?? ''),
     active: h('input', { type: 'checkbox', checked: s.active !== false }),
+    // 10-minute express: a dark store, or a partner close enough to its gyms.
+    express_enabled: h('input', { type: 'checkbox', checked: Boolean(s.express_enabled) }),
+    express_eta_minutes: input('express_eta_minutes', { type: 'number', min: 5, max: 120, step: 1, value: s.express_eta_minutes ?? 10 }),
+    express_fee: input('express_fee', { type: 'number', min: 0, max: 500, step: 1, value: s.express_fee ?? 0 }),
+    express_pincodes: input('express_pincodes', { maxlength: 600, placeholder: '400050, 400051 — empty: anywhere it delivers' }),
   };
+  const expressOn = () => inputs.express_enabled.checked;
+  const expressFields = h('div', { style: 'display:contents' });
+  const drawExpress = () =>
+    fill(
+      expressFields,
+      ...(expressOn() && store === 'gym'
+        ? [
+            field('Express promise (minutes)', inputs.express_eta_minutes, { hint: 'What members are told: “Delivery in 10 mins”.' }),
+            field('Express fee (₹)', inputs.express_fee, { hint: 'Added to the order; all of it goes to the shop for the rider.' }),
+            field('Express PIN codes', inputs.express_pincodes, { full: true, hint: 'Only these PIN codes get express. Leave empty for anywhere the shop delivers.' }),
+          ]
+        : []),
+    );
+  inputs.express_enabled.addEventListener('change', drawExpress);
+  drawExpress();
   const submit = h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Add shop' : 'Save changes');
 
   const form = h(
@@ -308,6 +328,14 @@ function openShopModal(seller, gyms, onSaved, defaultsByStore = {}) {
           address: inputs.address.value.trim(),
           vertical: store,
           ...money.values(),
+          express_enabled: store === 'gym' && expressOn(),
+          ...(store === 'gym' && expressOn()
+            ? {
+                express_eta_minutes: Number(inputs.express_eta_minutes.value || 10),
+                express_fee: Number(inputs.express_fee.value || 0),
+                express_pincodes: inputs.express_pincodes.value.trim(),
+              }
+            : {}),
           gyms: [...selected],
           ...(isNew ? {} : { active: inputs.active.checked }),
         };
@@ -345,6 +373,14 @@ function openShopModal(seller, gyms, onSaved, defaultsByStore = {}) {
       field('Area', inputs.area),
       field('GSTIN', inputs.gstin, { full: true }),
       moneyHost,
+      store === 'gym'
+        ? h(
+            'div',
+            { class: 'field full sa-checks' },
+            h('label', {}, inputs.express_enabled, ' ⚡ 10-minute express delivery — members see “Delivery in 10 mins” in the store and in their Diet tab'),
+          )
+        : null,
+      expressFields,
       field('Shop address', inputs.address, { full: true }),
       pickerHost,
       isNew
@@ -510,7 +546,15 @@ export function renderShopsSection({ onExpired } = {}) {
                 h(
                   'div',
                   {},
-                  h('strong', {}, s.name, s.owned ? h('span', { class: 'badge violet', style: 'margin-left:6px' }, 'Own store') : null),
+                  h(
+                    'strong',
+                    {},
+                    s.name,
+                    s.owned ? h('span', { class: 'badge violet', style: 'margin-left:6px' }, 'Own store') : null,
+                    s.express_enabled
+                      ? h('span', { class: `badge ${s.express_paused ? 'grey' : 'amber'}`, style: 'margin-left:6px' }, s.express_paused ? 'Express paused' : `⚡ ${s.express_eta_minutes} min`)
+                      : null,
+                  ),
                   h('div', { class: 'muted' }, [servesOf(s.vertical).title, s.area, s.city].filter(Boolean).join(' · ')),
                 ),
             },

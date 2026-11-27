@@ -169,9 +169,11 @@ function toggleRowMenu(anchor, items) {
 export async function renderBilling({ setActions, reload, params = [] }) {
   // `/billing/confirm`, `/billing/expired`, `/billing/expiring`: where a staff
   // alert's link lands (see staffBell.js).
-  const view = params[0];
+  // `/billing/store/demand`: Store & Commissions on one of its views.
+  const view = params[0] ?? params[1];
+  const storeView = params[2] ?? null;
   const state = {
-    tab: view === 'confirm' && session.managesBilling ? 'confirm' : 'memberships',
+    tab: view === 'confirm' && session.managesBilling ? 'confirm' : view === 'store' && !isLibrary() ? 'store' : 'memberships',
     filter: view === 'expired' || view === 'expiring' ? view : 'active',
     from: '',
     to: '',
@@ -597,7 +599,7 @@ export async function renderBilling({ setActions, reload, params = [] }) {
           ? await renderPayments()
           : state.tab === 'confirm'
             ? await paymentQueuePane({ onChanged: refreshConfirmTab })
-            : await renderStoreHub({ billStat });
+            : await renderStoreHub({ billStat, startView: storeView });
     clear(body).append(view);
   }
 

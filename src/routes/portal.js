@@ -52,6 +52,17 @@ import {
 import { insertBarcodeFood, libraryFoodByBarcode, lookupBarcode, normaliseBarcode } from '../foodBarcode.js';
 import { syncFoodCatalog } from '../foodCatalog.js';
 import { externalMode, importFood, parseFoodRef, searchFoods } from '../foodSearch.js';
+import {
+  HOLD_HOURS,
+  createDeskHold,
+  memberDeskHolds,
+  memberGapPicks,
+  memberShopMatch,
+  recordFoodScan,
+  recordFoodSearch,
+  releaseDeskHold,
+} from '../foodDemand.js';
+import { alertDeskHold } from '../staffAlerts.js';
 import { expireOverdueSubscriptions } from '../maintenance.js';
 import {
   ACTIVITY_KEYS,
@@ -892,6 +903,25 @@ portalRoutes.post('/store/verify', requireMemberAuth, (req, res) => {
 
 portalRoutes.get('/store/orders', requireMemberAuth, (req, res) => {
   res.json({ items: listMemberOrders(req.tenant.slug, req.member.id) });
+});
+
+/* ── "Keep one for me at the desk" ────────────────────────────────────── */
+
+portalRoutes.get('/store/desk-holds', requireMemberAuth, (req, res) => {
+  res.json({ items: memberDeskHolds(req.member.id), hold_hours: HOLD_HOURS });
+});
+
+portalRoutes.post('/store/desk-holds', requireMemberAuth, (req, res) => {
+  const { hold, product, created } = createDeskHold(req.member.id, req.body);
+  if (created) {
+    const member = get("SELECT first_name || COALESCE(' ' || last_name, '') AS name FROM members WHERE id = ?", [req.member.id]);
+    alertDeskHold({ id: hold.id, product: product.name, quantity: hold.quantity, member: member?.name ?? 'A member', hours: HOLD_HOURS });
+  }
+  res.status(created ? 201 : 200).json({ hold: { ...hold, product_name: product.name, price: product.price }, hold_hours: HOLD_HOURS });
+});
+
+portalRoutes.delete('/store/desk-holds/:id', requireMemberAuth, (req, res) => {
+  res.json(releaseDeskHold(Number(req.params.id), { memberId: req.member.id }));
 });
 
 /**
@@ -2413,7 +2443,10 @@ const fitnessGate = [requireMemberAuth, requireModule('fitness'), requireFitness
 /** The gym's library plus, when it has little, USDA and Open Food Facts —
  * see src/foodSearch.js. Online results carry a `ref` to pick them by. */
 portalRoutes.get('/diets/food-search', ...fitnessGate, async (req, res) => {
-  res.json(await searchFoods({ q: req.query.q, external: externalMode(req.query.external), limit: toInt(req.query.limit, 30) }));
+  const result = await searchFoods({ q: req.query.q, external: externalMode(req.query.external), limit: toInt(req.query.limit, 30) });
+  // What members look for is demand too, found or not (src/foodDemand.js).
+  recordFoodSearch(req.member.id, result.query, { found: result.items.length + result.remote.length > 0 });
+  res.json(result);
 });
 
 /** A picked online food joins the gym's library — the next member searching
@@ -2428,7 +2461,37 @@ portalRoutes.post('/diets/food-search/select', ...fitnessGate, async (req, res) 
 /** A scanned (or typed) barcode → a library food the sheet can log by id, or
  * found: false with whatever the database knew, to prefill "add it". */
 portalRoutes.get('/diets/barcode/:code', ...fitnessGate, async (req, res) => {
-  res.json(await lookupBarcode(req.params.code));
+  const result = await lookupBarcode(req.params.code);
+  recordFoodScan(req.member.id, { barcode: result.found ? result.food.barcode : result.barcode, food: result.found ? result.food : null });
+  res.json(result);
+});
+
+/* ── Diet → store: "available near you" ───────────────────────────────── */
+
+/**
+ * Whether a food the member just searched, scanned, opened or logged is on a
+ * shelf near them — the gym's front desk, or the gym's store (in 10 minutes
+ * when its shop does express) — and, for a pack they log, how long their
+ * supply lasts. `{ match: null }` when neither has it. See src/foodDemand.js.
+ */
+portalRoutes.get('/diets/shop-match', ...fitnessGate, (req, res) => {
+  res.json(
+    memberShopMatch({
+      tenantSlug: req.tenant?.slug ?? DEFAULT_TENANT_SLUG,
+      memberId: req.member.id,
+      foodId: req.query.food_id ? toInt(req.query.food_id, 0) || null : null,
+      barcode: req.query.barcode ? String(req.query.barcode) : null,
+      q: req.query.q ? String(req.query.q) : null,
+      context: req.query.context ? String(req.query.context) : 'detail',
+    }),
+  );
+});
+
+/** Packs near the member that close today's protein gap. The app sends the
+ * gap it already shows, so the two can never disagree. */
+portalRoutes.get('/diets/gap-picks', ...fitnessGate, (req, res) => {
+  const body = parse(req.query, { protein_left: { type: 'number', required: true, min: 0, max: 500 } });
+  res.json(memberGapPicks({ tenantSlug: req.tenant?.slug ?? DEFAULT_TENANT_SLUG, memberId: req.member.id, proteinLeft: body.protein_left }));
 });
 
 /**

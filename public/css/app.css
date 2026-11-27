@@ -15026,3 +15026,267 @@ body.is-scrolled .topbar { box-shadow: var(--pin-shadow); }
   .portal-topbar-brand, .portal-topbar-page, .wo-top p, .wo-top h1, .portal-diet-sum, .portal-diet-datebar,
   .pin-top::before, .portal-diet-dates.pin-top::before, .pin-under::before, .op-pinbar-in, .topbar > .row, .toolbar.pin-on { transition: none; }
 }
+
+/*
+ * Swipe a set left to delete it, as in Hevy. The wrapper takes over the row's
+ * bleed to the screen edges and the pull-up between rows; the row slides over
+ * a red Delete that grows into the space it leaves.
+ */
+.portal-set-swipe {
+  position: relative; overflow: hidden; margin: 0 -18px;
+}
+.portal-set-swipe + .portal-set-swipe,
+.portal-set-row + .portal-set-swipe,
+.portal-set-swipe + .portal-set-row:not(.portal-set-header) { margin-top: -10px; }
+.portal-set-swipe > .portal-set-row:not(.portal-set-header) {
+  position: relative; z-index: 1; margin: 0; touch-action: pan-y;
+}
+/* Opaque, so the Delete behind doesn't show through an unticked row. */
+.portal-set-swipe > .portal-set-row:not(.completed) { background: var(--bg); }
+.portal-set-swipe-action {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 0; z-index: 0;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0; border: none; overflow: hidden; cursor: pointer; white-space: nowrap;
+  background: var(--red, #ef4444); color: #fff; font: inherit; font-size: 14px; font-weight: 600;
+}
+.portal-set-swipe:not(.is-open) .portal-set-swipe-action { visibility: hidden; }
+.portal-set-swipe.is-armed .portal-set-swipe-action { justify-content: flex-start; padding-left: 22px; }
+.portal-set-swipe.is-removing { transition: height 0.22s ease, margin 0.22s ease; }
+
+/* ------------------------------------------ Machine QR stickers & floor --- */
+
+/* Staff: equipment form suggestions. */
+.eq-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+.eq-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; cursor: pointer;
+}
+.eq-chip:hover { border-color: var(--brand); }
+.eq-chip.is-static { cursor: default; }
+
+/* Staff: reported issues. */
+.eq-issues { display: grid; gap: 12px; }
+.eq-issue { display: flex; gap: 14px; padding: 14px; align-items: flex-start; }
+.eq-issue-photo { flex: 0 0 96px; height: 96px; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
+.eq-issue-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.eq-issue-main { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.eq-issue-note { font-style: italic; color: var(--text); overflow-wrap: anywhere; }
+@media (max-width: 560px) { .eq-issue-photo { flex-basis: 64px; height: 64px; } }
+
+/* Staff: floor demand. */
+.eq-insights { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.eq-insight { padding: 14px 16px; border-left: 3px solid var(--border); display: grid; gap: 4px; }
+.eq-insight.tone-red { border-left-color: var(--red); }
+.eq-insight.tone-amber { border-left-color: var(--amber); }
+.eq-insight.tone-blue { border-left-color: var(--blue); }
+.eq-insight-title { font-weight: 600; }
+.eq-insight-body { font-size: 13px; color: var(--muted); }
+.eq-heat-card { padding: 16px; display: grid; gap: 12px; }
+.eq-heat-title { font-weight: 600; }
+.eq-heat-title .muted { font-weight: 400; font-size: 13px; }
+.eq-heat-scroll { overflow-x: auto; }
+.eq-heat { border-collapse: separate; border-spacing: 2px; font-size: 11px; min-width: 100%; }
+.eq-heat th { font-weight: 500; color: var(--muted); padding: 2px 4px; white-space: nowrap; text-transform: none; letter-spacing: 0; background: none; border: none; }
+.eq-heat tbody th { text-align: left; color: var(--text); font-size: 13px; padding-right: 10px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.eq-heat td {
+  min-width: 30px; height: 28px; padding: 0; border: none; line-height: 28px; border-radius: 4px; text-align: center; color: var(--text);
+  background: var(--surface-2); font-variant-numeric: tabular-nums;
+}
+.eq-heat td.is-hot { color: #fff; font-weight: 600; }
+.eq-heat-legend { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.eq-heat-legend i { width: 22px; height: 10px; border-radius: 3px; }
+.eq-bar { position: relative; width: 120px; height: 20px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.eq-bar i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--brand) 70%, transparent); border-radius: 0 4px 4px 0; }
+.eq-bar span { position: relative; padding-left: 8px; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+/* Printed QR stickers: 2.5 x 3.2 in, readable from a step back. */
+.eq-sticker {
+  width: 2.5in; height: 3.2in; box-sizing: border-box; padding: 0.14in; border: 1.5px solid #111; border-radius: 0.12in;
+  display: flex; flex-direction: column; align-items: center; gap: 0.05in; color: #111; background: #fff;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center;
+  break-inside: avoid; page-break-inside: avoid;
+}
+.eq-sticker-head { display: flex; align-items: center; gap: 6px; font-size: 9pt; font-weight: 600; }
+.eq-sticker-head img { height: 0.22in; width: auto; }
+.eq-sticker-qr { width: 1.75in; height: 1.75in; }
+.eq-sticker-qr svg { width: 100%; height: 100%; display: block; }
+.eq-sticker-name { font-size: 12pt; font-weight: 700; line-height: 1.15; }
+.eq-sticker-hint { font-size: 7pt; line-height: 1.25; color: #333; }
+.eq-sticker-code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 7pt; color: #555; margin-top: auto; }
+
+/* Member: scanner and machine page. */
+.portal-scan-guide.is-square { left: 50%; right: auto; width: min(58%, 42vh); aspect-ratio: 1; top: 50%; bottom: auto; transform: translate(-50%, -50%); }
+.portal-session > .portal-add-ex.is-scan { background: var(--surface-2); color: var(--text); }
+.pm { display: grid; gap: 14px; padding-bottom: 24px; }
+.pm-head { display: flex; gap: 12px; align-items: center; }
+.pm-head-icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); flex: none; }
+.pm-head h3 { margin: 0; font-size: 18px; }
+.pm-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+.pm-banner {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--amber) 12%, var(--surface)); color: var(--text); font-size: 13px;
+}
+.pm-banner > svg { color: var(--amber); flex: none; margin-top: 1px; }
+.pm-banner.is-out { background: color-mix(in srgb, var(--red) 12%, var(--surface)); }
+.pm-banner.is-out > svg { color: var(--red); }
+.pm-banner strong { display: block; font-size: 14px; }
+.pm-list { display: grid; gap: 12px; }
+.pm-ex { border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+.pm-demo { aspect-ratio: 16 / 10; background: #fff; display: grid; place-items: center; }
+.pm-demo img, .pm-demo video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pm-ex-body { padding: 12px 14px 14px; display: grid; gap: 8px; }
+.pm-ex-name { font-weight: 700; font-size: 16px; }
+.pm-ex-muscle { color: var(--muted); font-size: 12px; text-transform: capitalize; margin-top: -6px; }
+.pm-mine { display: flex; flex-wrap: wrap; gap: 8px; }
+.pm-mine.is-empty { color: var(--muted); font-size: 13px; }
+.pm-stat { flex: 1 1 120px; display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.pm-stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 2px; }
+.pm-stat strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.pm-stat em { font-style: normal; font-size: 11px; color: var(--muted); }
+.pm-stat.is-pr span { color: var(--amber); }
+.pm-sets { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.pm-sets span { padding: 3px 8px; border-radius: 999px; background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.pm-sets span.is-drop { opacity: 0.7; }
+.pm-howto summary { cursor: pointer; font-size: 13px; color: var(--brand); font-weight: 600; }
+.pm-howto p { margin: 6px 0 0; font-size: 13px; color: var(--muted); white-space: pre-line; }
+.pm-add { width: 100%; justify-content: center; }
+.pm-empty, .pm-note { color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
+.pm-report {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border)); background: transparent; color: var(--red);
+  font: inherit; font-weight: 600; cursor: pointer;
+}
+.pm-issue { display: grid; gap: 12px; }
+.pm-issue textarea { width: 100%; box-sizing: border-box; }
+.pm-label { font-weight: 600; font-size: 14px; }
+.pm-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.pm-kind {
+  padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.pm-kind.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.pm-photo { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pm-photo-preview { display: flex; gap: 8px; align-items: center; }
+.pm-photo-preview img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
+
+/* ── Diet → store: "available near you" (src/foodDemand.js) ─────────── */
+
+/* The card in the food sheet: one quiet block under a food, a scan or a search. */
+.qt-shop-slot:empty { display: none; }
+.qt-shop-slot { margin: 10px 0 4px; }
+.qt-pane-list > .qt-shop-slot { margin: 2px 0 8px; }
+.qt-shop {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px;
+  border-radius: 14px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--green) 6%, var(--surface));
+  animation: qt-shop-in 0.22s ease-out;
+}
+.qt-shop.express {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+  background: color-mix(in srgb, var(--amber) 8%, var(--surface));
+}
+@keyframes qt-shop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .qt-shop { animation: none; } }
+.qt-shop-head { display: flex; align-items: flex-start; gap: 8px; }
+.qt-shop-mark {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
+  color: var(--green); background: color-mix(in srgb, var(--green) 16%, transparent);
+}
+.qt-shop.express .qt-shop-mark { color: var(--amber); background: color-mix(in srgb, var(--amber) 18%, transparent); }
+.qt-shop-headline { flex: 1; min-width: 0; font-size: 13px; line-height: 1.4; padding-top: 3px; }
+.qt-shop-headline strong { font-weight: 700; }
+.qt-shop-headline span { color: var(--muted); }
+.qt-shop-close {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -2px -2px 0 0;
+  border: none; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+}
+.qt-shop-close:hover { color: var(--text); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.qt-shop-body { display: flex; align-items: center; gap: 10px; }
+.qt-shop-img { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: contain; background: var(--surface-2); border: 1px solid var(--border); }
+.qt-shop-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qt-shop-text > strong { font-size: 14px; line-height: 1.35; }
+.qt-shop-price { font-size: 13.5px; font-weight: 700; }
+.qt-shop-price small { font-weight: 500; color: var(--muted); }
+.qt-shop-price s { margin-left: 6px; font-weight: 500; color: var(--muted); }
+.qt-shop-supply { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.qt-shop-supply svg { flex: none; }
+.qt-shop-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.qt-shop-actions .btn { gap: 6px; }
+.qt-shop-held { color: var(--green); }
+.qt-shop.compact { padding: 10px 12px; gap: 8px; }
+.qt-shop.compact .qt-shop-text > strong { font-size: 13.5px; }
+
+/* The Diet tab's protein-gap card. */
+.portal-gap-slot:empty { display: none; }
+.portal-gap-card {
+  margin: 12px 0 0; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--violet) 7%, var(--surface));
+}
+.portal-gap-card.express { border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); }
+.portal-gap-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.portal-gap-head strong { flex: 1; min-width: 0; }
+.portal-gap-mark {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px;
+  color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent);
+}
+.portal-gap-body { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.portal-gap-body > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.portal-gap-body strong { font-size: 14px; }
+.portal-gap-body small { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.portal-gap-body .btn { flex: none; gap: 6px; }
+
+/* The member store's three ways to get it. */
+.bk-method-pair.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bk-shipment-icon.express { color: var(--amber); background: color-mix(in srgb, var(--amber) 22%, transparent); }
+@media (max-width: 380px) { .bk-method-pair.three { grid-template-columns: 1fr; } }
+
+/* Store hub → Member demand. */
+.hub-demand-hero .hub-explainer-icon { color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent); }
+.hub-money-up { color: var(--green); }
+
+/* The shop panel: express, and the demand heatmap. */
+.sp-express { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; vertical-align: 1px; }
+.sp-express-icon { --tone-a: var(--amber); }
+.sp-express-card { display: flex; align-items: center; gap: 14px; border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); }
+.sp-express-card.paused { border-color: var(--border); }
+.sp-express-mark {
+  flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px;
+  color: var(--amber); background: color-mix(in srgb, var(--amber) 16%, transparent);
+}
+.sp-express-card.paused .sp-express-mark { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.sp-express-text { flex: 1; min-width: 0; }
+.sp-express-text strong { font-size: 14px; }
+.sp-express-text p { margin: 3px 0 0; font-size: 12.5px; line-height: 1.45; }
+.sp-order-express {
+  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm);
+  color: var(--text); background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.sp-order-express p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.sp-order-express svg { flex-shrink: 0; margin-top: 2px; color: var(--amber); }
+@media (max-width: 560px) { .sp-express-card { flex-wrap: wrap; } .sp-express-card .btn { width: 100%; } }
+
+.sp-heat-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px; -webkit-overflow-scrolling: touch; }
+.sp-heat { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: 13px; }
+.sp-heat th { padding: 6px 8px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-align: left; white-space: nowrap; }
+.sp-heat th.sp-heat-gym { max-width: 110px; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.sp-heat td { padding: 8px; vertical-align: middle; white-space: nowrap; }
+.sp-heat td.sp-heat-pack { min-width: 180px; white-space: normal; }
+.sp-heat td.sp-heat-pack strong { display: block; line-height: 1.35; }
+.sp-heat td.sp-heat-pack .muted { font-size: 11.5px; }
+.sp-heat-cell {
+  min-width: 56px; text-align: center; border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) calc(8% + var(--heat, 0) * 62%), transparent);
+}
+.sp-heat-cell.empty { background: color-mix(in srgb, var(--muted) 6%, transparent); }
+.sp-heat-total { text-align: right; }
+
+/* The operator's onboarding queue. */
+.sa-demand-cities, .sa-demand-queries { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.sa-demand-city, .sa-demand-query {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  font-size: 12.5px; color: var(--text); background: var(--surface-2); border: 1px solid var(--border);
+}
+.sa-demand-city strong { font-weight: 600; }
+.sa-demand-query small { color: var(--muted); font-weight: 600; }
+.portal-gap-where { color: var(--text) !important; font-weight: 600; }
+.portal-gap-card.express .portal-gap-where svg { color: var(--amber); }

@@ -134,13 +134,13 @@ function scanGymProduct(products, onSaved) {
   });
 }
 
-function openRestockForm(product, onSaved) {
+function openRestockForm(product, onSaved, { suggested = 10 } = {}) {
   openModal({
     title: `Restock · ${product.name}`,
     subtitle: `${product.stock_quantity} on the shelf now`,
     icon: 'package',
     body: buildForm(
-      [{ name: 'quantity', label: 'Units received', type: 'number', min: 1, step: '1', value: 10, required: true, full: true }],
+      [{ name: 'quantity', label: 'Units received', type: 'number', min: 1, step: '1', value: Math.max(1, suggested), required: true, full: true }],
       {
         submitLabel: 'Add to stock',
         onSubmit: async (values) => {
@@ -214,18 +214,106 @@ function deskCount(items) {
   return 'Member collections';
 }
 
-export async function renderStoreHub({ billStat }) {
-  const state = { view: 'platform' };
+/* ── Member demand: the Diet tab, read as a shopping list ──────────────── */
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const listNames = (names) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} & ${names.at(-1)}`);
+const packTitle = (item) => item.name ?? `Unnamed pack · ${item.barcode}`;
+
+/** "Stock it": a tracked pack onto the desk shelf, details already filled in. */
+function openStockForm(item, onSaved) {
+  const form = buildForm(
+    [
+      { name: 'name', label: 'Product name', value: item.name ?? '', required: true, full: true, placeholder: 'Scan the pack if it has no name yet' },
+      {
+        name: 'price',
+        label: 'Selling price',
+        type: 'number',
+        step: '0.01',
+        min: 0,
+        value: item.mrp ?? '',
+        required: true,
+        hint: item.mrp ? `MRP on ${item.reference?.title ?? 'the platform listing'}` : 'No listing on the platform gives an MRP yet.',
+      },
+      { name: 'cost_price', label: 'Cost price', type: 'number', step: '0.01', min: 0, value: '', hint: 'Optional — what you pay your distributor.' },
+      {
+        name: 'stock_quantity',
+        label: 'Opening stock',
+        type: 'number',
+        min: 0,
+        step: '1',
+        value: item.est_units_month,
+        hint: 'About what your members would buy from the desk in a month.',
+      },
+    ],
+    {
+      submitLabel: 'Add to my shelf',
+      onSubmit: async (values) => {
+        const product = await api.storeHub.stockFromDemand({
+          key: item.key,
+          name: values.name.trim() || undefined,
+          price: Number(values.price),
+          cost_price: values.cost_price === '' ? undefined : Number(values.cost_price),
+          stock_quantity: Number(values.stock_quantity || 0),
+        });
+        closeModal();
+        toast(`${product.name} is on your shelf — members who log it will see it’s at the desk`);
+        await onSaved();
+      },
+    },
+  );
+  openModal({
+    title: `Stock ${item.name ?? 'this pack'}`,
+    subtitle: `${plural(item.members, 'member')} tracked it ${plural(item.logs + item.scans, 'time')} this month`,
+    icon: 'store',
+    body: form,
+  });
+}
+
+/** A hold the member is here to collect: one sale to them. */
+function openCollectHold(hold, onSaved) {
+  const form = buildForm(
+    [
+      { name: 'method', label: 'Paid by', type: 'select', value: 'cash', options: METHODS, full: true },
+      { name: 'unit_price', label: 'Price each', type: 'number', min: 0, step: '0.01', value: hold.price, full: true },
+    ],
+    {
+      submitLabel: `Sell ${hold.quantity} · ${money(hold.price * hold.quantity)}`,
+      onSubmit: async (values) => {
+        const res = await api.storeHub.collectHold(hold.id, { method: values.method, unit_price: Number(values.unit_price) });
+        closeModal();
+        toast(`Sold ${res.sale.quantity} × ${res.sale.product_name} to ${fullName(hold)}`);
+        await onSaved();
+      },
+    },
+  );
+  openModal({ title: `${fullName(hold)} is collecting`, subtitle: `${hold.quantity} × ${hold.product_name}`, icon: 'cart', body: form });
+}
+
+const RESTOCK_STATUS = {
+  out: ['red', 'alert', 'Out — members want it'],
+  soon: ['amber', 'clock', 'Runs out soon'],
+  low: ['amber', 'package', 'Low stock'],
+  ok: ['green', 'checkCircle', 'Stocked'],
+};
+
+/** A UTC instant from SQLite ("2026-11-27 18:30:00") in the viewer's time. */
+const localTime = (instant) =>
+  new Date(`${String(instant).replace(' ', 'T')}Z`).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+export async function renderStoreHub({ billStat, startView = null }) {
+  const state = { view: ['platform', 'local', 'demand', 'pickups'].includes(startView) ? startView : 'platform' };
   const root = h('div', { class: 'grid', style: 'gap:22px' });
 
   async function draw() {
-    const [summary, ledger, products, sales, pickups] = await Promise.all([
+    const [summary, ledger, products, sales, pickups, demand] = await Promise.all([
       api.storeHub.summary(),
       state.view === 'platform' ? api.storeHub.commissions() : null,
       state.view === 'local' ? api.storeHub.products() : null,
       state.view === 'local' ? api.storeHub.sales({ limit: 50 }) : null,
       // Always fetched: the tab shows how many parcels need the desk.
       api.storeHub.pickups(),
+      state.view === 'demand' ? api.storeHub.demand() : null,
     ]);
     const p = summary.platform;
     const l = summary.local;
@@ -237,6 +325,7 @@ export async function renderStoreHub({ billStat }) {
       ...[
         ['platform', 'Platform products', 'Affiliate cut', 'globe'],
         ['local', 'Our gym products', 'Direct sales', 'store'],
+        ['demand', 'Member demand', 'From the Diet tab', 'flame'],
         ['pickups', 'Store pickups', deskCount(pickups.items), 'package'],
       ].map(([key, label, sub, icon]) =>
         h(
@@ -289,7 +378,172 @@ export async function renderStoreHub({ billStat }) {
         ? platformView(summary, ledger.items)
         : state.view === 'pickups'
           ? pickupsView(pickups.items)
-          : localView(products.items, sales.items, l),
+          : state.view === 'demand'
+            ? demandView(demand)
+            : localView(products.items, sales.items, l),
+    );
+  }
+
+  /**
+   * What members log, scan and search in the Diet tab, as three jobs for the
+   * desk: packs to start stocking (with what they are worth), packs that are
+   * about to run out, and packs members asked the desk to keep for them.
+   */
+  function demandView({ shelf, restock, holds }) {
+    const refresh = () => draw().catch((err) => toast(err.message, 'error'));
+    const act = async (fn, message) => {
+      try {
+        await fn();
+        toast(message);
+        await refresh();
+      } catch (err) {
+        toast(err.message || 'Could not do that', 'error');
+      }
+    };
+    const head = shelf.headline;
+    const urgent = restock.filter((r) => r.status !== 'ok');
+    return h(
+      'div',
+      { class: 'grid', style: 'gap:16px' },
+      h(
+        'div',
+        { class: 'card hub-explainer hub-demand-hero' },
+        h('span', { class: 'hub-explainer-icon' }, renderIcon('flame', { size: 22, stroke: 2 })),
+        h(
+          'div',
+          {},
+          head
+            ? h(
+                'strong',
+                {},
+                `${plural(head.members, 'member')} logged ${listNames(head.names)} ${plural(head.logs, 'time')} in the last ${shelf.window_days} days`,
+                head.est_margin_month
+                  ? ` — stock ${head.count === 1 ? 'it' : `these ${head.count} items`} on your desk shelf for ${head.priced < head.count ? 'at least ' : ''}~${money(head.est_margin_month)}/mo extra margin.`
+                  : ` — ${head.count === 1 ? 'it is' : 'they are'} not on your desk shelf yet.`,
+              )
+            : h('strong', {}, 'Nothing your members track is missing from your shelf.'),
+          h(
+            'p',
+            { class: 'muted' },
+            `Counted from the packaged foods members log, scan and search in the Diet tab — numbers only, never who. Margin assumes ${shelf.assumptions.capture_pct}% of what they get through is bought at your desk, at ${shelf.assumptions.margin_pct}% of MRP.`,
+          ),
+        ),
+        holds.length
+          ? h('div', { class: 'hub-payout' }, h('small', {}, 'Held at the desk'), h('strong', {}, String(holds.length)), h('small', {}, holds.length === 1 ? 'member coming to collect' : 'members coming to collect'))
+          : null,
+      ),
+      holds.length
+        ? h(
+            'div',
+            { class: 'card bill-table' },
+            h(
+              'div',
+              { class: 'card-head', style: 'padding:14px 16px 0' },
+              h('h3', {}, renderIcon('bell', { size: 17 }), 'Keep these at the desk'),
+              h('span', { class: 'muted' }, 'Members asked from the Diet tab — each hold lasts a day.'),
+            ),
+            table(
+              [
+                { label: 'Member', render: (x) => h('div', {}, h('strong', {}, fullName(x)), h('div', { class: 'muted' }, [x.member_code, x.phone].filter(Boolean).join(' · '))) },
+                { label: 'Product', render: (x) => h('div', {}, h('strong', {}, `${x.quantity} × ${x.product_name}`), h('div', { class: 'muted' }, `${x.stock_quantity} on the shelf`)) },
+                { label: 'Held until', render: (x) => localTime(x.hold_until) },
+                { label: 'Value', align: 'right', render: (x) => money(x.price * x.quantity) },
+                {
+                  label: '',
+                  render: (x) =>
+                    h(
+                      'div',
+                      { class: 'row', style: 'gap:4px;justify-content:flex-end;flex-wrap:nowrap' },
+                      h('button', { class: 'btn sm primary', onclick: () => openCollectHold(x, refresh) }, 'Sell'),
+                      h('button', { class: 'btn sm ghost', onclick: () => act(() => api.storeHub.releaseHold(x.id), 'Hold released') }, 'Release'),
+                    ),
+                },
+              ],
+              holds,
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'card bill-table' },
+        h(
+          'div',
+          { class: 'card-head', style: 'padding:14px 16px 0' },
+          h('h3', {}, renderIcon('trendUp', { size: 17 }), 'High demand at your gym'),
+          h('span', { class: 'muted' }, 'Tracked by your members, not on your shelf yet'),
+        ),
+        table(
+          [
+            {
+              label: 'Pack',
+              render: (i) =>
+                h(
+                  'div',
+                  {},
+                  h('strong', {}, packTitle(i)),
+                  h('div', { class: 'muted' }, [i.pack_label, i.barcode ? `Barcode ${i.barcode}` : null].filter(Boolean).join(' · ') || '—'),
+                ),
+            },
+            { label: 'Members', align: 'right', render: (i) => h('strong', {}, String(i.members)) },
+            { label: 'Tracked', align: 'right', render: (i) => h('span', { title: `${i.logs} logs · ${i.scans} scans` }, String(i.logs + i.scans)) },
+            { label: 'Est. sales', align: 'right', render: (i) => `${i.est_units_month}/mo` },
+            {
+              label: 'Est. margin',
+              align: 'right',
+              render: (i) =>
+                i.est_margin_month
+                  ? h('strong', { class: 'hub-money-up' }, `~${money(i.est_margin_month)}/mo`)
+                  : h('span', { class: 'muted', title: 'No listing gives an MRP yet — set your price when you stock it' }, '—'),
+            },
+            { label: '', render: (i) => h('button', { class: 'btn sm primary', onclick: () => openStockForm(i, refresh) }, renderIcon('plus', { size: 14 }), 'Stock it') },
+          ],
+          shelf.items,
+          { empty: 'No packaged food your members track is missing from your shelf. As members log and scan packs in the Diet tab, the ones you don’t stock show up here.' },
+        ),
+      ),
+      h(
+        'div',
+        { class: 'card bill-table' },
+        h(
+          'div',
+          { class: 'card-head', style: 'padding:14px 16px 0' },
+          h('h3', {}, renderIcon('refreshCw', { size: 17 }), 'Smart restock'),
+          urgent.length ? iconBadge('amber', 'alert', `${urgent.length} to reorder`) : iconBadge('green', 'checkCircle', 'All stocked'),
+          h('span', { class: 'muted' }, 'From this week’s and this month’s sales, and what members log'),
+        ),
+        table(
+          [
+            { label: 'Product', render: (r) => h('div', {}, h('strong', {}, r.name), r.demand_members ? h('div', { class: 'muted' }, `${plural(r.demand_members, 'member')} log this`) : null) },
+            {
+              label: 'Left',
+              align: 'right',
+              render: (r) => h('span', {}, String(r.available), r.held ? h('small', { class: 'muted' }, ` +${r.held} held`) : null),
+            },
+            { label: 'Selling', align: 'right', render: (r) => (r.per_week ? `${r.per_week}/wk` : '—') },
+            { label: 'Runs out', render: (r) => (r.days_left === null ? '—' : r.days_left === 0 ? 'Today' : `In ${plural(r.days_left, 'day')}`) },
+            {
+              label: 'Status',
+              render: (r) => {
+                const [tone, icon, text] = RESTOCK_STATUS[r.status];
+                return iconBadge(tone, icon, text);
+              },
+            },
+            {
+              label: '',
+              render: (r) =>
+                r.reorder_qty
+                  ? h(
+                      'button',
+                      { class: 'btn sm', onclick: () => openRestockForm({ id: r.product_id, name: r.name, stock_quantity: r.stock_quantity }, refresh, { suggested: r.reorder_qty }) },
+                      `Order ${r.reorder_qty}`,
+                    )
+                  : null,
+            },
+          ],
+          restock,
+          { empty: 'Nothing on your shelf yet — stock a pack above, or add products under Our gym products.' },
+        ),
+      ),
     );
   }
 

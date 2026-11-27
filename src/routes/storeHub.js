@@ -10,6 +10,15 @@ import {
   tenantCommissionSummary,
 } from '../monetization.js';
 import { normaliseBarcode } from '../foodBarcode.js';
+import {
+  gymReplenishment,
+  gymShelfRecommendations,
+  listDeskHolds,
+  liveDeskHold,
+  markHoldCollected,
+  releaseDeskHold,
+  stockFromDemand,
+} from '../foodDemand.js';
 import { gymProductByBarcode, lookupGymBarcode } from '../productBarcode.js';
 import { parse, startOfMonth, today, toInt } from '../validate.js';
 
@@ -220,22 +229,28 @@ storeHubRoutes.get('/sales', (req, res) => {
   });
 });
 
+/** A function, not a constant: "today" is the gym's, and changes at midnight. */
+const saleFields = () => ({
+  product_id: { type: 'int', required: true, min: 1 },
+  quantity: { type: 'int', min: 1, max: 1000, default: 1 },
+  // Defaults to the shelf price; overridable for a one-off discount.
+  unit_price: { type: 'number', min: 0, max: 1000000 },
+  member_id: { type: 'int', min: 1 },
+  method: { type: 'enum', values: ['cash', 'card', 'upi', 'bank', 'online'], default: 'cash' },
+  sold_on: { type: 'date', default: today() },
+  note: { type: 'string', max: 300 },
+});
+
 /**
  * Rings up a sale and takes it off the shelf in one step. The stock check and
  * the decrement are one conditional UPDATE, so two desks selling the last
  * shaker at once cannot both succeed.
  */
 storeHubRoutes.post('/sales', (req, res) => {
-  const body = parse(req.body, {
-    product_id: { type: 'int', required: true, min: 1 },
-    quantity: { type: 'int', min: 1, max: 1000, default: 1 },
-    // Defaults to the shelf price; overridable for a one-off discount.
-    unit_price: { type: 'number', min: 0, max: 1000000 },
-    member_id: { type: 'int', min: 1 },
-    method: { type: 'enum', values: ['cash', 'card', 'upi', 'bank', 'online'], default: 'cash' },
-    sold_on: { type: 'date', default: today() },
-    note: { type: 'string', max: 300 },
-  });
+  res.status(201).json(recordDeskSale(parse(req.body, saleFields()), req.user.id));
+});
+
+function recordDeskSale(body, userId) {
   const product = get('SELECT * FROM gym_products WHERE id = ?', [body.product_id]);
   if (!product || !product.active) throw notFound('Product not found');
   if (body.member_id && !get('SELECT id FROM members WHERE id = ?', [body.member_id])) throw notFound('Member not found');
@@ -262,14 +277,54 @@ storeHubRoutes.post('/sales', (req, res) => {
         round2(unitPrice * body.quantity),
         body.method,
         body.sold_on,
-        req.user.id,
+        userId,
         body.note ?? null,
       ],
     ).lastInsertRowid;
   });
 
-  res.status(201).json({
+  return {
     sale: get('SELECT * FROM gym_product_sales WHERE id = ?', [saleId]),
     product: get('SELECT * FROM gym_products WHERE id = ?', [product.id]),
+  };
+}
+
+/* ── What members eat, against the shelf (src/foodDemand.js) ──────────── */
+
+/**
+ * The demand tab in one read: packs members track that the desk does not
+ * stock (with what they are worth), when what it does stock runs out, and
+ * what members asked the desk to keep for them.
+ */
+storeHubRoutes.get('/demand', (_req, res) => {
+  res.json({ shelf: gymShelfRecommendations(), restock: gymReplenishment(), holds: listDeskHolds() });
+});
+
+/** "Stock it": a recommended pack onto the shelf, details filled in. */
+storeHubRoutes.post('/demand/stock', async (req, res) => {
+  res.status(201).json(await stockFromDemand(req.body));
+});
+
+storeHubRoutes.get('/holds', (_req, res) => {
+  res.json({ items: listDeskHolds() });
+});
+
+/** The member came for it: one sale to them, and the hold is done. */
+storeHubRoutes.post('/holds/:id/collect', (req, res) => {
+  const hold = liveDeskHold(Number(req.params.id));
+  const { method, unit_price: unitPrice } = saleFields();
+  const body = parse(req.body ?? {}, { method, unit_price: unitPrice });
+  const result = tx(() => {
+    const sale = recordDeskSale(
+      { product_id: hold.product_id, quantity: hold.quantity, member_id: hold.member_id, method: body.method, unit_price: body.unit_price, sold_on: today(), note: 'Held from the Diet tab' },
+      req.user.id,
+    );
+    markHoldCollected(hold.id, sale.sale.id);
+    return sale;
   });
+  res.status(201).json(result);
+});
+
+storeHubRoutes.post('/holds/:id/release', (req, res) => {
+  res.json(releaseDeskHold(Number(req.params.id)));
 });

@@ -50,7 +50,8 @@ import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
 import { clearWidgets, refreshWidgets, setWidgetHandler } from '../widgets.js';
 import { payWithRazorpay } from '../razorpayCheckout.js';
 import { openMemberPayment, startMemberPayment } from '../upiPay.js';
-import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreState, renderLiveStore } from './portalStore.js';
+import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreState, queueStoreIntent, renderLiveStore } from './portalStore.js';
+import { machinePage, openMachineScanner } from './portalMachine.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
 import * as push from '../push.js';
 import * as sound from '../sound.js';
@@ -4159,6 +4160,289 @@ function planTicks(logDate) {
   };
 }
 
+/* ── Diet → store: "available near you" ──────────────────────────────── */
+
+/**
+ * When a pack a member searches, scans, opens or keeps logging is on a shelf
+ * near them, the food sheet says so in one quiet card: at the gym's front
+ * desk (keep one for me), and/or in the gym's store — "⚡ in 10 mins" when its
+ * shop does express. The server decides whether there is anything to say
+ * (src/foodDemand.js); this decides how often: a card closed with × stays
+ * away for that pack for a week, and the after-log card shows once a day.
+ */
+const shopKey = () => `gymbook.diet.shopSnooze${pathSlug ? `.${pathSlug}` : ''}.${memberSession.member?.id ?? 'anon'}`;
+function shopSnoozes() {
+  try {
+    return JSON.parse(localStorage.getItem(shopKey()) || '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+const matchKey = (match) => (match.store ? `p${match.store.product_id}` : match.desk ? `d${match.desk.product_id}` : `t${match.title}`);
+const shopSnoozed = (key) => (shopSnoozes()[key] ?? 0) > Date.now();
+function snoozeShop(key, ms) {
+  const all = shopSnoozes();
+  const now = Date.now();
+  for (const [k, until] of Object.entries(all)) if (until < now) delete all[k];
+  all[key] = now + ms;
+  try {
+    localStorage.setItem(shopKey(), JSON.stringify(all));
+  } catch {
+    // Storage blocked: the card simply comes back next time.
+  }
+}
+const DAY_MS = 86400000;
+
+/** Opens the Store tab from the food sheet; set by each portal instance. */
+let openStoreTab = null;
+
+function goToCart(offer, method) {
+  queueStoreIntent({ productId: offer.product_id, variantId: offer.variant_id, method });
+  closeModal();
+  if (openStoreTab) openStoreTab();
+  else toast('Added to your cart — open the Store tab to check out');
+}
+
+/** "Held at the desk until …" in the member's own words. */
+const heldUntil = (instant) =>
+  new Date(`${String(instant).replace(' ', 'T')}Z`).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** How the member's own supply is doing, in one line — or null. */
+function supplyLine(supply) {
+  if (!supply) return null;
+  if (supply.pct_used !== null && supply.pct_used !== undefined) {
+    const left = supply.days_left;
+    const when = left === null ? '' : left <= 0 ? ' — about to run out' : ` — runs out in ~${left} day${left === 1 ? '' : 's'}`;
+    return `Your ${supply.pack_label ?? 'pack'} from ${date(supply.bought_on)}: ~${supply.pct_used}% used${when}`;
+  }
+  if (supply.lasts_days) return `You log this ${supply.per_week}× a week — a ${supply.pack_label} pack lasts you ~${supply.lasts_days} days`;
+  if (supply.recurring) return `You log this ${supply.per_week}× a week`;
+  return null;
+}
+
+/**
+ * The card itself. `compact` for the search list, where it sits above
+ * results instead of on a food's own page.
+ */
+function shopMatchCard(match, { compact = false, onClose = null } = {}) {
+  const { desk, store } = match;
+  const express = store?.express;
+  const key = matchKey(match);
+  const card = h('div', { class: `qt-shop${express ? ' express' : ''}${compact ? ' compact' : ''}`, role: 'note' });
+
+  function paint() {
+    const headline = store
+      ? express
+        ? [`Available in ${express.eta_minutes} mins from ${store.seller_name ?? 'your gym’s store'}`, desk ? ' (or grab it at the front desk)' : '']
+        : [`In your gym’s store · ${store.delivery_eta}`, desk ? ' · or at the front desk' : '']
+      : ['At your gym’s front desk', desk.available ? ` · ${desk.available} left` : ''];
+    const title = store ? [store.brand && !store.title.toLowerCase().includes(store.brand.toLowerCase()) ? `${store.brand} ` : '', store.title].join('') : desk.name;
+    const price = store ? store.price : desk.price;
+    const supply = supplyLine(match.supply);
+
+    const actions = [];
+    if (store) {
+      actions.push(
+        h(
+          'button',
+          { class: `btn sm ${express ? 'primary' : ''} qt-shop-cta`, type: 'button', onclick: () => goToCart(store, express ? 'express' : 'delivery') },
+          renderIcon(express ? 'zap' : 'cart', { size: 15, stroke: 2.4 }),
+          express ? `Get it in ${express.eta_minutes} min` : 'Add to cart',
+        ),
+      );
+    }
+    if (desk) {
+      actions.push(
+        desk.hold_id
+          ? h(
+              'button',
+              {
+                class: 'btn sm ghost qt-shop-held',
+                type: 'button',
+                title: 'Let it go',
+                onclick: async (event) => {
+                  event.currentTarget.disabled = true;
+                  try {
+                    await api.portal.releaseDeskHold(desk.hold_id);
+                    desk.hold_id = null;
+                    desk.available += 1;
+                    toast('Hold cancelled');
+                  } catch (err) {
+                    toast(err.message || 'Could not cancel that', 'error');
+                  }
+                  paint();
+                },
+              },
+              renderIcon('check', { size: 15, stroke: 2.6 }),
+              'Kept for you at the desk',
+            )
+          : h(
+              'button',
+              {
+                class: `btn sm ${store ? 'ghost' : 'primary'}`,
+                type: 'button',
+                disabled: !desk.available,
+                onclick: async (event) => {
+                  event.currentTarget.disabled = true;
+                  try {
+                    const res = await api.portal.holdAtDesk(desk.product_id);
+                    desk.hold_id = res.hold.id;
+                    desk.available = Math.max(0, desk.available - res.hold.quantity);
+                    toast(`Kept at the front desk until ${heldUntil(res.hold.hold_until)} — pay when you pick it up`);
+                  } catch (err) {
+                    toast(err.message || 'Could not hold one for you', 'error');
+                  }
+                  paint();
+                },
+              },
+              renderIcon('building', { size: 15 }),
+              `Keep one at the desk · ${money(desk.price)}`,
+            ),
+      );
+    }
+
+    clear(card).append(
+      h(
+        'div',
+        { class: 'qt-shop-head' },
+        h('span', { class: 'qt-shop-mark' }, renderIcon(express ? 'zap' : store ? 'truck' : 'building', { size: 16, stroke: 2.4 })),
+        h('span', { class: 'qt-shop-headline' }, h('strong', {}, headline[0]), headline[1] ? h('span', {}, headline[1]) : null),
+        h(
+          'button',
+          {
+            class: 'qt-shop-close',
+            type: 'button',
+            'aria-label': 'Not now',
+            title: 'Not now — hide this for a week',
+            onclick: () => {
+              snoozeShop(key, 7 * DAY_MS);
+              card.remove();
+              onClose?.();
+            },
+          },
+          renderIcon('close', { size: 15 }),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'qt-shop-body' },
+        store?.image_url && !compact ? h('img', { class: 'qt-shop-img', src: store.image_url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null,
+        h(
+          'div',
+          { class: 'qt-shop-text' },
+          h('strong', {}, title),
+          h(
+            'span',
+            { class: 'qt-shop-price' },
+            store?.variant_label ? h('small', {}, `${store.variant_label} · `) : null,
+            money(price),
+            store && store.mrp > store.price ? h('s', {}, money(store.mrp)) : null,
+            express?.fee ? h('small', {}, ` + ${money(express.fee)} express`) : null,
+          ),
+          supply ? h('span', { class: 'qt-shop-supply' }, renderIcon('history', { size: 13 }), supply) : null,
+        ),
+      ),
+      h('div', { class: 'qt-shop-actions' }, ...actions),
+    );
+  }
+  paint();
+  return card;
+}
+
+/**
+ * Asks whether `params` (a food, barcode or search) is near the member and,
+ * if it is and has not been closed lately, fills `slot` with the card.
+ * `stillWanted` is checked once the answer is back: the member may have moved
+ * on to another food by then. Never throws — this is a courtesy.
+ */
+async function showShopMatch(slot, params, { stillWanted = () => true, compact = false, oncePerDay = false } = {}) {
+  try {
+    const { match } = await api.portal.shopMatch(params);
+    if (!match || !slot.isConnected || !stillWanted()) return null;
+    const key = matchKey(match);
+    if (shopSnoozed(key)) return null;
+    if (oncePerDay) snoozeShop(key, DAY_MS);
+    clear(slot).append(shopMatchCard(match, { compact }));
+    return match;
+  } catch {
+    return null;
+  }
+}
+
+/** The Diet tab's "close the protein gap" card: the best pick near them. */
+function gapPickCard(res, { onClose }) {
+  const pick = res.picks[0];
+  const others = res.picks.slice(1);
+  const channel = {
+    desk: ['building', 'At the front desk'],
+    express: ['zap', pick.eta ?? 'Delivery in 10 mins'],
+    delivery: ['truck', pick.eta ?? 'From the store'],
+  };
+  const [icon, where] = channel[pick.channel];
+  const card = h('section', { class: `portal-gap-card${pick.channel === 'express' ? ' express' : ''}` });
+  const act = () => {
+    if (pick.channel === 'desk') {
+      return h(
+        'button',
+        {
+          class: 'btn sm primary',
+          type: 'button',
+          disabled: Boolean(pick.hold_id),
+          onclick: async (event) => {
+            event.currentTarget.disabled = true;
+            try {
+              const held = await api.portal.holdAtDesk(pick.desk_product_id);
+              pick.hold_id = held.hold.id;
+              toast(`Kept at the front desk until ${heldUntil(held.hold.hold_until)}`);
+              paint();
+            } catch (err) {
+              toast(err.message || 'Could not hold one for you', 'error');
+              event.currentTarget.disabled = false;
+            }
+          },
+        },
+        pick.hold_id ? 'Kept for you' : 'Keep one at the desk',
+      );
+    }
+    return h(
+      'button',
+      { class: 'btn sm primary', type: 'button', onclick: () => goToCart(pick, pick.channel === 'express' ? 'express' : 'delivery') },
+      renderIcon(pick.channel === 'express' ? 'zap' : 'cart', { size: 15, stroke: 2.4 }),
+      pick.channel === 'express' ? 'Get it now' : 'Add to cart',
+    );
+  };
+  function paint() {
+    clear(card).append(
+      h(
+        'div',
+        { class: 'portal-gap-head' },
+        h('span', { class: 'portal-gap-mark' }, renderIcon('target', { size: 17, stroke: 2.2 })),
+        h('strong', {}, `${Math.round(res.protein_left)} g of protein to go today`),
+        h(
+          'button',
+          { class: 'qt-shop-close', type: 'button', 'aria-label': 'Not today', title: 'Not today', onclick: onClose },
+          renderIcon('close', { size: 15 }),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'portal-gap-body' },
+        h(
+          'div',
+          {},
+          h('strong', {}, pick.title),
+          h('small', {}, `${pick.protein_g} g protein ${pick.per} · ${money(pick.price)}`),
+          h('small', { class: 'portal-gap-where' }, renderIcon(icon, { size: 12, stroke: 2.4 }), where),
+          others.length ? h('small', { class: 'muted' }, `Also near you: ${others.map((o) => o.title).join(', ')}`) : null,
+        ),
+        act(),
+      ),
+    );
+  }
+  paint();
+  return card;
+}
+
 /**
  * Quick track: the one sheet every food goes in through — recents and
  * favourites for one-tap logging, the library, a barcode, numbers typed off a
@@ -4369,6 +4653,9 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
       if (currentView === 'list') paintList();
     }
     paintTrackedBar();
+    if (food.id && (food.barcode || food.brand)) {
+      showShopMatch(listShopSlot, { food_id: food.id, context: 'log' }, { oncePerDay: true });
+    }
   }
 
   async function quickAdd(item, button) {
@@ -4876,6 +5163,9 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
       const fresh = res.items.filter((f) => !known.has(f.id));
       foods = [...foods, ...fresh];
       if (query.trim() !== asked) return;
+      if (asked.length >= 4) {
+        showShopMatch(listShopSlot, { q: asked, context: 'search' }, { compact: true, stillWanted: () => query.trim() === asked });
+      }
       online.query = asked;
       online.status = res.online;
       online.results = res.remote;
@@ -4891,6 +5181,7 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
   let searchTimer = null;
   searchInput.addEventListener('input', () => {
     query = searchInput.value;
+    clear(listShopSlot);
     // Searching for something else entirely: no longer looking for the plan's food.
     if (!query.trim()) planPick = null;
     clearSearch.classList.toggle('hidden', !query);
@@ -4907,7 +5198,9 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
     searchInput.focus();
   });
 
-  const listPane = h('div', { class: 'qt-pane qt-pane-list' }, searchBox, tabRow, listBody);
+  // "Available near you" for what is being searched, above the results.
+  const listShopSlot = h('div', { class: 'qt-shop-slot' });
+  const listPane = h('div', { class: 'qt-pane qt-pane-list' }, searchBox, tabRow, listShopSlot, listBody);
 
   /* ── Detail view ── */
 
@@ -4984,6 +5277,12 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
     };
 
     const cta = h('button', { class: 'btn primary block qt-cta', type: 'button' });
+    const detailShopSlot = h('div', { class: 'qt-shop-slot' });
+    if (food.id && (food.barcode || food.brand)) {
+      showShopMatch(detailShopSlot, { food_id: food.id, context: from === 'scan' ? 'scan' : 'detail' }, {
+        stillWanted: () => currentView === 'detail' && detailPane.contains(detailShopSlot),
+      });
+    }
     onMealChange = () => {
       clear(cta).append(renderIcon('plus', { size: 17, stroke: 2.4 }), `Add to ${meal.label}`);
     };
@@ -5085,6 +5384,7 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
         presetButtons.length ? h('div', { class: 'qt-portions', role: 'group', 'aria-label': 'Quick amounts' }, ...presetButtons) : null,
       ),
       cta,
+      detailShopSlot,
     );
     setUnit(unit);
     show('detail');
@@ -5224,7 +5524,9 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
         showFood(res.food);
         return;
       }
-      scanResult.append(addProductForm(res));
+      const scanShopSlot = h('div', { class: 'qt-shop-slot' });
+      scanResult.append(scanShopSlot, addProductForm(res));
+      showShopMatch(scanShopSlot, { barcode: res.barcode, context: 'scan' }, { stillWanted: () => scanResult.contains(scanShopSlot) });
       scanAgain.classList.toggle('hidden', Boolean(cameraIssue));
     } catch (err) {
       scanStatus.textContent = err.message || 'Could not look that up';
@@ -6984,6 +7286,61 @@ function renderPortalApp(ctx, initialMe) {
     switchTab('workout');
   }
 
+  /* ── Machine QR stickers (portalMachine.js) ─────────────────────────── */
+
+  /** Only a gym has an equipment floor with stickers on it. */
+  const hasMachines = () => !isLibrary() && !isCoaching();
+
+  /** A machine's page, as a pushed screen: the demo, the member's last sets
+   * and best on each exercise, "add to workout" and "report a problem". */
+  function openMachine(id) {
+    const paint = () =>
+      openScreen({
+        title: 'Machine',
+        subtitle: 'From its QR sticker',
+        render: async () => {
+          const data = await api.portal.machine(id);
+          const session = activeSession.read();
+          const inSession = new Set((session?.exercises ?? []).map((e) => e.exercise_name.toLowerCase()));
+          return machinePage(data, {
+            weightLabel,
+            inWorkout: Boolean(session),
+            alreadyIn: (names) => names.some((n) => inSession.has(n.toLowerCase())),
+            onAdd: (exercise) => addMachineExercise(exercise, data.machine),
+            onReported: paint,
+          });
+        },
+      });
+    return paint();
+  }
+
+  /** "Add to workout" from a machine: into the running session, or a new
+   * one named after the machine when there is none. */
+  function addMachineExercise(exercise, machine) {
+    const entry = {
+      exercise_name: exercise.name,
+      muscle_group: exercise.muscle_group,
+      ...demoFields(exercise),
+      target_sets: 3,
+      target_reps: '',
+      rest_seconds: logTypeOf(exercise) === 'distance_duration' ? 0 : 90,
+      previous: exercise.previous ?? null,
+      last_session: exercise.last_session ?? null,
+      logged_weights: exercise.logged_weights ?? null,
+    };
+    const state = activeSession.read();
+    if (!state) {
+      startWorkoutSession({ name: machine.name, day: { exercises: [entry] } });
+      return;
+    }
+    state.exercises.push({ ...entry, sets: [{ set_type: 'normal', weight_display: '', weight_kg: 0, reps: '', completed: false }] });
+    activeSession.write(state);
+    toast(`${exercise.name} added to your workout`);
+    switchTab('workout');
+  }
+
+  const scanMachine = () => openMachineScanner({ onMachine: openMachine });
+
   /**
    * Where a home-screen widget's tap lands: the Diet tab, the food search over
    * it, the Workout tab, or — for Start — today's workout already logging,
@@ -8333,6 +8690,17 @@ function renderPortalApp(ctx, initialMe) {
     // keeps its caret. Rebuilt on every paint.
     let runningHolds = [];
 
+    // The close() of the set row swiped open on its Delete button, if any
+    // (see swipeToDelete). A tap anywhere outside that row closes it.
+    let openSetSwipe = null;
+    body.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (openSetSwipe && !event.target.closest('.portal-set-swipe.is-open')) openSetSwipe();
+      },
+      true,
+    );
+
     // A stopwatch is its banked seconds plus however long it has been running.
     // The start instant is persisted with the session, so a hold keeps timing
     // through a locked phone or a reload just as the session clock does.
@@ -8679,7 +9047,7 @@ function renderPortalApp(ctx, initialMe) {
         }
       }
 
-      return h(
+      const row = h(
         'div',
         {
           class: `portal-set-row${inputs.length === 1 ? ' is-single' : ''}${counted ? ' has-rpe' : ''}${set.completed ? ' completed' : ''}`,
@@ -8720,6 +9088,139 @@ function renderPortalApp(ctx, initialMe) {
           : null,
         suggestNode,
       );
+
+      // Like Hevy, swiping a set left reveals Delete; a long swipe deletes it
+      // outright. The last set stays, as on the set number's sheet.
+      if (exercise.sets.length < 2) return row;
+      return swipeToDelete(row, () => {
+        const at = exercise.sets.indexOf(set);
+        if (at < 0) return;
+        if (set.timer_started_at) stopHold(set);
+        exercise.sets.splice(at, 1);
+        persist();
+        paint();
+      });
+    }
+
+    /**
+     * Wraps a set row so it can be swiped left. Past DELETE_OPEN the row
+     * rests open on its Delete button; past half its width, letting go
+     * deletes. Only one row is open at a time, and a tap anywhere closes it.
+     */
+    function swipeToDelete(row, onDelete) {
+      const DELETE_OPEN = 88;
+      const action = h(
+        'button',
+        { class: 'portal-set-swipe-action', type: 'button', 'aria-label': 'Delete set', tabindex: '-1' },
+        renderIcon('trash', { size: 18, stroke: 2.2 }),
+        h('span', {}, 'Delete'),
+      );
+      const wrap = h('div', { class: 'portal-set-swipe' }, action, row);
+
+      let startX = 0;
+      let startY = 0;
+      let base = 0; // offset when the gesture began (0, or -DELETE_OPEN when open)
+      let offset = 0;
+      let tracking = false;
+      let swiping = false;
+      let pointerId = null;
+      let swallowClick = false;
+
+      const setOffset = (px, animate) => {
+        offset = px;
+        row.style.transition = animate ? 'transform 0.22s ease' : 'none';
+        row.style.transform = px ? `translateX(${px}px)` : '';
+        action.style.width = `${Math.max(0, -px)}px`;
+        action.style.transition = animate ? 'width 0.22s ease' : 'none';
+        wrap.classList.toggle('is-armed', -px > wrap.offsetWidth * 0.5);
+        wrap.classList.toggle('is-open', px < 0);
+      };
+      const close = () => {
+        setOffset(0, true);
+        if (openSetSwipe === close) openSetSwipe = null;
+      };
+      const remove = () => {
+        if (openSetSwipe === close) openSetSwipe = null;
+        const width = wrap.offsetWidth;
+        setOffset(-width, true);
+        wrap.style.height = `${wrap.offsetHeight}px`;
+        requestAnimationFrame(() => {
+          wrap.classList.add('is-removing');
+          wrap.style.height = '0px';
+        });
+        setTimeout(onDelete, 240);
+      };
+
+      action.addEventListener('click', (event) => {
+        event.stopPropagation();
+        remove();
+      });
+
+      row.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (openSetSwipe && openSetSwipe !== close) openSetSwipe();
+        tracking = true;
+        swiping = false;
+        pointerId = event.pointerId;
+        startX = event.clientX;
+        startY = event.clientY;
+        base = offset;
+      });
+      row.addEventListener('pointermove', (event) => {
+        if (!tracking || event.pointerId !== pointerId) return;
+        const dx = event.clientX - startX;
+        const dy = event.clientY - startY;
+        if (!swiping) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+            tracking = false; // a scroll, not a swipe
+            return;
+          }
+          if (Math.abs(dx) < 10) return;
+          swiping = true;
+          try {
+            row.setPointerCapture(pointerId);
+          } catch {
+            /* the pointer may already be gone */
+          }
+        }
+        // Rightwards past closed gets a little resistance instead of moving.
+        const next = base + dx;
+        setOffset(next > 0 ? Math.min(next / 4, 12) : next, false);
+      });
+      const end = (event) => {
+        if (!tracking || event.pointerId !== pointerId) return;
+        tracking = false;
+        if (!swiping) {
+          // A tap on an open row closes it rather than editing the set.
+          if (offset < 0) {
+            swallowClick = true;
+            close();
+          }
+          return;
+        }
+        swallowClick = true;
+        const width = wrap.offsetWidth;
+        if (-offset > width * 0.5) remove();
+        else if (-offset > DELETE_OPEN / 2) {
+          setOffset(-DELETE_OPEN, true);
+          openSetSwipe = close;
+        } else close();
+      };
+      row.addEventListener('pointerup', end);
+      row.addEventListener('pointercancel', end);
+      // A swipe that ended on an input or button isn't a tap on it.
+      row.addEventListener(
+        'click',
+        (event) => {
+          if (swallowClick) {
+            event.preventDefault();
+            event.stopPropagation();
+            swallowClick = false;
+          }
+        },
+        true,
+      );
+      return wrap;
     }
 
     /** This row's set from last session (see setRow), or null. */
@@ -9307,7 +9808,8 @@ function renderPortalApp(ctx, initialMe) {
               const last = exercise.sets[exercise.sets.length - 1];
               // A new set inherits the previous one's load: on a straight-sets
               // day that is what it will be, and it is one fewer thing to type.
-              // Sets are removed from the set number's sheet, as in Hevy.
+              // Sets are removed by swiping them left or from the set
+              // number's sheet, as in Hevy.
               exercise.sets.push({
                 set_type: 'normal',
                 weight_display: last?.weight_display ?? '',
@@ -9804,6 +10306,7 @@ function renderPortalApp(ctx, initialMe) {
 
     function paint() {
       runningHolds = [];
+      openSetSwipe = null;
       clear(body).append(
         // Hevy's layout: only the bar pins; the stats strip scrolls away, and
         // once it has the bar's title turns into the running clock.
@@ -9849,6 +10352,15 @@ function renderPortalApp(ctx, initialMe) {
           renderIcon('plus', { size: 20, stroke: 2.2 }),
           h('span', {}, 'Add Exercise'),
         ),
+        // At the machine already: its sticker adds what is done on it.
+        hasMachines()
+          ? h(
+              'button',
+              { class: 'portal-add-ex is-scan', type: 'button', onclick: scanMachine },
+              renderIcon('scan', { size: 20, stroke: 2.2 }),
+              h('span', {}, 'Scan Machine'),
+            )
+          : null,
         h('button', { class: 'portal-session-discard', type: 'button', onclick: confirmDiscard }, 'Discard Workout'),
         rest.node,
       );
@@ -12369,6 +12881,29 @@ function renderPortalApp(ctx, initialMe) {
 
     pinAfter(dates, body.querySelector('.portal-diet-hero'));
 
+    // Late in the day and well short on protein: one pack near them that
+    // closes the gap. Once a day at most — closing it is "not today".
+    const proteinLeft = Math.round(targets.target_protein_g - day.totals.protein_g);
+    const gapKey = `gap:${logDate}`;
+    if (logDate === today() && new Date().getHours() >= 15 && proteinLeft >= 20 && !shopSnoozed(gapKey)) {
+      const gapSlot = h('div', { class: 'portal-gap-slot' });
+      body.append(gapSlot);
+      api.portal
+        .gapPicks(proteinLeft)
+        .then((res) => {
+          if (!res.picks.length || !gapSlot.isConnected) return;
+          gapSlot.append(
+            gapPickCard(res, {
+              onClose: () => {
+                snoozeShop(gapKey, DAY_MS);
+                gapSlot.remove();
+              },
+            }),
+          );
+        })
+        .catch(() => {});
+    }
+
     const askCoach = () =>
       openCoachSheet({
         ...coachHandlers(),
@@ -14307,6 +14842,7 @@ function renderPortalApp(ctx, initialMe) {
     return body;
   }
 
+  openStoreTab = () => switchTab('store');
   const TAB_RENDERERS = {
     home: renderHomeTab,
     pass: renderPassTab,
@@ -14343,6 +14879,13 @@ function renderPortalApp(ctx, initialMe) {
       // Pass is not always a bottom tab (see buildTabs) so this is the one
       // spot on every screen that gets a member to their scannable code in a
       // single tap, matching the quick action on Home.
+      hasMachines()
+        ? h(
+            'button',
+            { class: 'portal-qr-btn', type: 'button', title: 'Scan a machine', 'aria-label': 'Scan a machine', onclick: scanMachine },
+            renderIcon('scan', { size: 20 }),
+          )
+        : null,
       h(
         'button',
         { class: 'portal-qr-btn', type: 'button', title: 'Show digital pass', 'aria-label': 'Show digital pass', onclick: () => switchTab('pass') },
@@ -14367,6 +14910,8 @@ function renderPortalApp(ctx, initialMe) {
   // put back to plain #/portal straight away — tabs never touch the hash, so a
   // reload would otherwise reopen the notification's screen forever after.
   const requested = window.location.hash.replace(/^#\/portal\/?/, '').split(/[/?]/)[0];
+  // A machine sticker read by the phone's own camera: #/portal/machine/<id>.
+  const machineLink = /^#\/portal\/machine\/(\d{1,9})/.exec(window.location.hash);
   if (requested) history.replaceState(null, '', `${window.location.pathname}${window.location.search}#/portal`);
   const reachable = new Set([...TABS.map((tab) => tab.key), 'pass', 'pay', 'schedule', ...(isCoaching() ? ['attendance', 'materials', 'fees', 'live'] : [])]);
   const restored = lastTab.get();
@@ -14414,14 +14959,18 @@ function renderPortalApp(ctx, initialMe) {
   });
   // A reload mid-rest that lands on another tab; the Workout tab disarms it.
   restAlarm.arm();
+  let firstPaint;
   if (widgetTarget && !openRequested) {
     openFromWidget(widgetTarget);
   } else {
-    switchTab(
+    firstPaint = switchTab(
       openRequested ? 'workout' : reachable.has(requested) ? requested : reachable.has(restored) ? restored : 'home',
     );
   }
   if (requested === 'notifications') openNotificationCenter();
+  // Over the first tab once it has painted, so Back lands on it — and so the
+  // tab finishing its load cannot paint over the machine.
+  if (machineLink && hasMachines()) Promise.resolve(firstPaint).then(() => openMachine(Number(machineLink[1])));
   if (requested === 'coach' && !isLibrary() && !isCoaching()) {
     coachStatus().then((s) => {
       if (s.enabled && content.isConnected) openCoachFromHome();

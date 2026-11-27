@@ -197,6 +197,59 @@ function migrate(handle) {
   ensure('platform_monetization_settings', 'coaching_delivery_eta', "TEXT NOT NULL DEFAULT 'Delivery in 3–5 days'");
   ensure('platform_monetization_settings', 'coaching_pickup_enabled', 'INTEGER NOT NULL DEFAULT 1');
   ensure('platform_monetization_settings', 'coaching_pickup_eta', "TEXT NOT NULL DEFAULT 'Ready at your institute in 3–5 days'");
+  // 10-minute express delivery (see createStoreCheckout): a shop the operator
+  // switches it on for — a dark store, or a partner close enough to its gyms —
+  // promises `express_eta_minutes` to the PIN codes it lists (none listed:
+  // anywhere it serves), for an optional fee that is the shop's. The shop can
+  // pause it itself when the rider is out or the counter is busy. An express
+  // order is a delivery with `express` set and the promise fixed on it.
+  ensure('store_sellers', 'express_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  ensure('store_sellers', 'express_eta_minutes', 'INTEGER NOT NULL DEFAULT 10');
+  ensure('store_sellers', 'express_fee', 'REAL NOT NULL DEFAULT 0');
+  ensure('store_sellers', 'express_pincodes', 'TEXT');
+  ensure('store_sellers', 'express_paused', 'INTEGER NOT NULL DEFAULT 0');
+  ensure('store_orders', 'express', 'INTEGER NOT NULL DEFAULT 0');
+  ensure('store_orders', 'express_fee', 'REAL NOT NULL DEFAULT 0');
+  ensure('store_orders', 'express_minutes', 'INTEGER');
+  // The clock starts when the member pays: paid_at + express_minutes.
+  ensure('store_orders', 'promised_by', 'TEXT');
+  // Diet-to-store demand (src/foodDemand.js): each gym's last 30 days of
+  // packaged foods logged and scanned, and of searches for packs, as counts —
+  // never a member — copied here from the gym's own file so partner shops and
+  // the operator can see demand across gyms without opening each one.
+  handle.exec(`
+    CREATE TABLE IF NOT EXISTS food_demand_rollup (
+      tenant_slug    TEXT NOT NULL,
+      item_key       TEXT NOT NULL,
+      barcode        TEXT,
+      name           TEXT,
+      brand          TEXT,
+      category       TEXT,
+      pack_size_g    REAL,
+      serving_size_g REAL,
+      members        INTEGER NOT NULL DEFAULT 0,
+      logs           INTEGER NOT NULL DEFAULT 0,
+      scans          INTEGER NOT NULL DEFAULT 0,
+      grams          REAL NOT NULL DEFAULT 0,
+      found          INTEGER NOT NULL DEFAULT 1,
+      PRIMARY KEY (tenant_slug, item_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_food_demand_rollup_barcode ON food_demand_rollup(barcode);
+    CREATE TABLE IF NOT EXISTS food_demand_queries (
+      tenant_slug TEXT NOT NULL,
+      query       TEXT NOT NULL,
+      members     INTEGER NOT NULL DEFAULT 0,
+      searches    INTEGER NOT NULL DEFAULT 0,
+      misses      INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (tenant_slug, query)
+    );
+    CREATE TABLE IF NOT EXISTS food_demand_refreshes (
+      tenant_slug    TEXT PRIMARY KEY,
+      refreshed_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      window_days    INTEGER NOT NULL,
+      active_members INTEGER NOT NULL DEFAULT 0
+    );
+  `);
   handle.exec(`
     CREATE INDEX IF NOT EXISTS idx_store_products_vertical ON store_products(vertical, active);
     CREATE INDEX IF NOT EXISTS idx_store_products_seller ON store_products(seller_id);
@@ -1157,7 +1210,32 @@ export function shopRates(seller, settings = monetizationSettings(), vertical = 
   };
 }
 
+/** Six-digit PIN codes out of whatever the operator typed between them. */
+export function parsePincodes(raw) {
+  return [...new Set(String(raw ?? '').split(/[^\d]+/).filter((p) => /^\d{6}$/.test(p)))];
+}
+
+/**
+ * A shop's 10-minute promise as members see it, or null when there is none
+ * right now: switched off by the operator, paused by the shop, or the shop
+ * itself inactive. `pincodes` empty means anywhere the shop delivers.
+ */
+export function expressFor(seller) {
+  if (!seller || !seller.active || !seller.express_enabled || seller.express_paused) return null;
+  const minutes = seller.express_eta_minutes || 10;
+  return {
+    eta_minutes: minutes,
+    eta: `Delivery in ${minutes} mins`,
+    fee: round2(seller.express_fee || 0),
+    pincodes: parsePincodes(seller.express_pincodes),
+    seller_name: seller.name,
+  };
+}
+
 /* ── Checkout ─────────────────────────────────────────────────────────── */
+
+/** What a member can pick at checkout: 'express' is a delivery, sooner. */
+export const CHECKOUT_METHODS = ['delivery', 'express', 'pickup'];
 
 function requireOnlinePayments() {
   if (!isRazorpayOrdersConfigured()) {
@@ -1308,20 +1386,30 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
   const settings = monetizationSettings();
   const store = storeSettings(vertical, settings);
   if (store.store_status !== 'live') throw badRequest('The store is not open yet');
-  if (!FULFILLMENT_METHODS.includes(method)) throw badRequest('Choose delivery or pickup', { method: 'is invalid' });
+  if (!CHECKOUT_METHODS.includes(method)) throw badRequest('Choose delivery, express or pickup', { method: 'is invalid' });
   if (method === 'pickup' && !store.pickup_enabled) throw badRequest(`Pickup at the ${placeOf(vertical).org} is not available right now`);
+  // Express is the gym's own shop delivering in minutes; only a shop with it
+  // switched on (and not paused) can promise that.
+  const express = method === 'express' ? expressFor(seller) : null;
+  if (method === 'express' && !express) throw badRequest('Express delivery is not available right now — pick standard delivery', { method: 'express unavailable' });
+  const fulfilment = method === 'express' ? 'delivery' : method;
   requireOnlinePayments();
 
   if (!Array.isArray(items) || !items.length) throw badRequest('Your cart is empty', { items: 'is required' });
   if (items.length > 20) throw badRequest('At most 20 different items per order', { items: 'at most 20' });
   // A pickup goes to the member's own gym, so it needs only who collects it.
-  const ship = parse(shipping, method === 'pickup' ? CONTACT_FIELDS : SHIPPING_FIELDS);
+  const ship = parse(shipping, fulfilment === 'pickup' ? CONTACT_FIELDS : SHIPPING_FIELDS);
   const phoneDigits = ship.phone.replace(/\D/g, '');
   if (phoneDigits.length < 10 || phoneDigits.length > 12) {
     throw badRequest('Enter a valid 10-digit phone number', { phone: 'must be a 10-digit number' });
   }
-  if (method === 'delivery' && !/^\d{6}$/.test(ship.pincode)) {
+  if (fulfilment === 'delivery' && !/^\d{6}$/.test(ship.pincode)) {
     throw badRequest('Enter a 6-digit PIN code', { pincode: 'must be 6 digits' });
+  }
+  if (express?.pincodes.length && !express.pincodes.includes(ship.pincode)) {
+    throw badRequest(`${express.seller_name} delivers in ${express.eta_minutes} minutes only near the gym — pick standard delivery for PIN ${ship.pincode}`, {
+      pincode: 'outside the express area',
+    });
   }
 
   const lines = items.map((raw, i) => {
@@ -1371,11 +1459,14 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
   // what is left for the shop once the gym's cut and the fee are taken.
   const sellerFeePct = rates.platform_fee_pct;
   const sellerFee = seller ? round2((subtotal * sellerFeePct) / 100) : null;
-  const sellerAmount = seller ? Math.max(0, round2(subtotal - commission - sellerFee)) : null;
+  // The express fee pays for the rider: the shop's, with no cut taken from it.
+  const expressFee = express?.fee ?? 0;
+  const total = round2(subtotal + expressFee);
+  const sellerAmount = seller ? round2(Math.max(0, round2(subtotal - commission - sellerFee)) + expressFee) : null;
   const code = orderCode(vertical);
 
   const order = await createOrder({
-    amount: subtotal,
+    amount: total,
     receipt: code,
     notes: { kind: 'store_order', tenant_slug: tenantSlug, member_id: String(member.id), order_code: code },
   });
@@ -1385,19 +1476,20 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
       `INSERT INTO store_orders
          (order_code, tenant_slug, member_id, member_name, subtotal, mrp_total, total_amount, commission_pct,
           commission_amount, razorpay_order_id, fulfillment_method, shipping_name, shipping_phone, shipping_address,
-          shipping_city, shipping_state, shipping_pincode, seller_id, seller_fee_pct, seller_fee_amount, seller_amount, vertical)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          shipping_city, shipping_state, shipping_pincode, seller_id, seller_fee_pct, seller_fee_amount, seller_amount, vertical,
+          express, express_fee, express_minutes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       code,
       tenantSlug,
       member.id,
       [member.first_name, member.last_name].filter(Boolean).join(' '),
       subtotal,
       mrpTotal,
-      subtotal,
+      total,
       commissionPct,
       commission,
       order.id,
-      method,
+      fulfilment,
       ship.name,
       ship.phone,
       ship.address ?? null,
@@ -1409,6 +1501,9 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
       sellerFee,
       sellerAmount,
       vertical,
+      express ? 1 : 0,
+      expressFee,
+      express?.eta_minutes ?? null,
     );
     const orderId = Number(info.lastInsertRowid);
     for (const l of lines) {
@@ -1424,7 +1519,7 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
 
   return {
     order: storeOrder(id),
-    checkout: checkoutPayload(order, { tenantSlug, member, description: `Order ${code}` }),
+    checkout: checkoutPayload(order, { tenantSlug, member, description: express ? `Express order ${code}` : `Order ${code}` }),
   };
 }
 
@@ -1447,7 +1542,8 @@ export function settleStorePayment({ razorpayOrderId, paymentId }) {
   const result = registryTx(() => {
     const claimed = exec(
       `UPDATE store_orders SET payment_status = 'paid', razorpay_payment_id = ?, paid_at = datetime('now'),
-              updated_at = datetime('now')
+              updated_at = datetime('now'),
+              promised_by = CASE WHEN express = 1 THEN datetime('now', '+' || COALESCE(express_minutes, 10) || ' minutes') END
        WHERE id = ? AND payment_status = 'pending'`,
       paymentId, order.id,
     ).changes;
@@ -1494,18 +1590,21 @@ function notifySellerNewOrder(order) {
       : `Deliver to ${order.shipping_name}, ${[order.shipping_address, order.shipping_city, order.shipping_pincode].filter(Boolean).join(', ')}`;
   sendEmail({
     to: seller.email,
-    subject: `New order ${order.order_code} · ₹${order.total_amount}`,
+    subject: `${order.express ? `⚡ EXPRESS (${order.express_minutes} min) ` : ''}New order ${order.order_code} · ₹${order.total_amount}`,
     text: [
       `Hi ${seller.name},`,
       '',
       `${order.member_name || (order.vertical === 'coaching' ? 'A student' : 'A member')} of ${gymName} just paid for order ${order.order_code}:`,
       ...lines,
       '',
+      order.express ? `Express: promised within ${order.express_minutes} minutes of payment.` : null,
       where,
       `Phone: ${order.shipping_phone}`,
       '',
       `You receive ₹${order.seller_amount} once it is delivered. Open your shop panel to pack it and add tracking.`,
-    ].join('\n'),
+    ]
+      .filter((line) => line !== null)
+      .join('\n'),
   }).catch((err) => console.error('[store] seller order email failed:', err.message));
 }
 
@@ -1557,7 +1656,9 @@ export function listStoreOrders({ status, tenantSlug, sellerId, vertical, limit 
   }
   const orders = many(
     `SELECT o.*, s.name AS seller_name FROM store_orders o LEFT JOIN store_sellers s ON s.id = o.seller_id
-     WHERE ${where.join(' AND ')} ORDER BY o.created_at DESC, o.id DESC LIMIT ?`,
+     WHERE ${where.join(' AND ')}
+     -- An express order still on its way is on a clock: it goes to the top.
+     ORDER BY (o.express = 1 AND o.fulfillment_status IN ('placed', 'packed', 'shipped')) DESC, o.created_at DESC, o.id DESC LIMIT ?`,
     ...params,
     Math.min(Number(limit) || 200, 500),
   );
@@ -1911,6 +2012,8 @@ export function storefront(tenantSlug) {
       pickup_enabled: Boolean(settings.pickup_enabled),
       pickup_eta: seller?.pickup_eta || settings.pickup_eta,
       gym_name: tenant?.gym_name || tenant?.display_name || `your ${placeOf(vertical).org}`,
+      // The gym's shop delivering in minutes, when it does right now.
+      express: expressFor(seller),
     },
     seller: seller ? { name: seller.name, city: seller.city, area: seller.area } : null,
     banners: live

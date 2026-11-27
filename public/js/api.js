@@ -636,6 +636,8 @@ export const api = {
     request('PATCH', `/platform/admin/store/products/${id}`, payload, { token: platformSession.token }),
   platformDeleteStoreProduct: (id) => request('DELETE', `/platform/admin/store/products/${id}`, undefined, { token: platformSession.token }),
   platformStoreOrders: (params) => request('GET', `/platform/admin/store/orders${query(params)}`, undefined, { token: platformSession.token }),
+  // What members across every gym track that no shelf sells yet (src/foodDemand.js).
+  platformStoreDemand: (params) => request('GET', `/platform/admin/store/demand${query(params)}`, undefined, { token: platformSession.token }),
   platformUpdateStoreOrder: (id, payload) => request('PATCH', `/platform/admin/store/orders/${id}`, payload, { token: platformSession.token }),
   platformCommissions: () => request('GET', '/platform/admin/commissions', undefined, { token: platformSession.token }),
   platformAddProductImage: (id, file) =>
@@ -691,6 +693,7 @@ export const api = {
   sellerPrimaryProductImage: (id, imageId) =>
     request('POST', `/seller/products/${id}/images/${imageId}/primary`, {}, { token: sellerSession.token }),
   sellerOrders: (params) => request('GET', `/seller/orders${query(params)}`, undefined, { token: sellerSession.token }),
+  sellerDemand: () => request('GET', '/seller/demand', undefined, { token: sellerSession.token }),
   sellerUpdateOrder: (id, payload) => request('PATCH', `/seller/orders/${id}`, payload, { token: sellerSession.token }),
 
   dashboard: () => request('GET', '/dashboard'),
@@ -814,6 +817,12 @@ export const api = {
   createEquipment: (payload) => request('POST', '/equipment', payload),
   updateEquipment: (id, payload) => request('PATCH', `/equipment/${id}`, payload),
   deleteEquipment: (id) => request('DELETE', `/equipment/${id}`),
+  equipmentExerciseOptions: (params) => request('GET', `/equipment/exercise-options${query(params)}`),
+  equipmentStickers: (ids) => request('GET', `/equipment/stickers${query({ ids: ids?.length ? ids.join(',') : undefined })}`),
+  equipmentUtilization: (params) => request('GET', `/equipment/utilization${query(params)}`),
+  equipmentIssues: (params) => request('GET', `/equipment/issues${query(params)}`),
+  updateEquipmentIssue: (id, payload) => request('PATCH', `/equipment/issues/${id}`, payload),
+  reportEquipmentIssue: (id, payload) => request('POST', `/equipment/${id}/issues`, payload),
 
   staff: (params) => request('GET', `/staff${query(params)}`),
   createStaff: (payload) => request('POST', '/staff', payload),
@@ -970,6 +979,12 @@ export const api = {
     pickups: () => request('GET', '/store-hub/pickups'),
     pickupReceived: (id) => request('POST', `/store-hub/pickups/${id}/received`, {}),
     pickupCollected: (id) => request('POST', `/store-hub/pickups/${id}/collected`, {}),
+    // Diet-to-store demand: what to stock, when to restock, what to hold.
+    demand: () => request('GET', '/store-hub/demand'),
+    stockFromDemand: (payload) => request('POST', '/store-hub/demand/stock', payload),
+    holds: () => request('GET', '/store-hub/holds'),
+    collectHold: (id, payload = {}) => request('POST', `/store-hub/holds/${id}/collect`, payload),
+    releaseHold: (id) => request('POST', `/store-hub/holds/${id}/release`, {}),
   },
 
   // Member self-service portal. `anonymous` on login: a stale member token
@@ -1018,6 +1033,9 @@ export const api = {
     personalRecords: () => request('GET', '/portal/workouts/prs', undefined, { member: true }),
     exercises: (params) => request('GET', `/portal/workouts/exercises${query(params)}`, undefined, { member: true }),
     exerciseHistory: (name) => request('GET', `/portal/workouts/exercise-history${query({ name })}`, undefined, { member: true }),
+    // A machine's QR sticker (src/routes/machines.js).
+    machine: (id) => request('GET', `/portal/machines/${id}`, undefined, { member: true }),
+    reportMachineIssue: (id, payload) => request('POST', `/portal/machines/${id}/issues`, payload, { member: true }),
     workoutStats: (range) => request('GET', `/portal/workouts/stats${query({ range })}`, undefined, { member: true }),
     mainExercises: () => request('GET', '/portal/workouts/stats/exercises', undefined, { member: true }),
     monthlyReport: (month) => request('GET', `/portal/workouts/stats/monthly${query({ month })}`, undefined, { member: true }),
@@ -1083,6 +1101,12 @@ export const api = {
     foodSearch: (params) => request('GET', `/portal/diets/food-search${query(params)}`, undefined, { member: true }),
     selectFood: (ref) => request('POST', '/portal/diets/food-search/select', { ref }, { member: true }),
     barcodeFood: (code) => request('GET', `/portal/diets/barcode/${encodeURIComponent(code)}`, undefined, { member: true }),
+    // "At the front desk" / "⚡ in 10 mins" for a food searched, scanned or logged.
+    shopMatch: (params) => request('GET', `/portal/diets/shop-match${query(params)}`, undefined, { member: true }),
+    gapPicks: (proteinLeft) => request('GET', `/portal/diets/gap-picks${query({ protein_left: proteinLeft })}`, undefined, { member: true }),
+    deskHolds: () => request('GET', '/portal/store/desk-holds', undefined, { member: true }),
+    holdAtDesk: (productId, quantity = 1) => request('POST', '/portal/store/desk-holds', { product_id: productId, quantity }, { member: true }),
+    releaseDeskHold: (id) => request('DELETE', `/portal/store/desk-holds/${id}`, undefined, { member: true }),
     addBarcodeFood: (payload) => request('POST', '/portal/diets/barcode-foods', payload, { member: true }),
     addFavoriteFood: (payload) => request('POST', '/portal/diets/favorites', payload, { member: true }),
     removeFavoriteFood: (id) => request('DELETE', `/portal/diets/favorites/${id}`, undefined, { member: true }),

@@ -227,6 +227,24 @@ const syncedWish = memberSynced('wishlist', 'store.wish');
  * awaited alongside the store itself, so the shop opens already current. */
 export const pullStoreState = () => Promise.all([syncedCart.pull(), syncedWish.pull()]);
 
+/** What the Diet tab asked the store to do when it next opens: the cart, on
+ * express if the shop does it. Module state, read once by renderLiveStore. */
+let pendingIntent = null;
+
+/**
+ * "Add to cart" from the Diet tab's pop-up: the pack goes into the member's
+ * (synced) cart now, and the store opens straight on the cart, with express
+ * picked when `method` asks for it and the gym's shop offers it.
+ */
+export function queueStoreIntent({ productId, variantId = null, quantity = 1, method = null }) {
+  const lines = (syncedCart.read() ?? []).filter((l) => l && Number.isInteger(l.quantity));
+  if (!lines.some((l) => l.product_id === productId && (l.variant_id ?? null) === (variantId ?? null))) {
+    lines.push({ product_id: productId, variant_id: variantId ?? null, quantity: Math.min(MAX_QTY, quantity) });
+  }
+  syncedCart.write(lines);
+  pendingIntent = { open: 'cart', method };
+}
+
 const priceOf = (product, variant) => ({
   price: variant ? variant.effective_price : product.price,
   mrp: variant ? variant.effective_mrp : product.mrp,
@@ -721,7 +739,7 @@ const SHIP_FIELDS = [
   ['pincode', 'PIN code', 'text', 'postal-code'],
 ];
 
-function shippingProblem(ship, method) {
+function shippingProblem(ship, method, express = null) {
   if (!ship.name || ship.name.trim().length < 2) return 'Add your name';
   const digits = String(ship.phone || '').replace(/\D/g, '');
   if (digits.length < 10 || digits.length > 12) return 'Add a 10-digit phone number';
@@ -729,8 +747,14 @@ function shippingProblem(ship, method) {
   if (!ship.address || ship.address.trim().length < 6) return 'Add the full delivery address';
   if (!ship.city || ship.city.trim().length < 2) return 'Add the city';
   if (!/^\d{6}$/.test(String(ship.pincode || '').trim())) return 'Add a 6-digit PIN code';
+  if (method === 'express' && express?.pincodes?.length && !express.pincodes.includes(String(ship.pincode).trim())) {
+    return `Express reaches PIN ${express.pincodes.join(', ')} only`;
+  }
   return null;
 }
+
+/** The fee an express order adds, or 0. */
+const expressFee = (ctx) => (ctx.method === 'express' ? ctx.store.delivery.express?.fee ?? 0 : 0);
 
 function openAddressSheet(ctx, { onSaved } = {}) {
   const draft = { ...ctx.ship };
@@ -808,9 +832,12 @@ function openMethodSheet(ctx) {
     body: h(
       'div',
       { class: 'bk-methods' },
+      d.express
+        ? option('express', 'zap', `Express from ${d.express.seller_name}`, `${d.express.eta}${d.express.fee ? ` · ${money(d.express.fee)} fee` : ' · no extra fee'}`)
+        : null,
       option('delivery', 'truck', 'Deliver to my address', d.eta),
       d.pickup_enabled ? option('pickup', 'building', `Pick up at ${d.gym_name}`, d.pickup_eta) : null,
-      ctx.method === 'delivery'
+      ctx.method !== 'pickup'
         ? h('button', { type: 'button', class: 'bk-link-btn', onclick: () => { closeModal(); openAddressSheet(ctx); } }, renderIcon('edit', { size: 15 }), 'Edit delivery address')
         : null,
     ),
@@ -1633,7 +1660,7 @@ function openCartPage(ctx) {
   const payBar = h('div', { class: 'bk-paybar' });
 
   async function pay(lines) {
-    const problem = shippingProblem(ctx.ship, ctx.method);
+    const problem = shippingProblem(ctx.ship, ctx.method, ctx.store.delivery.express);
     if (problem) {
       openAddressSheet(ctx, { onSaved: paint });
       return;
@@ -1683,13 +1710,16 @@ function openCartPage(ctx) {
     }
     const d = ctx.store.delivery;
     const buyable = lines.filter((l) => l.available);
-    const total = buyable.reduce((s, l) => s + l.total, 0);
+    const fee = expressFee(ctx);
+    const itemsTotal = buyable.reduce((s, l) => s + l.total, 0);
+    const total = itemsTotal + fee;
+    const express = ctx.method === 'express';
     const mrpTotal = buyable.reduce((s, l) => s + l.mrp * l.quantity, 0);
-    const saved = mrpTotal - total;
+    const saved = mrpTotal - itemsTotal;
     const pickup = ctx.method === 'pickup';
     const inCart = new Set(lines.map((l) => l.product_id));
     const suggestions = ctx.products.filter((p) => !inCart.has(p.id) && !soldOutOf(p)).slice(0, 8);
-    const missing = shippingProblem(ctx.ship, ctx.method);
+    const missing = shippingProblem(ctx.ship, ctx.method, d.express);
     const count = ctx.cart.count();
 
     fill(
@@ -1703,8 +1733,13 @@ function openCartPage(ctx) {
         h(
           'div',
           { class: 'bk-shipment-head' },
-          h('span', { class: 'bk-shipment-icon' }, renderIcon(pickup ? 'building' : 'clock', { size: 20, stroke: 2.2 })),
-          h('div', {}, h('strong', {}, pickup ? d.pickup_eta : d.eta), h('small', {}, `Shipment of ${count} item${count === 1 ? '' : 's'}`)),
+          h('span', { class: `bk-shipment-icon${express ? ' express' : ''}` }, renderIcon(pickup ? 'building' : express ? 'zap' : 'clock', { size: 20, stroke: 2.2 })),
+          h(
+            'div',
+            {},
+            h('strong', {}, pickup ? d.pickup_eta : express ? d.express.eta : d.eta),
+            h('small', {}, express ? `From ${d.express.seller_name} · ${count} item${count === 1 ? '' : 's'}` : `Shipment of ${count} item${count === 1 ? '' : 's'}`),
+          ),
         ),
         ...lines.map((line) =>
           h(
@@ -1740,25 +1775,26 @@ function openCartPage(ctx) {
           'dl',
           { class: 'bk-bill' },
           h('dt', {}, renderIcon('receipt', { size: 15 }), 'Items total', saved > 0 ? h('span', { class: 'bk-pill' }, `Saved ${money(saved)}`) : null),
-          h('dd', {}, saved > 0 ? h('s', {}, money(mrpTotal)) : null, money(total)),
-          h('dt', {}, renderIcon(pickup ? 'building' : 'truck', { size: 15 }), pickup ? words().pickup : 'Delivery charge'),
-          h('dd', { class: 'free' }, 'FREE'),
+          h('dd', {}, saved > 0 ? h('s', {}, money(mrpTotal)) : null, money(itemsTotal)),
+          h('dt', {}, renderIcon(pickup ? 'building' : express ? 'zap' : 'truck', { size: 15 }), pickup ? words().pickup : express ? 'Express delivery' : 'Delivery charge'),
+          fee > 0 ? h('dd', {}, money(fee)) : h('dd', { class: 'free' }, 'FREE'),
           h('dt', { class: 'grand' }, 'Grand total'),
           h('dd', { class: 'grand' }, money(total)),
         ),
       ),
-      d.pickup_enabled
+      d.pickup_enabled || d.express
         ? h(
             'section',
             { class: 'bk-card-block' },
             h('h3', {}, 'How do you want it?'),
             h(
               'div',
-              { class: 'bk-method-pair' },
+              { class: `bk-method-pair${d.express && d.pickup_enabled ? ' three' : ''}` },
               ...[
+                d.express ? ['express', 'zap', 'Express', `${d.express.eta_minutes} mins${d.express.fee ? ` · ${money(d.express.fee)}` : ''}`] : null,
                 ['delivery', 'truck', 'Delivery', d.eta],
-                ['pickup', 'building', words().pickup, d.pickup_eta],
-              ].map(([m, icon, label, sub]) =>
+                d.pickup_enabled ? ['pickup', 'building', words().pickup, d.pickup_eta] : null,
+              ].filter(Boolean).map(([m, icon, label, sub]) =>
                 h(
                   'button',
                   { type: 'button', class: `bk-method-tile${ctx.method === m ? ' selected' : ''}`, onclick: () => ctx.setMethod(m) },
@@ -1857,9 +1893,15 @@ export function renderLiveStore({ store, memberId }) {
     watchers: new Set(),
     onMethodChange: new Set(),
     wish: new Set((syncedWish.read() ?? []).filter((id) => products.some((p) => p.id === id))),
-    method: store.delivery.pickup_enabled && loadJson(methodKey, 'delivery') === 'pickup' ? 'pickup' : 'delivery',
+    method: (() => {
+      const saved = loadJson(methodKey, 'delivery');
+      if (saved === 'pickup' && store.delivery.pickup_enabled) return 'pickup';
+      if (saved === 'express' && store.delivery.express) return 'express';
+      return 'delivery';
+    })(),
     ship: { name: '', phone: '', address: '', city: '', state: '', pincode: '', ...defaults, ...(loadJson(addressKey, null) ?? {}) },
     etaShort() {
+      if (this.method === 'express' && store.delivery.express) return `${store.delivery.express.eta_minutes} mins`;
       const text = this.method === 'pickup' ? store.delivery.pickup_eta : store.delivery.eta;
       return text.replace(/^(?:delivery|delivered|ready at your (?:gym|institute))\s+(?:in\s+)?/i, '');
     },
@@ -1924,7 +1966,12 @@ export function renderLiveStore({ store, memberId }) {
     fill(
       where,
       h('span', { class: 'bk-where-pin' }, renderIcon(pickup ? 'building' : 'mapPin', { size: 20, stroke: 2.2 })),
-      h('span', { class: 'bk-where-text' }, h('small', {}, pickup ? 'Pick up at' : 'Deliver to'), h('strong', {}, place)),
+      h(
+        'span',
+        { class: 'bk-where-text' },
+        h('small', {}, pickup ? 'Pick up at' : ctx.method === 'express' ? `⚡ In ${store.delivery.express.eta_minutes} mins to` : 'Deliver to'),
+        h('strong', {}, place),
+      ),
       renderIcon('chevronDown', { size: 16, stroke: 2.4 }),
     );
   }
@@ -2144,5 +2191,17 @@ export function renderLiveStore({ store, memberId }) {
     ),
     cartBar(ctx),
   );
+
+  // Sent here from the Diet tab's pop-up: straight to the cart, on express
+  // when that is what was tapped and the shop still offers it.
+  const intent = pendingIntent;
+  pendingIntent = null;
+  if (intent?.open === 'cart') {
+    if (intent.method === 'express' && store.delivery.express) ctx.setMethod('express');
+    else if (intent.method === 'delivery' && ctx.method === 'express') ctx.setMethod('delivery');
+    requestAnimationFrame(() => {
+      if (root.isConnected) ctx.openCart();
+    });
+  }
   return root;
 }

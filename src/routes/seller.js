@@ -17,6 +17,7 @@ import {
   updateStoreOrder,
   updateStoreProduct,
 } from '../monetization.js';
+import { sellerDemandMap } from '../foodDemand.js';
 import { lookupStoreBarcode } from '../productBarcode.js';
 import { createLimiter } from '../rateLimit.js';
 import {
@@ -137,6 +138,14 @@ sellerRoutes.delete('/products/:id/images/:imageId', (req, res) => {
 
 sellerRoutes.post('/products/:id/images/:imageId/primary', (req, res) => {
   res.json(makeProductImagePrimary(Number(req.params.id), Number(req.params.imageId), { sellerId: sellerId(req) }));
+});
+
+/* ── What its gyms' members eat (src/foodDemand.js) ───────────────────── */
+
+/** The demand heatmap: packs members at each of its gyms log and scan,
+ * against its own shelf — counts only, never a member. */
+sellerRoutes.get('/demand', (req, res) => {
+  res.json(sellerDemandMap(sellerId(req)));
 });
 
 /* ── Its orders ───────────────────────────────────────────────────────── */

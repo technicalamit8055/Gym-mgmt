@@ -11,6 +11,7 @@ import { attachLiveGateway } from './coaching/liveGateway.js';
 import { pruneServerRecordings } from './coaching/recordings.js';
 import { warnOperatorIfLow } from './recordingStorage.js';
 import { sendCoachingFeeReminders } from './coaching/sweep.js';
+import { refreshDemandRollup } from './foodDemand.js';
 import { sweepPushNotifications } from './notifications.js';
 import { sweepStaffAlerts } from './staffAlerts.js';
 import { sendTrialFollowUps } from './trialPasses.js';
@@ -95,6 +96,16 @@ function sweepAutomatedMessages() {
             pruneServerRecordings();
           } catch (err) {
             console.error(`[recordings:${tenant.slug}] could not delete old recordings:`, err.message);
+          }
+          // Diet-to-store demand, copied to the registry for partner shops and
+          // the operator. Only on the platform: a single-gym install has no
+          // registry, and must not be made to grow one.
+          if (tenant.businessType !== 'coaching' && fs.existsSync(config.platformDbFile)) {
+            try {
+              refreshDemandRollup(tenant.slug);
+            } catch (err) {
+              console.error(`[demand:${tenant.slug}] could not refresh demand:`, err.message);
+            }
           }
         },
       );

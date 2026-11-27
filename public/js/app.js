@@ -162,7 +162,9 @@ function buildRoutes() {
     { pattern: /^\/members\/(\d+)$/, title: t('member'), view: renderMemberDetail },
     // The optional tail is where a staff alert lands: the "To confirm" queue,
     // or the memberships list filtered to last night's expiries.
-    { pattern: /^\/billing(?:\/(confirm|expired|expiring))?$/, title: t('memberships'), subtitle: 'Manage memberships, payments and invoices', view: renderBilling },
+    // `/billing/store/demand` is where a desk-hold alert lands: Store &
+    // Commissions, open on one of its views.
+    { pattern: /^\/billing(?:\/(confirm|expired|expiring)|\/(store)(?:\/(platform|local|demand|pickups))?)?$/, title: t('memberships'), subtitle: 'Manage memberships, payments and invoices', view: renderBilling },
     {
       pattern: /^\/plans$/,
       title: t('plans'),
@@ -238,7 +240,8 @@ function buildRoutes() {
       view: renderClasses,
     },
     { pattern: /^\/fitness-plans$/, title: 'Workout & Diet plans', view: renderFitnessPlans },
-    { pattern: /^\/equipment$/, title: 'Equipment', view: renderEquipment },
+    // /equipment/issues is where a broken-machine alert lands; /floor is the demand report.
+    { pattern: /^\/equipment(?:\/(issues|floor))?$/, title: 'Equipment', view: renderEquipment },
   ];
 }
 

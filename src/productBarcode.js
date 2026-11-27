@@ -219,6 +219,13 @@ function toGymProduct(s) {
   };
 }
 
+/** A gym-shelf category from a product's name — what a tracked food is filed
+ * under when it is stocked with no listing or label to say better. */
+export function guessGymCategory(text) {
+  if (/\b(drinks?|shakes?|juice|water|lassi|coffee|tea|soda|cola|rtd)\b|\d\s*ml\b/i.test(String(text ?? ''))) return 'drinks';
+  return GYM_CATEGORY[guessStoreCategory(text)] ?? 'other';
+}
+
 /** A scan at a gym's desk, against the gym's own shelf. Runs inside the
  * gym's database, like every other store-hub call. */
 export async function lookupGymBarcode(raw) {

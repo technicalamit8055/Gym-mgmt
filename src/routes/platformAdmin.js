@@ -45,6 +45,7 @@ import {
   updateCatalogFood,
 } from '../foodCatalog.js';
 import { all, closeDb, get, tenantStorage } from '../db.js';
+import { platformDemandPriorities } from '../foodDemand.js';
 import {
   clearNavBadge,
   clearNavBadgeImage,
@@ -1046,6 +1047,13 @@ platformAdminRoutes.get('/store/orders', (req, res) => {
 
 platformAdminRoutes.patch('/store/orders/:id', (req, res) => {
   res.json(updateStoreOrder(Number(req.params.id), req.body));
+});
+
+/** What to onboard next: packs and searches members across every gym track
+ * that no shelf sells yet (src/foodDemand.js). `?refresh=1` re-reads every
+ * gym now instead of using copies up to an hour old. */
+platformAdminRoutes.get('/store/demand', (req, res) => {
+  res.json(platformDemandPriorities({ force: req.query.refresh === '1' }));
 });
 
 /* ── Partner shops ─────────────────────────────────────────────────────── */

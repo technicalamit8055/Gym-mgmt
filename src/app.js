@@ -16,6 +16,7 @@ import { handleTlsAsk } from './routes/customDomains.js';
 import { dashboardRoutes } from './routes/dashboard.js';
 import { dietRoutes } from './routes/diets.js';
 import { equipmentRoutes } from './routes/equipment.js';
+import { equipmentPhotoRoutes, machineRoutes } from './routes/machines.js';
 import { exerciseMediaRoutes } from './routes/exerciseMedia.js';
 import { expenseRoutes } from './routes/expenses.js';
 import { fitnessAddonRoutes } from './routes/fitnessAddons.js';
@@ -168,6 +169,9 @@ export function createApp() {
   // Platform-wide exercise demos: not per-gym and nothing private, so it sits
   // out here with the other URLs an <img> has to be able to fetch.
   app.use('/api/exercise-media', exerciseMediaRoutes);
+  // Photos on broken-equipment reports, by unguessable token, so the staff
+  // push notification can show one (see src/floor.js).
+  app.use('/api/equipment-photos', equipmentPhotoRoutes);
   // Store product photos and banners: platform-wide, public, like the above.
   app.use('/api/store-media', storeMediaRoutes);
   // The partner shops' own panel. A shop belongs to no gym, so no gym's
@@ -196,6 +200,7 @@ export function createApp() {
   app.use('/api/portal/coaching', coachingPortalRoutes);
   // Paying a renewal, dues or a fee installment from the app (onlinePayments.js).
   app.use('/api/portal/pay', portalPayRoutes);
+  app.use('/api/portal/machines', machineRoutes);
   app.use('/api/portal', portalRoutes);
   app.use('/api/notifications', notificationRoutes);
   // The staff app's bell: every role's own alerts inbox and alert settings.
