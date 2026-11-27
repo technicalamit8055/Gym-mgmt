@@ -388,7 +388,7 @@ describe('Coach brief', () => {
       for (const date of ['2026-06-01', '2026-06-04', '2026-06-08', '2026-06-13']) {
         run("INSERT INTO workout_logs (member_id, workout_name, log_date, started_at) VALUES (?, 'W', ?, ?)", [id, date, `${date} 10:00:00`]);
       }
-      assert.deepEqual(weeklyConsistency(id, '2026-06-17'), { done: 0, goal: 2, weeks: 2, days_left: 5 });
+      assert.deepEqual(weeklyConsistency(id, '2026-06-17'), { done: 0, goal: 2, weeks: 2, days_left: 5, frozen: null, freezes_available: 0, workouts_total: 4 });
       assert.equal(weeklyConsistency(id, '2026-06-24').weeks, 0);
       assert.match(coachBrief(id, { on: '2026-06-17', now: '20:00' }).greeting, /Good evening/);
     });

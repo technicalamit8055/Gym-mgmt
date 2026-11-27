@@ -412,6 +412,16 @@ async function syncNativePush() {
   }
 }
 
+/** FCM data values are strings, so the check-in celebration arrives as JSON. */
+function parseCelebrate(raw) {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 if (hasNativePush) {
   // Only while the app is open — Android shows nothing itself then, as sw.js
   // stays silent for an open window, and the portal sounds and toasts it.
@@ -424,6 +434,7 @@ if (hasNativePush) {
       url: data.url,
       urgent: Number(data.urgent) || 0,
       unread: data.unread === '' || data.unread === undefined ? undefined : Number(data.unread),
+      celebrate: parseCelebrate(data.celebrate),
     };
     for (const fn of listeners) fn(notification, true);
   });

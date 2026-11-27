@@ -293,12 +293,38 @@ export async function renderCheckIn({ setActions }) {
                     : null,
                 )
               : null,
+            checkedOut ? null : doorMoment(result.celebration),
           ),
         ),
       ),
     );
-    toast(checkedOut ? `${visit.first_name} checked out` : `Welcome, ${visit.first_name}`);
+    const moment = !checkedOut && result.celebration;
+    toast(
+      checkedOut
+        ? `${visit.first_name} checked out`
+        : moment?.level === 'milestone'
+          ? `${visit.first_name}'s ${moment.milestone}th workout! Give them a shout-out 🏆`
+          : `Welcome, ${visit.first_name}`,
+    );
     refreshLists();
+  }
+
+  /** What the member's own app is celebrating right now (src/consistency.js),
+   * so the desk can say it too: a 50th workout, a week's goal, a streak. */
+  function doorMoment(celebration) {
+    if (!celebration || celebration.level === 'return') return null;
+    const streak = celebration.streak_weeks > 1 ? ` · ${celebration.streak_weeks}-week streak` : '';
+    const text =
+      celebration.level === 'milestone'
+        ? `🏆 ${celebration.milestone}th workout today${streak}`
+        : celebration.level === 'goal'
+          ? `🔥 Week goal hit (${celebration.week.done} of ${celebration.week.goal})${streak}`
+          : `Workout #${celebration.workout_number}${streak}`;
+    return h(
+      'div',
+      { style: 'margin-top:6px' },
+      h('span', { class: `badge ${celebration.level === 'visit' ? 'blue' : 'amber'}` }, text),
+    );
   }
 
   function showError(err) {

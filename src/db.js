@@ -2023,6 +2023,33 @@ const MIGRATIONS = [
     `);
     db.exec("CREATE INDEX IF NOT EXISTS idx_gym_holds_live ON gym_product_holds(status, product_id)");
   },
+
+  /* ----------------------------------------------- Consistency identity --- */
+  // Weekly streaks are worked out from the raw training days on every read
+  // (src/consistency.js); these hold the two things those days cannot tell.
+  // consistency_goals: the weekly goal in force from a given Monday, so a
+  // member who raises their goal is not re-judged on weeks already behind them.
+  // streak_freezes: weeks a member froze on purpose, and why.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS consistency_goals (
+        member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        week_start TEXT NOT NULL,
+        goal       INTEGER NOT NULL CHECK (goal BETWEEN 1 AND 7),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (member_id, week_start)
+      )
+    `);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS streak_freezes (
+        member_id  INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        week_start TEXT NOT NULL,
+        reason     TEXT NOT NULL CHECK (reason IN ('travel', 'illness', 'injury', 'other')),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (member_id, week_start)
+      )
+    `);
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

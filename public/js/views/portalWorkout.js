@@ -108,14 +108,16 @@ function weekStreak(logs) {
 }
 
 /** Monday to Sunday with the trained days filled in; a filled day opens what
- * was logged on it. `goal` is the plan's days a week, when there is a plan. */
-export function weekCard({ logs, goal, onOpenDay }) {
+ * was logged on it. `goal` is the plan's days a week, when there is a plan.
+ * `streak` is the server's weekly streak (src/consistency.js: check-ins count,
+ * freezes bridge a missed week); without one it is counted from these logs. */
+export function weekCard({ logs, goal, onOpenDay, streak: serverStreak }) {
   const now = today();
   const monday = weekStartOf(now);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const byDay = new Map(days.map((day) => [day, logs.filter((log) => log.log_date === day)]));
   const done = days.reduce((sum, day) => sum + byDay.get(day).length, 0);
-  const streak = weekStreak(logs);
+  const streak = Number.isFinite(serverStreak) ? serverStreak : weekStreak(logs);
 
   let line = plural(done, 'workout');
   if (goal) line = done >= goal ? `Goal reached · ${plural(done, 'workout')}` : `${done} of ${plural(goal, 'workout')}`;

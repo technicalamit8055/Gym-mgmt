@@ -222,6 +222,10 @@ describe('sound trigger API integrity', () => {
       ['playFoodRemoved', () => sound.playFoodRemoved(), 1],
       ['playWaterLogged', () => sound.playWaterLogged(), 1],
       ['playTargetReached', () => sound.playTargetReached(), 3],
+      ['playCheckIn(visit)', () => sound.playCheckIn('visit'), 2],
+      ['playCheckIn(goal)', () => sound.playCheckIn('goal'), 4],
+      ['playCheckIn(milestone)', () => sound.playCheckIn('milestone'), 9],
+      ['playCheckIn(return)', () => sound.playCheckIn('return'), 1],
     ];
 
     for (const [label, fn, expected] of cases) {
@@ -263,6 +267,9 @@ describe('sound trigger API integrity', () => {
         'waterLogged',
         'targetReached',
         'notification',
+        'checkIn',
+        'checkInGoal',
+        'checkInMilestone',
       ]),
     );
   });

@@ -1018,6 +1018,13 @@ export const api = {
     cancelBooking: (id) => request('DELETE', `/portal/classes/bookings/${id}`, undefined, { member: true }),
     payments: (params) => request('GET', `/portal/payments${query(params)}`, undefined, { member: true }),
     attendance: (params) => request('GET', `/portal/attendance${query(params)}`, undefined, { member: true }),
+    // Weekly streak, streak freezes and milestone rings (src/consistency.js).
+    consistency: () => request('GET', '/portal/consistency', undefined, { member: true }),
+    setWeeklyGoal: (goal) => request('PUT', '/portal/consistency/goal', { goal }, { member: true }),
+    freezeWeek: (reason) => request('POST', '/portal/consistency/freeze', { reason }, { member: true }),
+    unfreezeWeek: () => request('DELETE', '/portal/consistency/freeze', undefined, { member: true }),
+    // The open Pass screen's poll for its scan at the door.
+    checkinPulse: (after) => request('GET', `/portal/consistency/checkin${query(after === undefined ? {} : { after })}`, undefined, { member: true }),
     plans: () => request('GET', '/portal/plans', undefined, { member: true }),
 
     // Diet & workout tracking. fitnessStatus() is the only one of these that

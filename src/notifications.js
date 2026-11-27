@@ -415,6 +415,36 @@ export function notifyMember(memberId, { category, title, body, screen, dedupeKe
   );
 }
 
+/**
+ * A push with no row in the notification center: for news that is only news
+ * in the moment, like "you're in" at the door. A member who trains five days a
+ * week would otherwise find their inbox full of check-ins.
+ *
+ * `celebrate` rides along to the app (sw.js passes the payload to any open
+ * window), which plays its own sound, buzz and confetti in place of the
+ * generic chime.
+ */
+export function pushOnlyToMember(memberId, { category, title, body, screen, tag, ttl = 15 * 60, urgency = 'high', celebrate = null }) {
+  const prefs = preferencesFor(memberId);
+  const prefKey = CATEGORY_PREFERENCE[category];
+  if (prefKey && !prefs[prefKey]) return Promise.resolve({ skipped: 'preference', devices: 0, delivered: 0, failed: 0 });
+  const subs = all('SELECT * FROM push_subscriptions WHERE member_id = ?', [memberId]);
+  if (!subs.length) return Promise.resolve({ devices: 0, delivered: 0, failed: 0 });
+  const unread = unreadCount(memberId);
+  const brand = branding();
+  const notification = { id: null, category, title, body, screen, tag: tag || category };
+  return track(
+    (async () => {
+      const result = await pushToSubscriptions(
+        subs,
+        (sub) => ({ ...payloadFor(notification, prefs, { unread, sub, brand }), ...(celebrate ? { celebrate } : {}) }),
+        () => ({ ttl, urgency, topic: tag }),
+      );
+      return { devices: subs.length, ...result };
+    })(),
+  );
+}
+
 /* --------------------------------------------------------- announcements */
 
 /**

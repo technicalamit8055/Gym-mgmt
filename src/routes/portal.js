@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { issueMemberToken, requireMemberAuth } from '../auth.js';
 import { config, DEFAULT_TENANT_SLUG } from '../config.js';
 import { ATTENDANCE_SELECT, publicVisit } from '../checkin.js';
+import { checkInCelebration, consistencySummary, FREEZE_REASONS, freezeThisWeek, noteGoal, setWeeklyGoal, unfreezeThisWeek } from '../consistency.js';
 import { all, get, getBusinessType, run, tx } from '../db.js';
 import { HttpError, badRequest, conflict, notFound, paymentRequired, tooManyRequests, unauthorized } from '../errors.js';
 import {
@@ -597,6 +598,8 @@ portalRoutes.get('/me', requireMemberAuth, (req, res) => {
       total_visits: member.visit_count,
       streak_days: attendanceStreak(member.id),
     },
+    // Weekly streak, freezes and milestone rings — a gym's, not a library's.
+    consistency: getBusinessType() === 'gym' ? consistencySummary(member.id) : null,
     vertical: getBusinessType(),
     // Which Store screen and which add-on paywall to draw — the operator's
     // switches, already downgraded where online payments are not set up.
@@ -778,6 +781,53 @@ portalRoutes.get('/attendance', requireMemberAuth, (req, res) => {
       limit,
     ]).map(publicVisit),
     streak_days: attendanceStreak(req.member.id),
+  });
+});
+
+/* ── Consistency: weekly streak, freezes, milestone rings ─────────────── */
+
+/** Gyms only: a library sitting or a coaching class is not a workout. */
+function requireGym(_req, _res, next) {
+  if (getBusinessType() !== 'gym') throw notFound('Not available here');
+  next();
+}
+
+portalRoutes.get('/consistency', requireMemberAuth, requireGym, (req, res) => {
+  res.json({ consistency: consistencySummary(req.member.id), freeze_reasons: FREEZE_REASONS });
+});
+
+portalRoutes.put('/consistency/goal', requireMemberAuth, requireGym, (req, res) => {
+  const body = parse(req.body, { goal: { type: 'int', min: 1, max: 7, required: true } });
+  res.json({ consistency: setWeeklyGoal(req.member.id, body.goal) });
+});
+
+portalRoutes.post('/consistency/freeze', requireMemberAuth, requireGym, (req, res) => {
+  const body = parse(req.body, { reason: { type: 'enum', values: FREEZE_REASONS, required: true } });
+  res.json({ consistency: freezeThisWeek(req.member.id, body.reason) });
+});
+
+portalRoutes.delete('/consistency/freeze', requireMemberAuth, requireGym, (req, res) => {
+  res.json({ consistency: unfreezeThisWeek(req.member.id) });
+});
+
+/**
+ * The open Pass screen's ear at the door: polled every few seconds while the
+ * QR is up, so the phone celebrates the scan even with notifications off.
+ * `after` is the newest visit id the screen already knows; the first call
+ * sends none and just learns it. A visit only counts if it opened in the last
+ * few minutes, so reopening the app hours later never replays a celebration.
+ */
+portalRoutes.get('/consistency/checkin', requireMemberAuth, requireGym, (req, res) => {
+  const latest = get(
+    `SELECT id, check_out, check_in > datetime('now', '-5 minutes') AS fresh
+     FROM attendance WHERE member_id = ? ORDER BY id DESC LIMIT 1`,
+    [req.member.id],
+  );
+  const after = toInt(req.query.after, 0);
+  const isNew = Boolean(latest && req.query.after !== undefined && latest.id > after && latest.fresh && !latest.check_out);
+  res.json({
+    latest_visit_id: latest?.id ?? 0,
+    celebration: isNew ? { visit_id: latest.id, ...checkInCelebration(req.member.id) } : null,
   });
 });
 
@@ -2636,6 +2686,10 @@ portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
   if (columns.use_own_targets && !ownCalories) {
     throw badRequest('Set a daily calorie target before switching to your own', { target_calories: 'is required' });
   }
+
+  // training_days is also the weekly streak goal: keep the old one for the
+  // weeks already behind them (src/consistency.js).
+  if ('training_days' in columns && getBusinessType() === 'gym') noteGoal(memberId);
 
   tx(() => {
     // Explicit rather than the column default: a database created while the

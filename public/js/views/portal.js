@@ -28,7 +28,6 @@ import {
 import { artIcon } from '../artIcons.js';
 import { cameraProblem, startBarcodeScan } from '../barcodeScanner.js';
 import { coachStatus, openCoachSheet, openPlanGenerator, resetCoachThread } from '../coach.js';
-import { weekDots } from '../coachPanels.js';
 import { askLiveWorkoutPermission, setLiveWorkoutHandler, syncLiveWorkout } from '../liveWorkout.js';
 import {
   HEALTH_CONNECT,
@@ -52,6 +51,7 @@ import { payWithRazorpay } from '../razorpayCheckout.js';
 import { openMemberPayment, startMemberPayment } from '../upiPay.js';
 import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreState, queueStoreIntent, renderLiveStore } from './portalStore.js';
 import { machinePage, openMachineScanner } from './portalMachine.js';
+import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
 import * as push from '../push.js';
 import * as sound from '../sound.js';
@@ -7664,10 +7664,15 @@ function renderPortalApp(ctx, initialMe) {
       quickAction('support', 'Support', openSupportModal, 'blue'),
     );
 
+    // A gym counts its streak in weeks against the member's own goal (see
+    // portalConsistency.js); a library keeps its days in a row.
+    const consistency = me.consistency;
     const statsRow = h(
       'div',
       { class: 'portal-stat-row' },
-      miniStat(isLibrary() ? 'activity' : 'flame', me.stats.streak_days, `Day${me.stats.streak_days === 1 ? '' : 's'} streak`, 'green'),
+      consistency
+        ? miniStat('flame', consistency.streak_weeks, `Week${consistency.streak_weeks === 1 ? '' : 's'} streak`, 'green')
+        : miniStat(isLibrary() ? 'activity' : 'flame', me.stats.streak_days, `Day${me.stats.streak_days === 1 ? '' : 's'} streak`, 'green'),
       miniStat(isLibrary() ? 'seats' : 'weight', me.stats.visits_this_month, `${isLibrary() ? 'Sittings' : 'Workouts'} this month`, 'purple'),
       miniStat('trendUp', me.stats.total_visits, 'Total visits', 'orange'),
     );
@@ -7696,6 +7701,7 @@ function renderPortalApp(ctx, initialMe) {
       installPrimerSlot(),
       coachHomeCard(),
       quickActions,
+      consistencyCard(consistency, () => openConsistencySheet(me.consistency, { onChange: updateConsistency })),
       todaysFocus,
       activityCard,
       statsRow,
@@ -7793,7 +7799,27 @@ function renderPortalApp(ctx, initialMe) {
     paintTick();
     tickInterval = setInterval(paintTick, 1000);
 
+    // The phone is in their hand at the door: celebrate the scan the moment
+    // it lands, notifications on or off.
+    if (me.consistency) registerCleanup(startCheckinPulse(onDoorCheckIn));
+
     return body;
+  }
+
+  /** Keeps Home's streak card in step after the sheet or a check-in changed it. */
+  function updateConsistency(next) {
+    if (!next) return;
+    me = { ...me, consistency: next };
+    if (active === 'home' && !screenOpen) refreshTab('home');
+  }
+
+  /** A scan at the door went through: celebrate it, then refresh the streak. */
+  function onDoorCheckIn(celebration) {
+    celebrateCheckIn(celebration);
+    api.portal
+      .consistency()
+      .then((res) => updateConsistency(res.consistency))
+      .catch(() => {});
   }
 
   /* ---------------------------------------------------------- Schedule tab */
@@ -10719,7 +10745,7 @@ function renderPortalApp(ctx, initialMe) {
       append(clear(body), [
         h(
           'div',
-          { class: 'portal-session-bar' },
+          { class: 'portal-session-bar portal-pe-bar pin-top' },
           h(
             'div',
             { class: 'portal-session-row' },
@@ -11222,7 +11248,7 @@ function renderPortalApp(ctx, initialMe) {
         },
       }),
     );
-    if (plan || logs.length) body.append(weekCard({ logs, goal: plan?.days.length ?? 0, onOpenDay: openDay }));
+    if (plan || logs.length) body.append(weekCard({ logs, goal: plan?.days.length ?? 0, onOpenDay: openDay, streak: me.consistency?.streak_weeks }));
 
     if (current.today_day) {
       body.append(
@@ -13403,6 +13429,8 @@ function renderPortalApp(ctx, initialMe) {
       .coachBrief()
       .then(({ brief }) => {
         const insight = brief.insights[0];
+        const { done, goal } = brief.week;
+        const weekPct = goal > 0 ? Math.min(100, Math.round((done / goal) * 100)) : 0;
         slot.replaceChildren(
           h(
             'section',
@@ -13413,11 +13441,32 @@ function renderPortalApp(ctx, initialMe) {
               h(
                 'span',
                 { class: 'coach-home-face' },
-                renderIcon('sparkle', { size: 20, stroke: 2 }),
-                h('img', { src: '/images/coach/coach-avatar.webp', alt: '', decoding: 'async', onerror: (e) => e.currentTarget.remove() }),
+                h(
+                  'span',
+                  { class: 'coach-home-face-in' },
+                  renderIcon('sparkle', { size: 20, stroke: 2 }),
+                  h('img', { src: '/images/coach/coach-avatar.webp', alt: '', decoding: 'async', onerror: (e) => e.currentTarget.remove() }),
+                ),
+                h('i', { class: 'coach-home-live', 'aria-hidden': 'true' }),
               ),
-              h('div', { class: 'coach-home-text' }, h('strong', {}, 'Your coach'), h('p', {}, brief.headline)),
-              weekDots(brief.week),
+              h(
+                'div',
+                { class: 'coach-home-text' },
+                h(
+                  'div',
+                  { class: 'coach-home-name' },
+                  h('strong', {}, 'AI Coach'),
+                  h('span', { class: 'coach-home-tag' }, renderIcon('sparkle', { size: 11, stroke: 2.4 }), 'Personal'),
+                ),
+                h('p', {}, brief.headline),
+              ),
+              // This week as a ring: workouts done against the member's own number.
+              h(
+                'div',
+                { class: 'coach-home-week', style: `--p: ${weekPct}`, role: 'img', 'aria-label': `${done} of ${goal} workouts this week` },
+                h('strong', {}, `${done}/${goal}`),
+                h('small', {}, 'week'),
+              ),
             ),
             insight
               ? h(
@@ -13431,7 +13480,12 @@ function renderPortalApp(ctx, initialMe) {
             h(
               'div',
               { class: 'coach-home-ask' },
-              h('button', { class: 'coach-home-box', type: 'button', onclick: () => openCoachFromHome() }, 'Ask your coach anything…'),
+              h(
+                'button',
+                { class: 'coach-home-box', type: 'button', onclick: () => openCoachFromHome() },
+                renderIcon('sparkle', { size: 18, stroke: 2.2 }),
+                h('span', {}, 'Ask your coach anything…'),
+              ),
               h(
                 'button',
                 { class: 'coach-home-scan', type: 'button', 'aria-label': 'Scan a meal', title: 'Scan a meal', onclick: () => openCoachFromHome({ scan: true }) },
@@ -13600,6 +13654,12 @@ function renderPortalApp(ctx, initialMe) {
 
   detachPushListener?.();
   detachPushListener = push.onPushMessage((notification, foreground) => {
+    if (notification.celebrate) {
+      // A check-in push has no notification-center row, so the count stands.
+      if (Number.isFinite(notification.unread)) setUnread(notification.unread);
+      if (foreground) onDoorCheckIn({ ...notification.celebrate, title: notification.title, body: notification.body });
+      return;
+    }
     setUnread(Number.isFinite(notification.unread) ? notification.unread : unread + 1);
     if (!foreground) return;
     // sw.js left the system notification silent because the app is on
@@ -14876,9 +14936,6 @@ function renderPortalApp(ctx, initialMe) {
     h(
       'div',
       { class: 'portal-topbar-actions' },
-      // Pass is not always a bottom tab (see buildTabs) so this is the one
-      // spot on every screen that gets a member to their scannable code in a
-      // single tap, matching the quick action on Home.
       hasMachines()
         ? h(
             'button',
@@ -14886,11 +14943,6 @@ function renderPortalApp(ctx, initialMe) {
             renderIcon('scan', { size: 20 }),
           )
         : null,
-      h(
-        'button',
-        { class: 'portal-qr-btn', type: 'button', title: 'Show digital pass', 'aria-label': 'Show digital pass', onclick: () => switchTab('pass') },
-        renderIcon('qrCode', { size: 20 }),
-      ),
       h(
         'button',
         {

@@ -4,6 +4,7 @@ import { gymNowTime } from './clock.js';
 import { effectiveDietTargets, nutritionProfile } from './nutrition.js';
 import { mainExercises } from './workoutStats.js';
 import { addDays, today } from './validate.js';
+import { consistencySummary } from './consistency.js';
 
 /**
  * The coach's daily brief: what the member should know and do today, worked
@@ -76,29 +77,22 @@ export function nextPlanDay(memberId) {
   };
 }
 
-/** The Monday of a date's week. */
-function weekStart(date) {
-  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return addDays(date, -((weekday + 6) % 7));
-}
-
 /** How many of this week's training days are done, and for how many weeks in a
  * row they reached their own number. This week only adds to the run once it is
- * reached — it never breaks it while there are days left. */
+ * reached — it never breaks it while there are days left. A week covered by a
+ * streak freeze keeps the run going (see src/consistency.js, which this reads
+ * so the coach and the streak card can never disagree). */
 export function weeklyConsistency(memberId, on = today()) {
-  const goal = Math.min(7, Math.max(1, Number(nutritionProfile(memberId).training_days) || 3));
-  const thisWeek = weekStart(on);
-  const days = all('SELECT DISTINCT log_date FROM workout_logs WHERE member_id = ? AND log_date >= ? AND log_date <= ?', [
-    memberId,
-    addDays(thisWeek, -7 * 52),
-    on,
-  ]);
-  const perWeek = new Map();
-  for (const { log_date: date } of days) perWeek.set(weekStart(date), (perWeek.get(weekStart(date)) ?? 0) + 1);
-  const done = perWeek.get(thisWeek) ?? 0;
-  let weeks = done >= goal ? 1 : 0;
-  for (let week = addDays(thisWeek, -7); (perWeek.get(week) ?? 0) >= goal; week = addDays(week, -7)) weeks += 1;
-  return { done, goal, weeks, days_left: 7 - daysBetween(thisWeek, on) };
+  const summary = consistencySummary(memberId, on);
+  return {
+    done: summary.week.done,
+    goal: summary.week.goal,
+    weeks: summary.streak_weeks,
+    days_left: summary.week.days_left,
+    frozen: summary.week.status === 'frozen' ? summary.week.freeze_reason : null,
+    freezes_available: summary.freezes.available,
+    workouts_total: summary.milestones.total,
+  };
 }
 
 /** Which muscles are fresh and which are still recovering, from the working
@@ -192,6 +186,16 @@ export function coachBrief(memberId, { on = today(), now = gymNowTime() } = {}) 
       title: `${trainedToday.workout_name} done`,
       text: `${plural(trainedToday.total_sets ?? 0, 'set')} in the book. Recovery is where it turns into results.`,
       ask: 'Review today’s workout: what went well and what should I change next time?',
+    });
+  } else if (week.frozen) {
+    // They told us they are away or unwell: no "days since your last workout".
+    insights.push({
+      icon: 'heartPulse',
+      title: 'This week is frozen',
+      text: `Your ${plural(week.weeks, 'week')} streak is safe. ${week.frozen === 'illness' || week.frozen === 'injury' ? 'Rest up.' : 'Enjoy the break.'}`,
+      ask: week.frozen === 'travel'
+        ? 'I’m travelling this week. Give me a 20-minute hotel-room workout with no equipment.'
+        : 'I’m taking this week off to recover. What should I do to come back strong?',
     });
   } else if (daysOff !== null && daysOff >= 5) {
     insights.push({

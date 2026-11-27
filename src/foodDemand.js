@@ -10,6 +10,7 @@ import {
   storeSettings,
   storeVerticalOfType,
 } from './monetization.js';
+import { gramsPerUnit, groupMatches, isHousehold, stockGroupOf } from './foodStock.js';
 import { guessGymCategory, lookupGymBarcode } from './productBarcode.js';
 import { isRazorpayOrdersConfigured } from './razorpay.js';
 import { findTenantBySlug, listTenants, tenantDbPath } from './tenants.js';
@@ -153,6 +154,12 @@ export function packagedIntent(query) {
   return BRAND_PATTERN.test(q) || PACKAGED_WORDS.test(q);
 }
 
+/** The stock item an unbranded search is for ("boiled egg" → Eggs); a
+ * search naming a brand ("pintola peanut butter") stays that pack. */
+function searchGroupOf(query) {
+  return BRAND_PATTERN.test(String(query ?? '')) ? null : stockGroupOf(query);
+}
+
 /** A search as it is counted: lowercase, single spaces, no punctuation. */
 export function normaliseQuery(raw) {
   return String(raw ?? '')
@@ -223,94 +230,153 @@ export function recordFoodSearch(memberId, rawQuery, { found }) {
 /* ── One gym's demand ─────────────────────────────────────────────────── */
 
 /**
- * Every packaged food members of this gym logged or scanned over the last
- * `days`: one row per pack, with how many members, how many logs and scans,
- * and roughly how many grams they got through. A pack is a library food with
- * a barcode or a brand (a generic "Rice" is not something to stock), or a
- * scanned barcode no database knew.
+ * The demand row a library food counts towards, or null for a household
+ * staple. A pack with a barcode is that barcode; a branded food is itself;
+ * a generic food folds into its stock item ("Boiled Egg" → Eggs) or, when it
+ * has none, is itself ("Almonds").
+ */
+function demandItemOf(food) {
+  if (isHousehold(food.name)) return null;
+  if (food.barcode) return { key: canonicalBarcode(food.barcode), group: null };
+  if (food.brand) return { key: `food:${food.id}`, group: null };
+  const group = stockGroupOf(food.name);
+  return group ? { key: `item:${group.key}`, group } : { key: `food:${food.id}`, group: null };
+}
+
+/**
+ * Everything members of this gym logged or scanned over the last `days`,
+ * except household staples (rice, atta, dal, spices, oil… see foodStock.js):
+ * one row per pack or stock item, with how many members, how many logs and
+ * scans, and roughly how many grams they got through. Packaged foods are one
+ * row per pack; generic ones fold into a stock item, so boiled eggs, omelettes
+ * and egg whites are all "Eggs"; a scanned barcode no database knew is a row
+ * of its own.
  */
 export function gymFoodDemand({ days = DEMAND_WINDOW_DAYS } = {}) {
   const from = addDays(today(), -(days - 1));
-  const rows = all(
-    `WITH ev AS (
-       SELECT f.id AS food_id, f.barcode AS barcode, dl.member_id AS member_id, 1 AS is_log, 0 AS is_scan,
-              CASE WHEN f.serving_unit IN ('100g', '100ml') THEN e.quantity * 100
-                   WHEN f.serving_size_g IS NOT NULL THEN e.quantity * f.serving_size_g ELSE 0 END AS grams
-       FROM diet_log_entries e
-       JOIN diet_logs dl ON dl.id = e.diet_log_id
-       JOIN food_library f ON f.id = e.food_id
-       WHERE dl.log_date >= ? AND (f.barcode IS NOT NULL OR f.brand IS NOT NULL)
-       UNION ALL
-       SELECT d.food_id, d.barcode, d.member_id, 0, 1, 0
-       FROM food_demand_events d
-       WHERE d.kind = 'scan' AND d.barcode IS NOT NULL AND d.created_at >= datetime('now', ?)
-     )
-     SELECT COALESCE(barcode, 'food:' || food_id) AS k, MAX(food_id) AS food_id, MAX(barcode) AS barcode,
-            COUNT(DISTINCT member_id) AS members, SUM(is_log) AS logs, SUM(is_scan) AS scans, SUM(grams) AS grams
-     FROM ev GROUP BY k`,
-    [from, `-${days} days`],
+  const logRows = all(
+    `SELECT e.food_id AS food_id, dl.member_id AS member_id, COUNT(*) AS logs, SUM(e.quantity) AS qty
+     FROM diet_log_entries e JOIN diet_logs dl ON dl.id = e.diet_log_id
+     WHERE dl.log_date >= ? AND e.food_id IS NOT NULL
+     GROUP BY e.food_id, dl.member_id`,
+    [from],
+  );
+  const scanRows = all(
+    `SELECT food_id, barcode, member_id, COUNT(*) AS scans FROM food_demand_events
+     WHERE kind = 'scan' AND barcode IS NOT NULL AND created_at >= datetime('now', ?)
+     GROUP BY food_id, barcode, member_id`,
+    [`-${days} days`],
   );
   const foods = new Map();
-  const ids = [...new Set(rows.map((r) => r.food_id).filter(Boolean))];
-  if (ids.length) {
-    for (const f of all(`SELECT * FROM food_library WHERE id IN (${ids.map(() => '?').join(',')})`, ids)) foods.set(f.id, f);
+  const ids = [...new Set([...logRows, ...scanRows].map((r) => r.food_id).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    for (const f of all(`SELECT * FROM food_library WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk)) foods.set(f.id, f);
   }
   // A scan of a pack the library knows by its other barcode form still names it.
-  const byCode = (code) => {
-    const forms = barcodeVariants(String(code));
-    return get(`SELECT * FROM food_library WHERE barcode IN (${forms.map(() => '?').join(',')}) LIMIT 1`, forms);
+  const byCode = new Map();
+  const foodByCode = (code) => {
+    if (!byCode.has(code)) {
+      const forms = barcodeVariants(String(code));
+      byCode.set(code, get(`SELECT * FROM food_library WHERE barcode IN (${forms.map(() => '?').join(',')}) LIMIT 1`, forms) ?? null);
+    }
+    return byCode.get(code);
   };
 
   const merged = new Map();
-  for (const r of rows) {
-    const food = foods.get(r.food_id) ?? (r.barcode ? byCode(r.barcode) : null);
-    const barcode = canonicalBarcode(food?.barcode ?? r.barcode);
-    const key = barcode ?? `food:${r.food_id}`;
-    const prev = merged.get(key);
-    if (prev) {
-      prev.members += r.members;
-      prev.logs += r.logs;
-      prev.scans += r.scans;
-      prev.grams += r.grams || 0;
-      continue;
+  const add = (food, barcode, row) => {
+    let target;
+    if (food) {
+      target = demandItemOf(food);
+      if (!target) return;
+    } else {
+      target = { key: canonicalBarcode(barcode), group: null };
     }
-    merged.set(key, {
-      key,
-      barcode,
-      food_id: food?.id ?? null,
-      name: food ? displayName(food.name, food.brand) : null,
-      brand: food?.brand ?? null,
-      category: food?.category ?? null,
-      serving_unit: food?.serving_unit ?? null,
-      serving_size_g: food?.serving_size_g ?? null,
-      pack_size_g: food?.pack_size_g ?? null,
-      protein_g: food?.protein_g ?? null,
-      found: food ? 1 : 0,
-      members: r.members,
-      logs: r.logs,
-      scans: r.scans,
-      grams: r.grams || 0,
-    });
+    let item = merged.get(target.key);
+    if (!item) {
+      const { group } = target;
+      item = {
+        key: target.key,
+        barcode: group ? null : canonicalBarcode(food?.barcode ?? barcode),
+        food_id: food?.id ?? null,
+        food_ids: new Set(),
+        group: group?.key ?? null,
+        name: group ? group.label : food ? displayName(food.name, food.brand) : null,
+        brand: group ? null : food?.brand ?? null,
+        category: food?.category ?? null,
+        serving_unit: group ? null : food?.serving_unit ?? null,
+        serving_size_g: group ? null : food?.serving_size_g ?? null,
+        pack_size_g: group ? group.pack_g : food?.pack_size_g ?? null,
+        protein_g: group ? null : food?.protein_g ?? null,
+        found: food ? 1 : 0,
+        memberIds: new Set(),
+        logs: 0,
+        scans: 0,
+        grams: 0,
+      };
+      merged.set(target.key, item);
+    }
+    if (food) item.food_ids.add(food.id);
+    item.memberIds.add(row.member_id);
+    item.logs += row.logs ?? 0;
+    item.scans += row.scans ?? 0;
+    if (row.qty) item.grams += row.qty * gramsPerUnit(food);
+  };
+
+  for (const r of logRows) {
+    const food = foods.get(r.food_id);
+    if (food) add(food, null, r);
   }
+  for (const r of scanRows) add(foods.get(r.food_id) ?? foodByCode(r.barcode), r.barcode, r);
+
   return [...merged.values()]
-    .map((item) => ({ ...item, grams: Math.round(item.grams) }))
+    .map(({ memberIds, food_ids: foodIds, ...item }) => ({
+      ...item,
+      food_ids: [...foodIds],
+      members: memberIds.size,
+      grams: Math.round(item.grams),
+    }))
     .sort((a, b) => b.members - a.members || b.logs - a.logs || b.scans - a.scans);
 }
 
-/** The packaged-food searches members of this gym made, most-asked first. */
+/**
+ * What members of this gym searched for, most-asked first — anything but a
+ * household staple. A search for a stock item counts as that item ("boiled
+ * egg" and "eggs" are one row, "eggs"), so it meets the desk's own label.
+ */
 export function gymSearchDemand({ days = DEMAND_WINDOW_DAYS, limit = 200 } = {}) {
-  return all(
-    `SELECT query, COUNT(DISTINCT member_id) AS members, COUNT(*) AS searches, SUM(found = 0) AS misses
+  const rows = all(
+    `SELECT query, member_id, COUNT(*) AS searches, SUM(found = 0) AS misses
      FROM food_demand_events
      WHERE kind = 'search' AND query IS NOT NULL AND created_at >= datetime('now', ?)
-     GROUP BY query ORDER BY members DESC, searches DESC LIMIT 2000`,
+     GROUP BY query, member_id`,
     [`-${days} days`],
-  )
-    .filter((q) => packagedIntent(q.query))
+  );
+  const queries = new Map();
+  for (const r of rows) {
+    if (isHousehold(r.query)) continue;
+    const group = searchGroupOf(r.query);
+    const query = group ? normaliseQuery(group.label) : r.query;
+    const q = queries.get(query) ?? { query, memberIds: new Set(), searches: 0, misses: 0 };
+    q.memberIds.add(r.member_id);
+    q.searches += r.searches;
+    q.misses += r.misses;
+    queries.set(query, q);
+  }
+  return [...queries.values()]
+    .map(({ memberIds, ...q }) => ({ ...q, members: memberIds.size }))
+    .sort((a, b) => b.members - a.members || b.searches - a.searches)
     .slice(0, limit);
 }
 
 /* ── Matching a pack to a shelf ───────────────────────────────────────── */
+
+/** The stock item an unbranded row or a search stands for ("Eggs"), or null. */
+function groupOf(item) {
+  if (item.query) return searchGroupOf(item.query);
+  if (item.barcode || item.brand || !item.name) return null;
+  return stockGroupOf(item.name);
+}
 
 /** The gym's own product that is this pack: its barcode, or its name. */
 function onDesk(item, products) {
@@ -318,6 +384,8 @@ function onDesk(item, products) {
     const hit = products.find((p) => sameCode(p.barcode, item.barcode));
     if (hit) return hit;
   }
+  const group = groupOf(item);
+  if (group) return products.find((p) => groupMatches(group, p.name)) ?? null;
   if (item.query) {
     const terms = tokens(item.query);
     return terms.length ? products.find((p) => terms.every((t) => tokens(p.name).includes(t))) ?? null : null;
@@ -343,6 +411,11 @@ function onShelf(item, products) {
       const variant = p.variants.find((v) => sameCode(v.barcode, item.barcode));
       if (variant) return { product: p, variant, exact: true };
     }
+  }
+  const group = groupOf(item);
+  if (group) {
+    const hit = products.find((p) => groupMatches(group, `${p.brand ?? ''} ${p.title}`));
+    return hit ? { product: hit, variant: null, exact: false } : null;
   }
   if (item.query) {
     const terms = normaliseQuery(item.query).split(' ').filter(Boolean);
@@ -431,7 +504,7 @@ export function gymShelfRecommendations({ limit = 8 } = {}) {
   const top = items.slice(0, 5);
   let headline = null;
   if (top.length) {
-    const foodIds = top.map((i) => i.food_id).filter(Boolean);
+    const foodIds = [...new Set(top.flatMap((i) => i.food_ids ?? []))];
     const codes = top.flatMap((i) => (i.barcode ? barcodeVariants(i.barcode) : []));
     const from = addDays(today(), -(DEMAND_WINDOW_DAYS - 1));
     const parts = [];
@@ -1079,9 +1152,12 @@ export function memberShopMatch({ tenantSlug, memberId, foodId, barcode, q, cont
   }
   let item;
   if (food) {
-    // A generic food is nobody's product.
-    if (!food.barcode && !food.brand) return { match: null };
-    item = { barcode: food.barcode, name: displayName(food.name, food.brand), brand: food.brand, pack_size_g: food.pack_size_g };
+    // Rice or dal is nobody's product; milk or eggs may well be at the desk.
+    if (isHousehold(food.name)) return { match: null };
+    const group = food.barcode || food.brand ? null : stockGroupOf(food.name);
+    item = group
+      ? { barcode: null, name: group.label, brand: null, pack_size_g: group.pack_g }
+      : { barcode: food.barcode, name: displayName(food.name, food.brand), brand: food.brand, pack_size_g: food.pack_size_g };
   } else if (code) {
     item = { barcode: code, name: null };
   } else if (q && normaliseQuery(q).length >= 3) {

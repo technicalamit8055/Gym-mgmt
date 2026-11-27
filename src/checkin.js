@@ -1,7 +1,9 @@
 import { gymDatetimeOf, gymNowTime, utcTimestamp } from './clock.js';
 import { badRequest } from './errors.js';
 import { autoCloseFinishedVisits, expireOverdueSubscriptions } from './maintenance.js';
-import { all, get, run, tx } from './db.js';
+import { checkInCelebration } from './consistency.js';
+import { all, get, getBusinessType, run, tx } from './db.js';
+import { pushOnlyToMember } from './notifications.js';
 import { PHOTO_JOIN, PHOTO_PRESENT_COL, withPhotoUrl } from './photo.js';
 import { today } from './validate.js';
 import { moduleEnabled } from './verticals.js';
@@ -187,6 +189,7 @@ export function performCheckIn(member, source) {
   return {
     action: 'checked_in',
     visit: publicVisit(get(`${ATTENDANCE_SELECT} WHERE a.id = ?`, [visitId])),
+    celebration: celebrateAtTheDoor(member, Number(visitId)),
     membership: {
       plan_id: sub.plan_id,
       end_date: sub.end_date,
@@ -197,6 +200,37 @@ export function performCheckIn(member, source) {
       seat_code: seat?.seat_code ?? null,
     },
   };
+}
+
+/**
+ * The moment at the door: what this check-in is worth celebrating (a 50th
+ * workout, a week's goal reached, a freeze earned), returned for the desk
+ * screen and pushed to the member's phone, whose app plays a sound, a buzz and
+ * confetti for it (portal.js). The push carries no notification-center row:
+ * a check-in is news only in the moment.
+ *
+ * Gyms only: a library sitting or a coaching student's gate scan is not a
+ * workout. Never allowed to fail the check-in itself.
+ */
+function celebrateAtTheDoor(member, visitId) {
+  if (getBusinessType() !== 'gym') return null;
+  try {
+    const celebration = checkInCelebration(member.id);
+    if (celebration.level !== 'return') {
+      pushOnlyToMember(member.id, {
+        category: 'workout',
+        title: celebration.title,
+        body: celebration.body,
+        screen: 'home',
+        tag: 'checkin',
+        celebrate: { visit_id: visitId, level: celebration.level, milestone: celebration.milestone, workout_number: celebration.workout_number },
+      }).catch(() => {});
+    }
+    return celebration;
+  } catch (err) {
+    console.warn(`[checkin] celebration skipped: ${err.message}`);
+    return null;
+  }
 }
 
 /**

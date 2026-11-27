@@ -90,6 +90,7 @@ const { closeDb } = await import('../src/db.js');
 const { closeRegistryDb } = await import('../src/tenants.js');
 const { packGrams } = await import('../src/foodBarcode.js');
 const { similarity, packagedIntent } = await import('../src/foodDemand.js');
+const { isHousehold, stockGroupOf } = await import('../src/foodStock.js');
 
 let base;
 let server;
@@ -196,6 +197,20 @@ describe('the pieces', () => {
     assert.equal(packagedIntent('boiled egg'), false);
   });
 
+  it('tracks everything members eat but kitchen staples, variants as one item', () => {
+    for (const food of ['Boiled Egg', 'Egg White', 'Masala Omelette', 'Egg Curry']) assert.equal(stockGroupOf(food)?.key, 'eggs', food);
+    for (const food of ['Full Fat Milk', 'Skimmed Milk', 'Toned Milk (Amul)']) assert.equal(stockGroupOf(food)?.key, 'milk', food);
+    assert.equal(stockGroupOf('Buttermilk')?.key, 'buttermilk');
+    assert.equal(stockGroupOf('Skimmed Milk Powder'), null);
+    assert.equal(stockGroupOf('Egg Noodles (cooked)'), null);
+    for (const staple of ['White Rice (cooked)', 'Roti / Chapati', 'Toor Dal (cooked)', 'Garam Masala', 'Mustard Oil', 'Ghee', 'Sugar (white)', 'Onion', 'Aloo Gobi Sabzi']) {
+      assert.equal(isHousehold(staple), true, staple);
+    }
+    for (const food of ['Boiled Egg', 'Paneer', 'Peanut Butter', 'Almond Butter', 'Rice Cakes (puffed brown rice)', 'Banana', 'Almonds', 'Whey Protein', 'Green Tea', 'Chicken Curry']) {
+      assert.equal(isHousehold(food), false, food);
+    }
+  });
+
   it('keeps the express settings tidy on the shop', () => {
     assert.equal(seller.express_enabled, true);
     assert.equal(seller.express_pincodes, '400050, 400051');
@@ -272,6 +287,40 @@ describe('what members track becomes demand', () => {
     // Its demand is still there, but it is on the shelf now.
     assert.equal((await hub('POST', '/demand/stock', { key: bar.key, price: 120 })).status, 409);
   });
+
+  it('counts milk and eggs too, however they are cooked, but not rice', async () => {
+    const asha = asMember('ironworks', 0);
+    const find = async (q) => (await asha('GET', `/diets/foods?q=${encodeURIComponent(q)}`)).body.items.find((f) => f.name === q);
+    const egg = await find('Whole Egg');
+    const white = await find('Egg White');
+    const milk = await find('Full Fat Milk');
+    const rice = await find('White Rice (cooked)');
+    assert.ok(egg && white && milk && rice);
+    for (const i of [0, 1, 2, 3]) {
+      const member = asMember('ironworks', i);
+      await member('POST', '/diets/entries', { meal_type: 'lunch', food_id: rice.id, quantity: 2 });
+      await member('POST', '/diets/entries', { meal_type: 'breakfast', food_id: i === 2 ? white.id : egg.id, quantity: 3 });
+      if (i < 2) await member('POST', '/diets/entries', { meal_type: 'breakfast', food_id: milk.id, quantity: 1 });
+    }
+    const { items } = (await hub('GET', '/demand')).body.shelf;
+    const eggs = items.find((i) => i.key === 'item:eggs');
+    assert.equal(eggs.name, 'Eggs');
+    assert.equal(eggs.members, 4, 'whole eggs and egg whites are one item');
+    assert.equal(eggs.logs, 4);
+    assert.equal(eggs.pack_label, '300 g');
+    assert.equal(items.find((i) => i.key === 'item:milk')?.members, 2);
+    assert.ok(!items.some((i) => /rice/i.test(i.name ?? '')), 'rice is a kitchen staple');
+
+    // Stocked at the desk, the Diet tab says so for any egg food.
+    const stocked = await hub('POST', '/demand/stock', { key: 'item:eggs', price: 45, stock_quantity: 5 });
+    assert.equal(stocked.status, 201, JSON.stringify(stocked.body));
+    assert.equal(stocked.body.name, 'Eggs');
+    assert.ok(!(await hub('GET', '/demand')).body.shelf.items.some((i) => i.key === 'item:eggs'));
+    const match = (await asha('GET', `/diets/shop-match?food_id=${white.id}`)).body.match;
+    assert.equal(match.desk.product_id, stocked.body.id);
+    assert.deepEqual((await asha('GET', `/diets/shop-match?food_id=${rice.id}`)).body, { match: null });
+    assert.equal((await hub('DELETE', `/products/${stocked.body.id}`)).status < 300, true);
+  });
 });
 
 describe('the front desk, from the Diet tab', () => {
@@ -283,7 +332,7 @@ describe('the front desk, from the Diet tab', () => {
     assert.equal(match.body.match.desk.available, 10);
     assert.equal(match.body.match.store, null, 'the store is not open yet');
 
-    // A generic food is nobody's product.
+    // Nothing at the desk or in the store is this food.
     const foods = (await asha('GET', '/diets/foods')).body.items;
     const generic = foods.find((f) => !f.barcode && !f.brand);
     assert.deepEqual((await asha('GET', `/diets/shop-match?food_id=${generic.id}`)).body, { match: null });
@@ -471,7 +520,8 @@ describe('the operator’s onboarding queue', () => {
 
     const pintola = queries.find((q) => q.query === 'pintola peanut butter');
     assert.equal(pintola.members, 3);
-    assert.ok(!queries.some((q) => q.query === 'boiled egg'), 'not a pack');
+    assert.ok(!queries.some((q) => q.query === 'boiled egg'), 'counted as eggs, the stock item');
+    assert.equal(queries.find((q) => q.query === 'eggs')?.members, 1);
     assert.ok(!queries.some((q) => q.query === 'pin' || q.query === 'pinto'), 'typing is one search');
     assert.equal(cities[0].city, 'Mumbai');
 

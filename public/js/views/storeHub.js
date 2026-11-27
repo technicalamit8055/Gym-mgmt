@@ -425,7 +425,7 @@ export async function renderStoreHub({ billStat, startView = null }) {
           h(
             'p',
             { class: 'muted' },
-            `Counted from the packaged foods members log, scan and search in the Diet tab — numbers only, never who. Margin assumes ${shelf.assumptions.capture_pct}% of what they get through is bought at your desk, at ${shelf.assumptions.margin_pct}% of MRP.`,
+            `Counted from everything members log, scan and search in the Diet tab (milk, eggs, paneer, supplements… not kitchen staples like rice, dal or spices) — numbers only, never who. Margin assumes ${shelf.assumptions.capture_pct}% of what they get through is bought at your desk, at ${shelf.assumptions.margin_pct}% of MRP.`,
           ),
         ),
         holds.length
@@ -498,7 +498,7 @@ export async function renderStoreHub({ billStat, startView = null }) {
             { label: '', render: (i) => h('button', { class: 'btn sm primary', onclick: () => openStockForm(i, refresh) }, renderIcon('plus', { size: 14 }), 'Stock it') },
           ],
           shelf.items,
-          { empty: 'No packaged food your members track is missing from your shelf. As members log and scan packs in the Diet tab, the ones you don’t stock show up here.' },
+          { empty: 'Nothing your members track is missing from your shelf. As members log foods and scan packs in the Diet tab, the ones you don’t stock show up here.' },
         ),
       ),
       h(

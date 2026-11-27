@@ -394,6 +394,32 @@ export function playNotification({ urgent = false } = {}) {
   triggerHaptic([120, 60, 120]);
 }
 
+/** The scan at the gym door, sized to the moment (see checkInCelebration in
+ * src/consistency.js): an ordinary day gets a bright two-note "you're in", a
+ * week's goal a rising run, and a 10th/25th/50th/100th/365th workout the full
+ * fanfare. The buzz is felt in a pocket even when the sound is off. */
+export function playCheckIn(level = 'visit') {
+  if (level === 'milestone') {
+    playChord([392, 523.25, 659.25, 783.99], { duration: 0.32, staggerMs: 95, type: 'triangle', gain: 0.22 });
+    playChord([1046.5, 1318.5, 1567.98], { duration: 1.3, type: 'triangle', gain: 0.17, startOffset: 0.42 });
+    playChord([2093, 2637], { duration: 1, staggerMs: 120, type: 'sine', gain: 0.07, startOffset: 0.6 });
+    triggerHaptic([90, 50, 90, 50, 90, 120, 320]);
+    return;
+  }
+  if (level === 'goal') {
+    playChord([587.33, 739.99, 880, 1174.66], { duration: 0.42, staggerMs: 85, type: 'triangle', gain: 0.21 });
+    triggerHaptic([70, 45, 70, 45, 180]);
+    return;
+  }
+  if (level === 'return') {
+    playTone({ freq: 880, type: 'sine', duration: 0.18, gain: 0.16 });
+    triggerHaptic([40]);
+    return;
+  }
+  playChord([659.25, 987.77], { duration: 0.28, staggerMs: 90, type: 'triangle', gain: 0.22 });
+  triggerHaptic([60, 40, 110]);
+}
+
 /* ---------------------------------------------------------------- preview */
 
 const SOUND_LIBRARY = {
@@ -409,6 +435,9 @@ const SOUND_LIBRARY = {
   waterLogged: { label: 'Water logged', play: playWaterLogged },
   targetReached: { label: 'Target reached', play: playTargetReached },
   notification: { label: 'Notification', play: () => playNotification() },
+  checkIn: { label: 'Gym check-in', play: () => playCheckIn('visit') },
+  checkInGoal: { label: 'Week goal at the door', play: () => playCheckIn('goal') },
+  checkInMilestone: { label: 'Workout milestone', play: () => playCheckIn('milestone') },
 };
 
 export const SOUND_PREVIEW_ORDER = Object.keys(SOUND_LIBRARY);

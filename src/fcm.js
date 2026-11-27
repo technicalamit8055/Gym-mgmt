@@ -142,6 +142,8 @@ export function fcmMessage(token, payload, { ttl = 60 * 60, urgency = 'normal', 
       url: String(payload.url ?? ''),
       urgent: String(payload.urgent ?? 0),
       unread: String(payload.unread ?? ''),
+      // The door check-in's celebration (pushOnlyToMember), as JSON.
+      ...(payload.celebrate ? { celebrate: JSON.stringify(payload.celebrate) } : {}),
     },
     android: {
       ttl: `${Math.max(0, Math.round(ttl))}s`,
