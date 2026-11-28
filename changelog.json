@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "55c0eef753be",
+      "date": "2026-11-28T23:36:48+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Redesign the member Diet tab and move Nutrition insights to its own module"
+    },
+    {
       "key": "a51b89c7e1d8",
       "date": "2026-11-28T14:01:55+05:30",
       "type": "improved",
