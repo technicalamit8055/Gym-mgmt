@@ -1432,6 +1432,107 @@ document.addEventListener('keydown', (event) => {
 });
 
 /**
+ * On a phone a dialog is a bottom sheet with a grab handle (app.css, max-width
+ * 560px); pulling it down closes it, like a native sheet. The pull only takes
+ * over when everything scrollable under the finger is already at its top, so
+ * scrolling a chat or a long form back up still scrolls. Fields, sliders and
+ * sideways strips (chips, carousels) keep their own gestures.
+ */
+const SHEET_QUERY = '(max-width: 560px)';
+function dragToClose(backdrop, sheet) {
+  if (!sheet || typeof window.matchMedia !== 'function') return;
+  let startX = 0;
+  let startY = 0;
+  let startT = 0;
+  let state = 'idle'; // idle | pending | dragging | off
+  let dy = 0;
+
+  const atTop = (target) => {
+    for (let el = target; el && el !== backdrop.parentNode; el = el.parentElement) {
+      if (el.scrollTop > 0) return false;
+      if (el === backdrop) break;
+    }
+    return true;
+  };
+  const settle = (to, done) => {
+    sheet.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1)';
+    sheet.style.transform = to ? `translate3d(0, ${to}, 0)` : '';
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      sheet.style.transition = '';
+      done?.();
+    };
+    sheet.addEventListener('transitionend', finish, { once: true });
+    setTimeout(finish, 260);
+  };
+
+  sheet.addEventListener(
+    'touchstart',
+    (event) => {
+      state = 'off';
+      if (event.touches.length !== 1 || !window.matchMedia(SHEET_QUERY).matches) return;
+      if (backdrop.classList.contains('closing')) return;
+      if (event.target.closest('input, textarea, select, [contenteditable="true"], .coach-panel, [data-no-sheet-drag]')) return;
+      if (!atTop(event.target)) return;
+      const t = event.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      startT = event.timeStamp;
+      dy = 0;
+      state = 'pending';
+    },
+    { passive: true },
+  );
+
+  sheet.addEventListener(
+    'touchmove',
+    (event) => {
+      if (state === 'off' || state === 'idle') return;
+      const t = event.touches[0];
+      const moveX = t.clientX - startX;
+      const moveY = t.clientY - startY;
+      if (state === 'pending') {
+        if (Math.abs(moveX) < 8 && Math.abs(moveY) < 8) return;
+        // Up, or more sideways than down: a scroll or a swipe, not a pull.
+        if (moveY <= 0 || Math.abs(moveX) > moveY) {
+          state = 'off';
+          return;
+        }
+        state = 'dragging';
+        startY = t.clientY;
+        sheet.style.transition = 'none';
+        document.activeElement?.blur?.();
+      }
+      event.preventDefault();
+      dy = Math.max(0, t.clientY - startY);
+      sheet.style.transform = `translate3d(0, ${dy}px, 0)`;
+    },
+    { passive: false },
+  );
+
+  const end = (event) => {
+    const was = state;
+    state = 'idle';
+    if (was !== 'dragging') return;
+    const elapsed = Math.max(1, event.timeStamp - startT);
+    const fast = dy / elapsed > 0.6 && dy > 40;
+    if (dy > Math.min(140, sheet.offsetHeight * 0.25) || fast) {
+      // Carries on from where the finger let go; .is-dragged-out turns off
+      // the closing slide-down (app.css), which would restart from the top.
+      sheet.classList.add('is-dragged-out');
+      settle('100%');
+      if (backdrop.isConnected) dismissModal(backdrop);
+    } else {
+      settle(null);
+    }
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+}
+
+/**
  * `icon` (a renderIcon name) and `subtitle` give the head a brand tile and a
  * one-line explanation under the title; `className` lets a dialog restyle
  * itself without a global override.
@@ -1468,6 +1569,7 @@ export function openModal({ title, subtitle, icon, className, body, footer, wide
   });
   root.append(backdrop);
   modalCount++;
+  dragToClose(backdrop, backdrop.firstElementChild);
 
   // autofocus:false for a sheet whose field shouldn't pop the phone's
   // keyboard before it has even slid in (Ask Coach).

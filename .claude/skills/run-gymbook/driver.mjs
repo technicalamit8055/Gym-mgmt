@@ -157,6 +157,9 @@ async function serve() {
     members.push({ ...(await call('POST', '/api/portal/login', { identifier: issued.member.code, password: 'member-pass-123' })).body, code: issued.member.code });
   }
   const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  // Asha has been through the guided diet setup, so it does not cover her
+  // screens; Bilal (role 'fresh') has not, for shooting the setup itself.
+  await call('PUT', '/api/portal/nutrition', { sex: 'female', birth_date: '1996-05-14', height_cm: 163, weight_kg: 61, goal: 'lose', goal_weight_kg: 56, target_calories: 1750, target_protein_g: 120, target_carbs_g: 190, target_fats_g: 55, target_water_ml: 2500 }, { token: members[0].token });
   for (const [i, m] of members.entries()) {
     const as = (meth, u, b) => call(meth, `/api/portal${u}`, b, { token: m.token });
     const whey = (await as('GET', `/diets/barcode/${WHEY}`)).body.food;
@@ -201,6 +204,7 @@ async function serve() {
     roles: {
       owner: { token: staff, tenant: 'ironworks', storage: { 'gymbook.token.ironworks': staff, 'gymbook.user.ironworks': JSON.stringify(staffLogin.user) } },
       member: { token: members[0].token, tenant: 'ironworks', storage: { 'gymbook.member.token.ironworks': members[0].token, 'gymbook.member.user.ironworks': JSON.stringify(members[0].member) } },
+      fresh: { token: members[1].token, tenant: 'ironworks', storage: { 'gymbook.member.token.ironworks': members[1].token, 'gymbook.member.user.ironworks': JSON.stringify(members[1].member) } },
       seller: { token: shop, tenant: null, storage: { 'gymbook.seller.token': shop } },
       operator: { token: ops, tenant: null, storage: { 'gymbook.platform.token': ops } },
       anon: { token: null, tenant: null, storage: {} },
@@ -230,7 +234,7 @@ async function shot() {
   const [role, route, out, ...rest] = args;
   const roleInfo = s.roles[role];
   if (!roleInfo || !route || !out) {
-    console.error('usage: shot <owner|member|seller|operator|anon> <route> <out.png> [--wait <text|css>] [--mobile] [--full] [--click <text>]');
+    console.error('usage: shot <owner|member|fresh|seller|operator|anon> <route> <out.png> [--wait <text|css>] [--mobile] [--full] [--click <text>]');
     process.exit(2);
   }
   const flag = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : null; };

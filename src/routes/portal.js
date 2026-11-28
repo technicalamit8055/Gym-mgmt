@@ -606,8 +606,22 @@ portalRoutes.get('/me', requireMemberAuth, (req, res) => {
     monetization: portalMonetization(),
     // The operator's badges on the bottom tabs ("Offer" on Store, "New" on Diet).
     nav_badges: portalNavBadges(),
+    // Opens the guided diet setup over the first screen (portalNutrition.js).
+    diet_setup_due: dietSetupDue(member.id),
   });
 });
+
+/**
+ * Whether the member app should walk this member through the diet setup:
+ * a gym with the tracker on, a member who can use it, and who has neither
+ * finished nor skipped it. The cheap check goes first — /me runs on every
+ * launch and nearly every member is past this.
+ */
+function dietSetupDue(memberId) {
+  if (getBusinessType() !== 'gym' || !moduleEnabled('fitness')) return false;
+  if (get('SELECT onboarded_at FROM member_nutrition_profiles WHERE member_id = ?', [memberId])?.onboarded_at) return false;
+  return fitnessAccessFor(memberId).has_access;
+}
 
 /** SeatBook's assigned-seat + shift card — every seat this student currently
  * holds (a student can hold Morning and Evening at once). */
@@ -2695,14 +2709,15 @@ portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
     // Explicit rather than the column default: a database created while the
     // default was still 100 must not hand new members a different setting.
     run('INSERT OR IGNORE INTO member_nutrition_profiles (member_id, exercise_addback_pct) VALUES (?, 0)', [memberId]);
+    // Any save, even an empty one (the guided setup's "skip"), means the
+    // member has been offered the first-run setup and is not asked again.
     const keys = Object.keys(columns);
-    if (keys.length) {
-      run(
-        `UPDATE member_nutrition_profiles SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = datetime('now')
-         WHERE member_id = ?`,
-        [...keys.map((k) => columns[k]), memberId],
-      );
-    }
+    run(
+      `UPDATE member_nutrition_profiles SET ${keys.map((k) => `${k} = ?, `).join('')}updated_at = datetime('now'),
+         onboarded_at = COALESCE(onboarded_at, datetime('now'))
+       WHERE member_id = ?`,
+      [...keys.map((k) => columns[k]), memberId],
+    );
     if (weightKg) recordWeight(memberId, weightKg, today());
   });
 

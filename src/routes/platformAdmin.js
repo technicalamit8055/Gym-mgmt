@@ -26,6 +26,7 @@ import {
   clearMuscleMedia,
   createCatalogExercise,
   deleteCatalogExercise,
+  deleteCatalogExercises,
   importCatalog,
   listCatalog,
   listMuscleGroups,
@@ -711,6 +712,12 @@ platformAdminRoutes.post('/catalog/import', (req, res) => {
   if (!rows) throw badRequest('Send the rows as an array', { rows: 'is required' });
   if (rows.length > 1000) throw badRequest('Import at most 1000 exercises at a time', { rows: 'at most 1000' });
   res.json(importCatalog(rows));
+});
+
+platformAdminRoutes.post('/catalog/exercises/bulk-delete', (req, res) => {
+  const result = deleteCatalogExercises(req.body?.ids);
+  console.warn(`[platform] ${result.deleted} catalogue exercise(s) deleted in bulk by ${req.platformAdmin.email}`);
+  res.json(result);
 });
 
 platformAdminRoutes.patch('/catalog/exercises/:id', (req, res) => {

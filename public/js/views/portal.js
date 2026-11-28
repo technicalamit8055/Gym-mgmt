@@ -26,6 +26,7 @@ import {
   verifiedTick,
 } from '../ui.js';
 import { artIcon } from '../artIcons.js';
+import { toDisplayWeight, toKg, weightLabel, weightUnit } from '../bodyUnits.js';
 import { cameraProblem, startBarcodeScan } from '../barcodeScanner.js';
 import { coachStatus, openCoachSheet, openPlanGenerator, resetCoachThread } from '../coach.js';
 import { askLiveWorkoutPermission, setLiveWorkoutHandler, syncLiveWorkout } from '../liveWorkout.js';
@@ -52,6 +53,7 @@ import { openMemberPayment, startMemberPayment } from '../upiPay.js';
 import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreState, queueStoreIntent, renderLiveStore } from './portalStore.js';
 import { machinePage, openMachineScanner } from './portalMachine.js';
 import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
+import { openDietSetup, openNutritionSettings } from './portalNutrition.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
 import * as push from '../push.js';
 import * as sound from '../sound.js';
@@ -1997,12 +1999,6 @@ const SET_TYPES = [
 
 const REST_PRESETS = [30, 60, 90, 120, 180];
 
-/** Kilograms are what the server stores; pounds are this member's own display
- * preference, kept on the device so it survives a reload but never touches
- * their logged history. */
-const UNIT_KEY = 'gymbook.portal.weightUnit';
-const LB_PER_KG = 2.20462;
-
 /** The open tab, so a reload — the browser's pull-to-refresh, most often —
  * lands back where the member was instead of on Home. sessionStorage, not
  * localStorage: it survives a reload but not closing the app, so a fresh
@@ -2025,56 +2021,6 @@ const lastTab = {
     }
   },
 };
-
-const weightUnit = {
-  get() {
-    try {
-      return localStorage.getItem(UNIT_KEY) === 'lb' ? 'lb' : 'kg';
-    } catch {
-      return 'kg';
-    }
-  },
-  set(unit) {
-    try {
-      localStorage.setItem(UNIT_KEY, unit === 'lb' ? 'lb' : 'kg');
-    } catch {
-      // A private window with storage blocked simply stays in kilograms.
-    }
-  },
-};
-
-/** Height is stored in centimetres; feet and inches are a display choice,
- * remembered on the device like the weight unit. Until one is picked it
- * follows the weight unit — someone weighing in pounds usually measures in feet. */
-const HEIGHT_UNIT_KEY = 'gymbook.portal.heightUnit';
-const heightUnit = {
-  get() {
-    try {
-      const saved = localStorage.getItem(HEIGHT_UNIT_KEY);
-      if (saved === 'cm' || saved === 'ft') return saved;
-    } catch {
-      // Storage blocked: fall through to the weight unit's lead.
-    }
-    return weightUnit.get() === 'lb' ? 'ft' : 'cm';
-  },
-  set(unit) {
-    try {
-      localStorage.setItem(HEIGHT_UNIT_KEY, unit === 'ft' ? 'ft' : 'cm');
-    } catch {
-      // A private window simply forgets the choice.
-    }
-  },
-};
-
-/** Centimetres → whole feet and inches, carrying a rounded-up 12 inches. */
-function cmToFeetInches(cm) {
-  const total = Math.round(cm / 2.54);
-  return { ft: Math.floor(total / 12), inch: total % 12 };
-}
-
-const toDisplayWeight = (kg) => (weightUnit.get() === 'lb' ? Math.round(kg * LB_PER_KG * 10) / 10 : kg);
-const toKg = (value) => (weightUnit.get() === 'lb' ? Math.round((value / LB_PER_KG) * 100) / 100 : Number(value) || 0);
-const weightLabel = (kg) => `${toDisplayWeight(kg)} ${weightUnit.get()}`;
 
 const clockFrom = (seconds) => {
   const s = Math.max(0, Math.floor(seconds));
@@ -5817,60 +5763,9 @@ function openFoodSearch({ logDate, onAdded, mealType = mealForNow(), startOn = '
     });
 }
 
-/* ── Diet settings ─────────────────────────────────────────────────────── */
+/* ── Shared sheet helpers ──────────────────────────────────────────────── */
 
-const ACTIVITY_LEVEL_OPTIONS = [
-  { value: 'sedentary', label: 'Sedentary (desk job)' },
-  { value: 'light', label: 'Lightly active' },
-  { value: 'moderate', label: 'Active (on your feet a lot)' },
-  { value: 'very_active', label: 'Very active (physical job)' },
-];
-const INTENSITY_OPTIONS = [
-  ['light', 'Light'],
-  ['moderate', 'Moderate'],
-  ['hard', 'Hard'],
-];
-const GOAL_OPTIONS = [
-  ['lose', 'Lose'],
-  ['maintain', 'Maintain'],
-  ['gain', 'Gain'],
-];
-const ADDBACK_OPTIONS = [
-  [100, 'All'],
-  [50, 'Half'],
-  [0, 'None'],
-];
-const ADDBACK_HINT = {
-  100: 'Every calorie you burn is added to what you can eat that day.',
-  50: 'Half of what you burn is added — burn estimates run high, so this is the cautious choice.',
-  0: 'Your budget stays fixed. The calculator builds your usual training into it instead.',
-};
-const KCAL_PER_GRAM = { protein: 4, carbs: 4, fats: 9 };
-
-/** A segmented control that repaints itself; `onPick` gets the option's value. */
-function segmentedPicker(options, current, onPick) {
-  const wrap = h('div', { class: 'portal-segmented portal-seg-full' });
-  const paint = (value) => {
-    clear(wrap).append(
-      ...options.map(([optionValue, label]) =>
-        h(
-          'button',
-          {
-            class: `portal-segment${optionValue === value ? ' active' : ''}`,
-            type: 'button',
-            onclick: () => {
-              paint(optionValue);
-              onPick(optionValue);
-            },
-          },
-          label,
-        ),
-      ),
-    );
-  };
-  paint(current);
-  return wrap;
-}
+// Diet settings and the guided diet setup live in portalNutrition.js.
 
 /** A label only around a real input: a <label> wrapped round a segmented
  * control would press its first button whenever the caption is tapped. */
@@ -5905,493 +5800,6 @@ function openTallSheet(options) {
   backdrop.querySelector(':focus')?.blur();
   backdrop.scrollTop = 0;
   return backdrop;
-}
-
-/**
- * The member's own targets, MyFitnessPal/Lifesum-style: whose numbers to
- * follow, the numbers themselves (grams or a percentage split), how much
- * exercise to eat back, and the body stats the calculator suggests from.
- *
- * One Save at the bottom: a suggestion only fills the target fields, so the
- * member sees the numbers before they become the ones they are held to.
- */
-async function openNutritionSettings({ onSaved } = {}) {
-  const data = await api.portal.nutrition();
-  const { profile, trainer_plan: trainerPlan, effective, latest_weight: latestWeight } = data;
-  const lb = weightUnit.get() === 'lb';
-
-  // Blank own targets start from whatever the member follows today, so
-  // switching to "my own" is a tweak rather than a blank form.
-  const seed = profile.target_calories ? profile : effective.targets;
-  const state = {
-    source: effective.source === 'own' || !trainerPlan ? 'own' : 'trainer',
-    mode: 'g',
-    calories: seed.target_calories,
-    grams: { protein: seed.target_protein_g ?? 0, carbs: seed.target_carbs_g ?? 0, fats: seed.target_fats_g ?? 0 },
-    pct: {},
-    fiber: profile.target_fiber_g,
-    sugar: profile.target_sugar_g,
-    water: seed.target_water_ml ?? 3000,
-    addback: profile.exercise_addback_pct,
-    goal: profile.goal,
-    rate: profile.goal_rate_kg,
-    intensity: profile.training_intensity,
-  };
-  const syncPct = () => {
-    for (const [key, perGram] of Object.entries(KCAL_PER_GRAM)) {
-      state.pct[key] = state.calories ? Math.round(((state.grams[key] * perGram) / state.calories) * 100) : 0;
-    }
-  };
-
-  /* Whose targets */
-  const sourceHint = h('p', { class: 'portal-nutri-hint' });
-  const paintSourceHint = () => {
-    sourceHint.textContent = !trainerPlan
-      ? 'No trainer plan is assigned, so these are the targets your Diet tab uses.'
-      : state.source === 'own'
-        ? `Your own numbers replace your trainer's plan, ${trainerPlan.name}. Its meals stay visible as suggestions, and you can switch back any time.`
-        : `Following your trainer's plan, ${trainerPlan.name}. Switch to My own to set your numbers.`;
-    targetsCard.classList.toggle('is-muted', state.source === 'trainer');
-  };
-
-  /* Daily targets */
-  const targetsCard = h('div', { class: 'portal-nutri-card' });
-  const macroHint = h('div', { class: 'portal-nutri-total' });
-  const macroInputs = {};
-  const macroGrams = {};
-
-  const paintMacroHint = () => {
-    if (state.mode === 'pct') {
-      const total = state.pct.protein + state.pct.carbs + state.pct.fats;
-      macroHint.textContent = `Split adds up to ${total}%`;
-      macroHint.classList.toggle('warn', total !== 100);
-      for (const key of Object.keys(KCAL_PER_GRAM)) macroGrams[key].textContent = `${state.grams[key]} g`;
-    } else {
-      const kcal = Object.entries(KCAL_PER_GRAM).reduce((sum, [key, perGram]) => sum + state.grams[key] * perGram, 0);
-      macroHint.textContent = `Macros add up to ${kcal} kcal`;
-      macroHint.classList.toggle('warn', Boolean(state.calories) && Math.abs(kcal - state.calories) > state.calories * 0.05);
-      for (const key of Object.keys(KCAL_PER_GRAM)) {
-        macroGrams[key].textContent = state.calories ? `${Math.round(((state.grams[key] * KCAL_PER_GRAM[key]) / state.calories) * 100)}%` : '';
-      }
-    }
-  };
-
-  const gramsFromPct = (key) => Math.round((state.calories * (state.pct[key] || 0)) / 100 / KCAL_PER_GRAM[key]);
-
-  function paintTargets() {
-    syncPct();
-    const macroRow = (key, label) => {
-      const pctMode = state.mode === 'pct';
-      macroInputs[key] = numberInput(pctMode ? state.pct[key] : state.grams[key], {
-        oninput: (event) => {
-          const value = Number(event.target.value) || 0;
-          if (pctMode) {
-            state.pct[key] = value;
-            state.grams[key] = gramsFromPct(key);
-          } else {
-            state.grams[key] = value;
-          }
-          paintMacroHint();
-        },
-      });
-      macroGrams[key] = h('em', {});
-      return h(
-        'label',
-        { class: `portal-nutri-macro ${key}` },
-        h('i', {}),
-        h('span', {}, label),
-        h('div', { class: 'portal-nutri-macro-in' }, macroInputs[key], h('b', {}, pctMode ? '%' : 'g')),
-        macroGrams[key],
-      );
-    };
-
-    clear(targetsCard).append(
-      h(
-        'div',
-        { class: 'portal-nutri-kcal' },
-        renderIcon('flame', { size: 22 }),
-        numberInput(state.calories, {
-          step: 10,
-          placeholder: 'e.g. 2200',
-          oninput: (event) => {
-            state.calories = Number(event.target.value) || 0;
-            if (state.mode === 'pct') {
-              for (const key of Object.keys(KCAL_PER_GRAM)) state.grams[key] = gramsFromPct(key);
-            }
-            paintMacroHint();
-          },
-        }),
-        h('span', {}, 'kcal a day'),
-      ),
-      h(
-        'div',
-        { class: 'portal-nutri-row' },
-        h('strong', {}, 'Macros'),
-        segmentedPicker(
-          [
-            ['g', 'Grams'],
-            ['pct', '% split'],
-          ],
-          state.mode,
-          (mode) => {
-            state.mode = mode;
-            paintTargets();
-          },
-        ),
-      ),
-      macroRow('protein', 'Protein'),
-      macroRow('carbs', 'Carbs'),
-      macroRow('fats', 'Fat'),
-      macroHint,
-      h(
-        'div',
-        { class: 'portal-nutri-grid' },
-        nutriField(
-          'Fibre (g)',
-          numberInput(state.fiber, { placeholder: 'Auto', oninput: (e) => (state.fiber = e.target.value === '' ? null : Number(e.target.value)) }),
-        ),
-        nutriField(
-          'Sugar limit (g)',
-          numberInput(state.sugar, { placeholder: 'Auto', oninput: (e) => (state.sugar = e.target.value === '' ? null : Number(e.target.value)) }),
-        ),
-        nutriField(
-          'Water (ml)',
-          numberInput(state.water, { step: 250, oninput: (e) => (state.water = Number(e.target.value) || 0) }),
-        ),
-      ),
-      h('small', { class: 'portal-nutri-hint' }, 'Leave fibre and sugar blank to follow your calories (14 g fibre per 1000 kcal, sugar under 10%).'),
-    );
-    paintMacroHint();
-  }
-
-  /* About you */
-  const weightIn = numberInput(latestWeight ? toDisplayWeight(latestWeight.weight_kg) : '', { step: 0.1, placeholder: lb ? 'lb' : 'kg' });
-  const goalWeightIn = numberInput(profile.goal_weight_kg ? toDisplayWeight(profile.goal_weight_kg) : '', {
-    step: 0.1,
-    placeholder: 'Optional',
-  });
-  // Height: centimetres or feet + inches, switchable in place. Switching
-  // converts whatever is typed, so nothing has to be re-entered.
-  let heightMode = heightUnit.get();
-  const startFtIn = profile.height_cm ? cmToFeetInches(profile.height_cm) : null;
-  const heightCm = numberInput(profile.height_cm ?? '', { step: 0.5, placeholder: 'e.g. 175' });
-  const heightFt = numberInput(startFtIn?.ft ?? '', { min: 3, placeholder: 'e.g. 5' });
-  const heightIn = numberInput(startFtIn?.inch ?? '', { min: 0, placeholder: 'e.g. 9' });
-  heightFt.max = 8;
-  heightIn.max = 11;
-  const suffixed = (input, unit) => h('div', { class: 'portal-nutri-suffix' }, input, h('b', {}, unit));
-  const heightInputs = h('div', {});
-  // Inches are coarser than centimetres, so 182 cm shown as 6 ft 0 in would
-  // come back as 183. Each side converts only when it was actually edited;
-  // otherwise the other side's exact value stands.
-  let feetEdited = false;
-  let cmEdited = false;
-  heightFt.addEventListener('input', () => (feetEdited = true));
-  heightIn.addEventListener('input', () => (feetEdited = true));
-  heightCm.addEventListener('input', () => (cmEdited = true));
-  const feetToCm = () => ((Number(heightFt.value) || 0) * 12 + (Number(heightIn.value) || 0)) * 2.54;
-  const readHeightCm = () =>
-    heightMode === 'ft' && (feetEdited || !heightCm.value) ? feetToCm() : Number(heightCm.value) || 0;
-  const paintHeight = () => {
-    clear(heightInputs).append(
-      heightMode === 'ft'
-        ? h('div', { class: 'portal-nutri-pair' }, suffixed(heightFt, 'ft'), suffixed(heightIn, 'in'))
-        : suffixed(heightCm, 'cm'),
-    );
-  };
-  const heightToggle = h('div', { class: 'portal-unit-toggle', role: 'group', 'aria-label': 'Height unit' });
-  const paintHeightToggle = () => {
-    clear(heightToggle).append(
-      ...[
-        ['cm', 'cm'],
-        ['ft', 'ft · in'],
-      ].map(([unit, label]) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class: unit === heightMode ? 'active' : '',
-            'aria-pressed': unit === heightMode ? 'true' : 'false',
-            onclick: () => {
-              if (unit === heightMode) return;
-              if (unit === 'ft' && (cmEdited || !heightFt.value) && Number(heightCm.value)) {
-                const { ft, inch } = cmToFeetInches(Number(heightCm.value));
-                heightFt.value = ft;
-                heightIn.value = inch;
-              }
-              if (unit === 'cm' && feetEdited) heightCm.value = Math.round(feetToCm());
-              feetEdited = false;
-              cmEdited = false;
-              heightMode = unit;
-              heightUnit.set(unit);
-              paintHeightToggle();
-              paintHeight();
-            },
-          },
-          label,
-        ),
-      ),
-    );
-  };
-  paintHeightToggle();
-  paintHeight();
-  const heightField = h(
-    'div',
-    { class: 'portal-nutri-field' },
-    h('div', { class: 'portal-nutri-field-head' }, h('span', {}, 'Height'), heightToggle),
-    heightInputs,
-  );
-  const sexSelect = h(
-    'select',
-    { class: 'portal-input' },
-    h('option', { value: '' }, 'Choose…'),
-    ...[
-      ['male', 'Male'],
-      ['female', 'Female'],
-      ['other', 'Prefer not to say'],
-    ].map(([value, label]) => h('option', { value, selected: profile.sex === value }, label)),
-  );
-  // Ages 13 to 100, the same bounds the server checks. An empty field's
-  // calendar opens on the year grid around 25 years ago: three taps to a
-  // birthday instead of scrolling back through hundreds of months.
-  const yearsAgo = (n) => `${Number(today().slice(0, 4)) - n}${today().slice(4)}`;
-  const birthIn = dateField({
-    value: profile.birth_date ?? '',
-    class: 'portal-date',
-    min: yearsAgo(100),
-    max: yearsAgo(13),
-    startView: 'years',
-    defaultDate: yearsAgo(25),
-  });
-  const activitySelect = h(
-    'select',
-    { class: 'portal-input' },
-    ...ACTIVITY_LEVEL_OPTIONS.map((o) => h('option', { value: o.value, selected: profile.activity_level === o.value }, o.label)),
-  );
-  const daysSelect = h(
-    'select',
-    { class: 'portal-input' },
-    ...Array.from({ length: 8 }, (_, n) =>
-      h('option', { value: n, selected: profile.training_days === n }, n === 0 ? 'None' : `${n} day${n === 1 ? '' : 's'} a week`),
-    ),
-  );
-
-  const rateSelect = h('select', { class: 'portal-input' });
-  const paintRates = () => {
-    const rates = state.goal === 'gain' ? [0.25, 0.5] : [0.25, 0.5, 0.75, 1];
-    if (!rates.includes(state.rate)) state.rate = 0.5;
-    clear(rateSelect).append(
-      ...rates.map((r) =>
-        h('option', { value: r, selected: r === state.rate }, `${lb ? Math.round(r * LB_PER_KG * 10) / 10 : r} ${lb ? 'lb' : 'kg'} a week`),
-      ),
-    );
-    rateField.hidden = state.goal === 'maintain';
-  };
-  rateSelect.addEventListener('change', () => (state.rate = Number(rateSelect.value)));
-  const rateField = nutriField('Pace', rateSelect);
-
-  const bodyPayload = () => {
-    const out = {
-      activity_level: activitySelect.value,
-      training_days: Number(daysSelect.value),
-      training_intensity: state.intensity,
-      goal: state.goal,
-      goal_rate_kg: state.rate,
-      exercise_addback_pct: state.addback,
-    };
-    if (weightIn.value) out.weight_kg = toKg(Number(weightIn.value));
-    if (goalWeightIn.value) out.goal_weight_kg = toKg(Number(goalWeightIn.value));
-    const cm = readHeightCm();
-    if (cm) out.height_cm = Math.round(cm * 10) / 10;
-    if (sexSelect.value) out.sex = sexSelect.value;
-    if (birthIn.value) out.birth_date = birthIn.value;
-    return out;
-  };
-
-  /* Calculator result */
-  const resultBox = h('div', {});
-  const FIELD_NAMES = { weight_kg: 'weight', height_cm: 'height', sex: 'sex', birth_date: 'date of birth' };
-
-  async function calculate(button) {
-    button.disabled = true;
-    try {
-      const res = await api.portal.suggestNutrition(bodyPayload());
-      const t = res.targets;
-      const line = (label, value) => h('div', { class: 'portal-nutri-line' }, h('span', {}, label), h('strong', {}, value));
-      const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)} kcal`;
-      clear(resultBox).append(
-        h(
-          'div',
-          { class: 'portal-nutri-result' },
-          h('div', { class: 'portal-nutri-result-kcal' }, h('strong', {}, String(t.target_calories)), h('span', {}, 'kcal a day')),
-          h(
-            'div',
-            { class: 'portal-food-macros' },
-            h('div', {}, h('strong', {}, `${t.target_protein_g}g`), h('span', {}, 'protein')),
-            h('div', {}, h('strong', {}, `${t.target_carbs_g}g`), h('span', {}, 'carbs')),
-            h('div', {}, h('strong', {}, `${t.target_fats_g}g`), h('span', {}, 'fat')),
-            h('div', {}, h('strong', {}, `${(t.target_water_ml / 1000).toFixed(1)}L`), h('span', {}, 'water')),
-          ),
-          line('Resting burn (BMR)', `${res.bmr} kcal`),
-          line('With daily activity', `${res.maintenance - res.training_built_in} kcal`),
-          res.training_built_in ? line('Training not added back', signed(res.training_built_in)) : null,
-          res.goal_adjustment ? line(state.goal === 'lose' ? 'Deficit' : 'Surplus', signed(res.goal_adjustment)) : null,
-          res.floored
-            ? h('p', { class: 'portal-nutri-warn' }, renderIcon('alert', { size: 15 }), 'That pace would take you below a safe minimum, so this is held at the floor. A slower pace is kinder.')
-            : null,
-          res.weeks_to_goal ? h('p', { class: 'portal-nutri-hint' }, `At this pace you would reach your goal weight in about ${res.weeks_to_goal} weeks.`) : null,
-          h(
-            'button',
-            {
-              class: 'btn primary block',
-              type: 'button',
-              onclick: () => {
-                state.calories = t.target_calories;
-                state.grams = { protein: t.target_protein_g, carbs: t.target_carbs_g, fats: t.target_fats_g };
-                state.water = t.target_water_ml;
-                state.fiber = null;
-                state.sugar = null;
-                state.source = 'own';
-                paintSource();
-                paintTargets();
-                targetsCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                toast('Targets filled in — tap Save to start using them');
-              },
-            },
-            'Use these targets',
-          ),
-        ),
-      );
-      resultBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    } catch (err) {
-      const missing = Object.keys(err.details ?? {}).map((k) => FIELD_NAMES[k] ?? k.replace(/_/g, ' '));
-      toast(missing.length ? `${err.message}: ${missing.join(', ')}` : err.message || 'Could not work that out', 'error');
-    } finally {
-      button.disabled = false;
-    }
-  }
-
-  /* Save */
-  async function save(button) {
-    button.disabled = true;
-    try {
-      const own = state.source === 'own';
-      const payload = {
-        ...bodyPayload(),
-        // Without a trainer plan their own numbers apply anyway; leaving the
-        // switch off means a plan assigned later still takes over.
-        use_own_targets: Boolean(trainerPlan) && own,
-        target_water_ml: state.water,
-      };
-      // Untouched targets on the trainer's side are not saved as the
-      // member's own: the seed numbers came from the plan, not from them.
-      if (own || profile.target_calories) {
-        Object.assign(payload, {
-          target_calories: state.calories || null,
-          target_protein_g: state.grams.protein,
-          target_carbs_g: state.grams.carbs,
-          target_fats_g: state.grams.fats,
-          target_fiber_g: state.fiber ?? null,
-          target_sugar_g: state.sugar ?? null,
-        });
-      } else {
-        delete payload.target_water_ml;
-      }
-      // Only a changed weight becomes a weigh-in.
-      if (latestWeight && payload.weight_kg && Math.abs(payload.weight_kg - latestWeight.weight_kg) < 0.05) delete payload.weight_kg;
-      await api.portal.saveNutrition(payload);
-      closeModal();
-      toast('Diet settings saved');
-      await onSaved?.();
-    } catch (err) {
-      const fields = Object.keys(err.details ?? {}).map((k) => FIELD_NAMES[k] ?? k.replace(/^target_|_g$|_ml$/g, '').replace(/_/g, ' '));
-      toast(fields.length ? `${err.message}: ${fields.join(', ')}` : err.message || 'Could not save', 'error');
-      button.disabled = false;
-    }
-  }
-
-  const sourceSlot = h('div', {});
-  const paintSource = () => {
-    // Not the native .append: it would print the null below as the text "null".
-    append(clear(sourceSlot), [
-      trainerPlan
-        ? segmentedPicker(
-            [
-              ['trainer', 'Trainer plan'],
-              ['own', 'My own'],
-            ],
-            state.source,
-            (value) => {
-              state.source = value;
-              paintSourceHint();
-            },
-          )
-        : null,
-      sourceHint,
-    ]);
-    paintSourceHint();
-  };
-
-  const addbackHint = h('p', { class: 'portal-nutri-hint' }, ADDBACK_HINT[state.addback]);
-  const goalSlot = segmentedPicker(GOAL_OPTIONS, state.goal, (goal) => {
-    state.goal = goal;
-    paintRates();
-  });
-
-  paintTargets();
-  paintSource();
-  paintRates();
-
-  const saveBtn = h('button', { class: 'btn primary block', type: 'button' }, 'Save');
-  saveBtn.addEventListener('click', () => save(saveBtn));
-  const calcBtn = h('button', { class: 'btn block portal-nutri-calc', type: 'button' }, renderIcon('sparkle', { size: 16 }), 'Suggest my targets');
-  calcBtn.addEventListener('click', () => calculate(calcBtn));
-
-  openTallSheet({
-    title: 'Diet settings',
-    className: 'portal-nutri-modal',
-    body: h(
-      'div',
-      { class: 'portal-nutri' },
-      h('h4', { class: 'portal-nutri-label' }, 'Targets to follow'),
-      sourceSlot,
-      h('h4', { class: 'portal-nutri-label' }, 'Daily targets'),
-      targetsCard,
-      h('h4', { class: 'portal-nutri-label' }, 'Exercise calories'),
-      h(
-        'div',
-        { class: 'portal-nutri-card' },
-        h('p', { class: 'portal-nutri-q' }, 'How much of what you burn should be added back to your food budget?'),
-        segmentedPicker(ADDBACK_OPTIONS, state.addback, (value) => {
-          state.addback = value;
-          addbackHint.textContent = ADDBACK_HINT[value];
-        }),
-        addbackHint,
-      ),
-      h('h4', { class: 'portal-nutri-label' }, 'About you'),
-      h(
-        'div',
-        { class: 'portal-nutri-card' },
-        h('p', { class: 'portal-nutri-hint' }, 'Used to suggest targets and to estimate what your workouts burn. Only you and your trainer see it.'),
-        h(
-          'div',
-          { class: 'portal-nutri-grid' },
-          nutriField(`Weight (${lb ? 'lb' : 'kg'})`, weightIn),
-          heightField,
-          nutriField('Sex', sexSelect, 'For the BMR formula'),
-          nutriField('Date of birth', birthIn),
-        ),
-        nutriField('Daily activity', activitySelect, 'Leave your workouts out — those are counted separately.'),
-        nutriField('Training', daysSelect),
-        nutriField('Training effort', segmentedPicker(INTENSITY_OPTIONS, state.intensity, (value) => (state.intensity = value))),
-        nutriField('Goal', goalSlot),
-        h('div', { class: 'portal-nutri-grid' }, rateField, nutriField(`Goal weight (${lb ? 'lb' : 'kg'})`, goalWeightIn)),
-        calcBtn,
-        resultBox,
-      ),
-      h('div', { class: 'portal-nutri-save' }, saveBtn),
-    ),
-  });
 }
 
 /* ── Nutrition insights ────────────────────────────────────────────────── */
@@ -12788,7 +12196,7 @@ function renderPortalApp(ctx, initialMe) {
     // share of exercise the member chose to eat back.
     const budgetTotal = day.budget.goal + day.budget.exercise;
     const openSettings = () =>
-      openNutritionSettings({ onSaved: reload }).catch((err) => toast(err.message || 'Could not open diet settings', 'error'));
+      openNutritionSettings({ onSaved: reload, gymName: gymDisplayName(ctx) }).catch((err) => toast(err.message || 'Could not open diet settings', 'error'));
 
     // `added` is the macros of a food entry that just went in — undefined for a
     // deletion or a water bump, which can only move totals away from target.
@@ -13649,10 +13057,12 @@ function renderPortalApp(ctx, initialMe) {
   }
 
   // The bell's count, and this device's subscription re-sent so the server
-  // keeps up with anything the browser rotated while the app was closed.
-  loadPushConfig()
+  // keeps up with anything the browser rotated while the app was closed — or
+  // registered again after signing back in. Home's reminder card waits for it,
+  // so it never asks about notifications that are about to come back on.
+  const pushSynced = loadPushConfig()
     .then((config) => push.syncPushSubscription(config.public_key))
-    .catch(() => {});
+    .catch(() => false);
 
   // Coming back to the app (from the lock screen, another app) is when the
   // bell is most likely stale — announcements reach the notification center
@@ -13706,6 +13116,70 @@ function renderPortalApp(ctx, initialMe) {
     } catch (err) {
       toast(err.message || 'Could not turn on notifications', err.code === 'dismissed' ? 'info' : 'error');
       return false;
+    }
+  }
+
+  /**
+   * The Android app's first launch: Android's own notification prompt, then
+   * Health Connect's permission screen, straight after the first sign-in — so
+   * a new member is set up without hunting through Profile for either. Once
+   * per install (whatever the answers; both stay in Profile, and Home's card
+   * covers notifications), and only for what is still undecided: a phone that
+   * already allows notifications, or a member already connected to Health
+   * Connect, is not asked again.
+   *
+   * The web portal never does this: browsers only show the prompt from a tap,
+   * and quietly block a site that asks on load.
+   */
+  const PERMISSION_SETUP_KEY = 'gymbook.permissions.asked';
+  function permissionSetupPending() {
+    if (!isNativeApp) return false;
+    try {
+      return !localStorage.getItem(PERMISSION_SETUP_KEY);
+    } catch {
+      return false;
+    }
+  }
+
+  async function runPermissionSetup() {
+    if (!permissionSetupPending() || !content.isConnected || !memberSession.token) return;
+    try {
+      localStorage.setItem(PERMISSION_SETUP_KEY, String(Date.now()));
+    } catch {
+      return; // Cannot remember having asked: better not to ask on every launch.
+    }
+
+    await pushSynced;
+    if (!content.isConnected) return;
+    if (push.pushCapability() === 'ready' && push.permissionState() === 'default' && !push.pushTurnedOff()) {
+      const config = await loadPushConfig().catch(() => null);
+      if (config) {
+        try {
+          await push.enablePush(config.public_key);
+          await loadPushConfig({ refresh: true }).catch(() => {});
+        } catch (err) {
+          // Saying no is an answer, not an error; Home's card asks again later.
+          if (err.code === 'register') toast(err.message, 'error');
+        }
+      }
+    }
+
+    if (!content.isConnected || !healthConnectSupported || !TABS.some((tabDef) => tabDef.key === 'diet')) return;
+    try {
+      const { status, granted } = await healthConnectStatus();
+      // Not installed (Android 13 and older): left to Connected apps, rather
+      // than sending a new member off to the Play Store unasked.
+      if (status !== 'available' || granted.length) return;
+      // Also checks the gym offers it at all (a 402 lands in the catch).
+      const { connections } = await api.portal.wearables();
+      if (connections.some((c) => c.provider === HEALTH_CONNECT) || !content.isConnected) return;
+      const result = await requestHealthConnectAccess();
+      if (!result.granted?.length) return;
+      await api.portal.connectWearable(HEALTH_CONNECT);
+      toast('Health Connect connected');
+      await syncHealthConnect();
+    } catch {
+      // Offline, no add-on, or Health Connect busy: Connected apps still works.
     }
   }
 
@@ -13804,6 +13278,9 @@ function renderPortalApp(ctx, initialMe) {
   }
 
   async function pushPrimerCard() {
+    await pushSynced;
+    // The first-launch permission prompt is on its way: no card under it.
+    if (permissionSetupPending()) return null;
     const capability = push.pushCapability();
     let mode;
     if (capability === 'ios-install') mode = 'install';
@@ -13811,7 +13288,9 @@ function renderPortalApp(ctx, initialMe) {
     else if (capability === 'ready') {
       const granted = push.permissionState() === 'granted';
       if (granted && (await push.currentSubscription().catch(() => null))) return null;
-      mode = granted ? 'off' : 'ask';
+      // "You turned them off" only for a member who did, from Profile — not
+      // after signing out and back in, which turns them back on by itself.
+      mode = granted && push.pushTurnedOff() ? 'off' : 'ask';
     } else return null;
 
     const what = isLibrary()
@@ -14022,7 +13501,8 @@ function renderPortalApp(ctx, initialMe) {
           : 'Off on this device — turn on to get reminders',
         control: settingsSwitch(onHere, 'Push notifications', async () => {
           if (onHere) {
-            await push.disablePush();
+            // Sticks across sign-outs, until switched back on.
+            await push.disablePush({ turnedOff: true });
             // Home will ask again, but not for a couple of days.
             push.snoozePrimer();
             toast('Notifications turned off for this device', 'info');
@@ -14286,7 +13766,7 @@ function renderPortalApp(ctx, initialMe) {
   function confirmSwitchGym() {
     confirmDialog({
       title: `Switch to another ${t('org')}?`,
-      message: `You stay signed in to ${gymDisplayName(ctx)}, so switching back is quick — but its notifications stop on this phone until you come back and turn them on.`,
+      message: `You stay signed in to ${gymDisplayName(ctx)}, so switching back is quick — but its notifications stop on this phone until you come back to it.`,
       confirmLabel: `Switch ${t('org')}`,
       onConfirm: async () => {
         await push.disablePush().catch(() => {});
@@ -14649,7 +14129,7 @@ function renderPortalApp(ctx, initialMe) {
         await switchTab('diet');
         return;
       }
-      await openNutritionSettings({ onSaved: () => (active === 'diet' ? switchTab('diet') : null) });
+      await openNutritionSettings({ onSaved: () => (active === 'diet' ? switchTab('diet') : null), gymName: gymDisplayName(ctx) });
     } catch (err) {
       toast(err.message || 'Could not open diet settings', 'error');
     }
@@ -15032,6 +14512,30 @@ function renderPortalApp(ctx, initialMe) {
     firstPaint = switchTab(
       openRequested ? 'workout' : reachable.has(requested) ? requested : reachable.has(restored) ? restored : 'home',
     );
+  }
+  // First launch of the app: its permission prompts, once Home is on screen
+  // and the launch screen has faded, so they come over the gym, not a blank.
+  // With the diet setup due they wait for it to close, rather than landing
+  // on top of its questions.
+  const askPermissions = (delay) => {
+    if (permissionSetupPending()) setTimeout(() => runPermissionSetup().catch(() => {}), delay);
+  };
+  // First open with the diet tracker: the guided diet setup, over the first
+  // tab once it has painted. Not over a notification or machine someone
+  // tapped to get here — it waits for an ordinary launch.
+  const dietSetupFirst = Boolean(me.diet_setup_due) && !requested && !machineLink && !widgetTarget && !openRequested;
+  if (dietSetupFirst) {
+    Promise.resolve(firstPaint).then(() => {
+      if (!content.isConnected) return;
+      openDietSetup({
+        mode: 'first',
+        gymName: gymDisplayName(ctx),
+        onDone: () => (!screenOpen && (active === 'diet' || active === 'home') ? refreshTab(active) : null),
+        onClose: () => askPermissions(700),
+      }).catch(() => askPermissions(0));
+    });
+  } else {
+    Promise.resolve(firstPaint).then(() => askPermissions(1200));
   }
   if (requested === 'notifications') openNotificationCenter();
   // Over the first tab once it has painted, so Back lands on it — and so the

@@ -2050,6 +2050,22 @@ const MIGRATIONS = [
       )
     `);
   },
+
+  /* ------------------------------------------------ Diet first-run setup --- */
+  // When the member finished — or skipped — the guided diet setup the member
+  // app shows on first open (portalNutrition.js). Any save of their diet
+  // settings sets it too. A row can exist without it: the weekly streak goal
+  // (src/consistency.js) creates one with only training_days. Added once, so
+  // the backfill runs once: members who already set targets or body stats
+  // have been through the old settings sheet and are not asked again.
+  (db) => {
+    const cols = db.prepare('PRAGMA table_info(member_nutrition_profiles)').all().map((c) => c.name);
+    if (cols.includes('onboarded_at')) return;
+    db.exec('ALTER TABLE member_nutrition_profiles ADD COLUMN onboarded_at TEXT');
+    db.exec(
+      'UPDATE member_nutrition_profiles SET onboarded_at = updated_at WHERE target_calories IS NOT NULL OR height_cm IS NOT NULL',
+    );
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

@@ -372,6 +372,22 @@ export function deleteCatalogExercise(id) {
   removeMediaFile(current.media_file);
 }
 
+/** Deletes many at once (the console's selection bar), demo files included.
+ * Ids that no longer exist are skipped, so a stale selection never fails. */
+export function deleteCatalogExercises(ids) {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!list.length) throw badRequest('Pick at least one exercise', { ids: 'is required' });
+  if (list.length > 5000) throw badRequest('At most 5000 exercises at a time', { ids: 'at most 5000' });
+  const marks = list.map(() => '?').join(', ');
+  const files = db()
+    .prepare(`SELECT media_file FROM catalog_exercises WHERE id IN (${marks})`)
+    .all(...list)
+    .map((r) => r.media_file);
+  const info = db().prepare(`DELETE FROM catalog_exercises WHERE id IN (${marks})`).run(...list);
+  for (const file of files) removeMediaFile(file);
+  return { deleted: Number(info.changes) };
+}
+
 /**
  * Creates or updates by name, for the CSV import. One bad row never sinks the
  * rest: each is reported with its line, and the good ones land.

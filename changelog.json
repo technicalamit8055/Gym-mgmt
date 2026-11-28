@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "key": "a51b89c7e1d8",
+      "date": "2026-11-28T14:01:55+05:30",
+      "type": "improved",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "A lot of changes",
+      "hidden": true
+    },
+    {
       "key": "ccbcec42255f",
       "date": "2026-11-28T01:39:22+05:30",
       "type": "new",

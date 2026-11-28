@@ -45,7 +45,8 @@ All paths below are relative to the repo root. Run every command from there.
    node $D shot seller   '/#/seller'                           $O/seller.png --wait '10-minute express is live'
    node $D shot operator '/#/platform'                         $O/operator.png --click 'Store & monetization'
    ```
-   - Roles are `owner`, `member` (Asha), `seller` (QuickFit Dark Store), `operator` and `anon`.
+   - Roles are `owner`, `member` (Asha), `fresh` (Bilal), `seller` (QuickFit Dark Store), `operator` and `anon`.
+   - Asha has finished the guided diet setup. Bilal has not, so the member app opens the setup over his first screen (`--wait .ds-flow`). Once a member saves or skips it, it is not shown again, so use another member's token from `session.json` to repeat it.
    - `--mobile` uses a 390×844 viewport. Use it for the member app.
    - Every command prints the absolute PNG path. **Open the PNG with Read and look at it.** If it shows the marketing landing page or the login card, the session didn't apply (see Gotchas).
    - Page errors and console errors are printed after the path. The exit code is 1 if `--wait` timed out, and a screenshot is still saved.

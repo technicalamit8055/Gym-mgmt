@@ -1586,6 +1586,18 @@ describe('own nutrition targets in the portal', () => {
     for (const field of ['weight_kg', 'height_cm', 'sex', 'birth_date']) assert.ok(res.body.details[field], field);
   });
 
+  it('asks for the guided diet setup until any save, a skip included', async () => {
+    // The refused switch above saved nothing, so the setup is still due.
+    const due = await call('GET', '/api/portal/me', undefined, { token: memberToken });
+    assert.equal(due.body.diet_setup_due, true);
+    // The guided setup's "Skip" is an empty save.
+    const skipped = await call('PUT', '/api/portal/nutrition', {}, { token: memberToken });
+    assert.equal(skipped.status, 200);
+    assert.ok(skipped.body.profile.onboarded_at);
+    const done = await call('GET', '/api/portal/me', undefined, { token: memberToken });
+    assert.equal(done.body.diet_setup_due, false);
+  });
+
   it('suggests targets from the saved profile and logs the weight given', async () => {
     const saved = await call(
       'PUT',

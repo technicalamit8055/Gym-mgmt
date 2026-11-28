@@ -321,8 +321,13 @@ it with no session.
 **For members:** the Home tab shows a "Get reminders on this phone" card to
 anyone not receiving notifications — never asked, switched off, blocked in the
 browser, or on an iPhone that has not installed the app. "Not now" snoozes it
-for 2, then 5, 10, 21 and then 30 days, so it comes back without nagging;
-**Profile → Notifications** turns them on or off for that device and
+for 2, then 5, 10, 21 and then 30 days, so it comes back without nagging.
+Signing out unregisters the device (the next person must not get your
+reminders), but signing back in re-registers it by itself wherever the phone
+still allows notifications — only switching them off in Profile sticks. In
+the **Android app**, the first sign-in after install asks for notifications
+and then Health Connect access straight away (once per install, and only for
+what is still undecided). **Profile → Notifications** turns them on or off for that device and
 switches each kind (plus sound and vibration) on or off. The bell in the top
 bar is the notification center. On **iPhone/iPad**, Web Push only works in the
 installed Home Screen app on **iOS 16.4+** — in Safari the app explains that

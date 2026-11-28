@@ -191,6 +191,25 @@ function previewBox(exercise, className = 'cat-preview') {
   );
 }
 
+/** A card with a select checkbox in its corner. The checkbox sits beside the
+ * card's button rather than inside it (a button cannot hold an input). Once
+ * anything is selected, clicking a card toggles it instead of opening it. */
+function selectableCard(exercise, { onOpen, selected, onToggle }) {
+  const isOn = selected.has(exercise.id);
+  const check = h('input', {
+    type: 'checkbox',
+    checked: isOn,
+    'aria-label': `Select ${exercise.name}`,
+    onchange: (e) => onToggle(exercise, e.target.checked),
+  });
+  return h(
+    'div',
+    { class: `cat-card-wrap${isOn ? ' selected' : ''}${selected.size ? ' selecting' : ''}` },
+    card(exercise, (it) => (selected.size ? onToggle(it, !selected.has(it.id)) : onOpen(it))),
+    h('label', { class: 'cat-card-check', title: 'Select' }, check),
+  );
+}
+
 function card(exercise, onOpen) {
   return h(
     'button',
@@ -1010,9 +1029,18 @@ export function renderCatalogSection({ onExpired } = {}) {
   const state = { q: '', muscle_group: '', equipment: '', media: '' };
   let meta = { muscle_groups: [], equipment: [], media: { max_bytes: 0, mimes: [] } };
   let items = [];
+  const selected = new Set();
 
   const grid = h('div', { class: 'cat-grid' });
-  const summary = h('div', { class: 'muted', style: 'font-size:13px;margin:-4px 0 12px' });
+  const summaryText = h('span', {});
+  const selectAll = h('input', { type: 'checkbox', 'aria-label': 'Select all shown' });
+  const summary = h(
+    'div',
+    { class: 'muted cat-summary' },
+    summaryText,
+    h('label', { class: 'cat-select-all' }, selectAll, 'Select all shown'),
+  );
+  const bar = h('div', { class: 'fc-bulk hidden' });
   const root = h('div', {}, h('div', { class: 'empty' }, 'Loading the exercise library…'));
 
   const load = async () => {
@@ -1020,6 +1048,9 @@ export function renderCatalogSection({ onExpired } = {}) {
       const res = await api.platformCatalog({ q: state.q, muscle_group: state.muscle_group, equipment: state.equipment, media: state.media });
       items = res.items;
       meta = { muscle_groups: res.muscle_groups, equipment: res.equipment, media: res.media };
+      // A selection only ever covers what is on screen: filtering something
+      // out drops it, so Delete never reaches an exercise you cannot see.
+      for (const id of [...selected]) if (!items.some((i) => i.id === id)) selected.delete(id);
       return res;
     } catch (err) {
       // The operator's own token lapsed: back to the console's sign-in.
@@ -1032,11 +1063,77 @@ export function renderCatalogSection({ onExpired } = {}) {
     }
   };
 
+  const plural = (n) => `${n} exercise${n === 1 ? '' : 's'}`;
+
+  const deleteSelected = () => {
+    const ids = [...selected];
+    const withDemo = items.filter((i) => selected.has(i.id) && i.media_url).length;
+    confirmDialog({
+      title: `Delete ${plural(ids.length)}?`,
+      message: `They disappear from every gym's exercise list${withDemo ? `, and ${withDemo} demo${withDemo === 1 ? '' : 's'} with them` : ''}. Routines that already use the names keep working, without a demo. This cannot be undone.`,
+      confirmLabel: `Delete ${plural(ids.length)}`,
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const res = await api.platformDeleteExercises(ids);
+          toast(`${plural(res.deleted)} deleted`);
+          selected.clear();
+          await refresh();
+        } catch (err) {
+          toast(err.message || 'Could not delete those exercises', 'error');
+        }
+      },
+    });
+  };
+
+  const paintBar = () => {
+    bar.classList.toggle('hidden', !selected.size);
+    selectAll.checked = items.length > 0 && items.every((i) => selected.has(i.id));
+    selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+    clear(bar).append(
+      h('strong', {}, `${selected.size} selected`),
+      h('button', { class: 'btn sm danger', type: 'button', onclick: deleteSelected }, renderIcon('trash', { size: 15 }), 'Delete'),
+      h('div', { class: 'spacer', style: 'flex:1' }),
+      h(
+        'button',
+        {
+          class: 'btn sm ghost',
+          type: 'button',
+          onclick: () => {
+            selected.clear();
+            draw();
+          },
+        },
+        'Clear selection',
+      ),
+    );
+  };
+
+  const toggle = (exercise, on) => {
+    if (on) selected.add(exercise.id);
+    else selected.delete(exercise.id);
+    draw();
+  };
+
+  selectAll.addEventListener('change', () => {
+    for (const item of items) {
+      if (selectAll.checked) selected.add(item.id);
+      else selected.delete(item.id);
+    }
+    draw();
+  });
+
   const draw = () => {
     const withDemo = items.filter((i) => i.media_url).length;
-    summary.textContent = `${items.length} exercise${items.length === 1 ? '' : 's'} · ${withDemo} with a demo`;
-    clear(grid).append(...items.map((item) => card(item, (it) => openExerciseModal(it, meta, refresh))));
+    summaryText.textContent = `${plural(items.length)} · ${withDemo} with a demo`;
+    selectAll.disabled = !items.length;
+    clear(grid).append(
+      ...items.map((item) =>
+        selectableCard(item, { onOpen: (it) => openExerciseModal(it, meta, refresh), selected, onToggle: toggle }),
+      ),
+    );
     if (!items.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, state.q || state.muscle_group || state.equipment || state.media ? 'No exercise matches that' : 'The library is empty — add an exercise, import a sheet or generate one with AI'));
+    paintBar();
   };
 
   const refresh = async () => {
@@ -1119,7 +1216,7 @@ export function renderCatalogSection({ onExpired } = {}) {
     }
     for (const m of meta.muscle_groups) muscleSelect.append(h('option', { value: m }, capital(m)));
     for (const e of meta.equipment) equipmentSelect.append(h('option', { value: e }, capital(e)));
-    clear(root).append(toolbar, summary, grid);
+    clear(root).append(toolbar, summary, bar, grid);
     draw();
   })();
 

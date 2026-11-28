@@ -592,6 +592,8 @@ export const api = {
     request('PATCH', `/platform/admin/catalog/exercises/${id}`, payload, { token: platformSession.token }),
   platformDeleteExercise: (id) =>
     request('DELETE', `/platform/admin/catalog/exercises/${id}`, undefined, { token: platformSession.token }),
+  platformDeleteExercises: (ids) =>
+    request('POST', '/platform/admin/catalog/exercises/bulk-delete', { ids }, { token: platformSession.token }),
   platformUploadExerciseMedia: (id, file) =>
     uploadFile(`/platform/admin/catalog/exercises/${id}/media`, file, { token: platformSession.token }),
   platformExerciseMediaFromUrl: (id, url) =>

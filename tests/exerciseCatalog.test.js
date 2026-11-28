@@ -260,6 +260,23 @@ describe('demo media', () => {
     await call('DELETE', `/api/platform/admin/catalog/exercises/${made.body.id}`, undefined, { token: ops });
     assert.equal(fs.existsSync(path.join(process.env.EXERCISE_MEDIA_DIR, file)), false);
   });
+
+  it('bulk-deletes several exercises and their files, skipping stale ids', async () => {
+    const make = (name) => call('POST', '/api/platform/admin/catalog/exercises', { name, muscle_group: 'abdominals', equipment: 'bodyweight' }, { token: ops });
+    const a = (await make('Bulk Gone A')).body;
+    const b = (await make('Bulk Gone B')).body;
+    const file = (await upload(GIF, a.id)).body.media_url.split('/').pop();
+
+    const bulk = (ids, token = ops) => call('POST', '/api/platform/admin/catalog/exercises/bulk-delete', { ids }, { token });
+    assert.notEqual((await bulk([a.id], adminToken)).status, 200, 'a gym admin cannot');
+    assert.equal((await bulk([])).status, 400);
+
+    const res = await bulk([a.id, b.id, a.id, 99999999]);
+    assert.equal(res.status, 200);
+    assert.equal(res.body.deleted, 2);
+    assert.equal(fs.existsSync(path.join(process.env.EXERCISE_MEDIA_DIR, file)), false);
+    assert.equal((await catalog('?q=Bulk Gone')).body.items.length, 0);
+  });
 });
 
 describe('demo from a URL', () => {

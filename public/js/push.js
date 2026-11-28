@@ -22,6 +22,10 @@ import { isIos, isStandalone } from './pwa.js';
  * the member session itself: two gyms on one origin share one subscription. */
 const OWNER_KEY = `gymbook.push.owner${pathPrefix ? `.${pathPrefix.slice(3)}` : ''}`;
 const PRIMER_KEY = `gymbook.push.reminder${pathPrefix ? `.${pathPrefix.slice(3)}` : ''}`;
+/** Members who switched notifications off on this device from Profile, by id.
+ * Signing out also unregisters the device, but that is not a choice to go
+ * without them — signing back in turns them straight back on. Only this is. */
+const OFF_KEY = `gymbook.push.off${pathPrefix ? `.${pathPrefix.slice(3)}` : ''}`;
 
 const readStore = (key) => {
   try {
@@ -38,6 +42,28 @@ const writeStore = (key, value) => {
     // Storage blocked: the worst case is re-asking a question next visit.
   }
 };
+
+const memberId = () => String(memberSession.member?.id ?? '');
+
+function readOff() {
+  try {
+    const value = JSON.parse(readStore(OFF_KEY));
+    return Array.isArray(value) ? value.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function setOff(off) {
+  const me = memberId();
+  if (!me) return;
+  const others = readOff().filter((id) => id !== me);
+  const next = off ? [...others, me] : others;
+  writeStore(OFF_KEY, next.length ? JSON.stringify(next) : null);
+}
+
+/** Whether the signed-in member switched notifications off on this device. */
+export const pushTurnedOff = () => readOff().includes(memberId());
 
 export class PushError extends Error {
   constructor(code, message) {
@@ -142,6 +168,7 @@ export async function enablePush(publicKey) {
   try {
     const subscription = await subscribe(reg, publicKey);
     resetPrimer();
+    setOff(false);
     return subscription;
   } catch (err) {
     if (err?.status) throw err; // The server's own answer already says why.
@@ -155,8 +182,14 @@ export async function enablePush(publicKey) {
   }
 }
 
-/** Stops notifications to this device, on both ends. */
-export async function disablePush() {
+/**
+ * Stops notifications to this device, on both ends. `{ turnedOff: true }` is
+ * the member switching them off from Profile, which sticks until they turn
+ * them on again; without it (signing out, switching gym) the next sign-in
+ * here registers the device again by itself.
+ */
+export async function disablePush({ turnedOff = false } = {}) {
+  if (turnedOff) setOff(true);
   if (isNativeApp) {
     await disableNativePush();
     clearAppBadge();
@@ -176,9 +209,14 @@ export async function disablePush() {
  * up with key refreshes and with pushsubscriptionchange rotations that
  * happened while the app was closed (sw.js cannot reach the API itself).
  *
- * Only for the member who turned it on: someone else signing in on this phone
- * after a session simply expired must not inherit notifications they never
- * asked for — that device is unsubscribed instead.
+ * Also how a member who signs back in gets their notifications back: the
+ * phone already allows them, and signing out was not a choice to go without
+ * them, so the device is registered again for whoever is signed in now —
+ * unless that member switched them off from Profile.
+ *
+ * The device is never left addressed to an earlier member: someone else
+ * signing in on this phone after a session simply expired must not receive
+ * that person's reminders, so their subscription is dropped first.
  *
  * @returns {Promise<boolean>} Whether this device is subscribed afterwards.
  */
@@ -187,17 +225,15 @@ export async function syncPushSubscription(publicKey) {
   if (pushCapability() !== 'ready' || permissionState() !== 'granted') return false;
   const reg = await registration();
   if (!reg) return false;
-  const existing = await reg.pushManager.getSubscription();
+  let existing = await reg.pushManager.getSubscription();
   const owner = readStore(OWNER_KEY);
-  const me = String(memberSession.member?.id ?? '');
 
-  if (owner && owner !== me) {
+  if (owner && owner !== memberId()) {
     if (existing) await existing.unsubscribe().catch(() => {});
+    existing = null;
     writeStore(OWNER_KEY, null);
-    return false;
   }
-  // Permission granted but never subscribed by this member: nothing to sync.
-  if (!owner) return false;
+  if (pushTurnedOff()) return false;
   try {
     await subscribe(reg, publicKey);
     return true;
@@ -380,6 +416,7 @@ async function enableNativePush() {
   if (nativePermission !== 'granted') throw new PushError('dismissed', 'Notifications were not turned on');
   await registerNativeDevice();
   resetPrimer();
+  setOff(false);
   return nativeDevice();
 }
 
@@ -392,18 +429,21 @@ async function disableNativePush() {
   writeStore(OWNER_KEY, null);
 }
 
-/** syncPushSubscription() for the app: the same ownership rule, and the token
- * re-sent because Firebase rotates it now and then. */
+/** syncPushSubscription() for the app: the same ownership and sign-back-in
+ * rules, and the token re-sent because Firebase rotates it now and then. */
 async function syncNativePush() {
-  if (!hasNativePush || nativePermission !== 'granted') return false;
+  if (!hasNativePush) return false;
+  // Read afresh: the member may have allowed them in Android's settings since
+  // the app started.
+  nativePermission = (await nativeCall('checkPermissions').catch(() => ({}))).receive ?? nativePermission;
+  if (nativePermission !== 'granted') return false;
   const owner = readStore(OWNER_KEY);
-  if (owner && owner !== String(memberSession.member?.id ?? '')) {
+  if (owner && owner !== memberId()) {
     await nativeCall('unregister').catch(() => {});
     writeStore(NATIVE_TOKEN_KEY, null);
     writeStore(OWNER_KEY, null);
-    return false;
   }
-  if (!owner) return false;
+  if (pushTurnedOff()) return false;
   try {
     await registerNativeDevice();
     return true;
