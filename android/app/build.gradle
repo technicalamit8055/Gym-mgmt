@@ -20,6 +20,10 @@ android {
         // only reread it when an update's versionCode changes.
         versionCode = ((System.currentTimeMillis() - 1704067200000L).intdiv(60000)) as int
         versionName "1.1"
+        // The privacy policy linked from Health Connect's rationale screen
+        // (HealthPermissionsRationaleActivity): scripts/android.js passes the
+        // server the build is for.
+        resValue "string", "privacy_policy_url", (project.findProperty('privacyPolicyUrl') ?: 'https://slotify.duckdns.org/privacy')
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -31,8 +35,17 @@ android {
     // another's on the phone instead of needing an uninstall. The file is not
     // in git; without it, the PC's own ~/.android/debug.keystore signs.
     def sharedDebugKey = file('debug.keystore')
-    if (sharedDebugKey.exists()) {
-        signingConfigs {
+    // The Play upload key, for release builds (npm run android:bundle). Read
+    // from android/keystore.properties or ANDROID_RELEASE_* environment
+    // variables, never from git: the repo is public, and both the keystore
+    // and that file are gitignored. See docs/PLAY_STORE_RELEASE.md.
+    def releaseProps = new Properties()
+    def releasePropsFile = rootProject.file('keystore.properties')
+    if (releasePropsFile.exists()) releasePropsFile.withInputStream { releaseProps.load(it) }
+    def releaseSetting = { String key, String env -> System.getenv(env) ?: releaseProps.getProperty(key) }
+    def releaseStoreFile = releaseSetting('storeFile', 'ANDROID_RELEASE_STORE_FILE')
+    signingConfigs {
+        if (sharedDebugKey.exists()) {
             debug {
                 storeFile sharedDebugKey
                 storePassword 'android'
@@ -40,9 +53,21 @@ android {
                 keyPassword 'android'
             }
         }
+        if (releaseStoreFile) {
+            release {
+                // Relative paths are from android/.
+                storeFile rootProject.file(releaseStoreFile)
+                storePassword releaseSetting('storePassword', 'ANDROID_RELEASE_STORE_PASSWORD')
+                keyAlias releaseSetting('keyAlias', 'ANDROID_RELEASE_KEY_ALIAS')
+                keyPassword releaseSetting('keyPassword', 'ANDROID_RELEASE_KEY_PASSWORD')
+            }
+        }
     }
     buildTypes {
         release {
+            // Unsigned without a key, which Play refuses: android:bundle
+            // checks for one before it builds.
+            if (releaseStoreFile) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

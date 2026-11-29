@@ -55,6 +55,8 @@ const isApi = (pathname) => {
   return p === '/api' || p.startsWith('/api/') || p.startsWith('/iclock');
 };
 
+const isServerPage = (pathname) => /^\/(privacy|privacy-policy|delete-account|account-deletion)\/?$/.test(pathname);
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
@@ -166,6 +168,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.method !== 'GET') return;
+
+  // The privacy policy and account-deletion pages are the server's own HTML,
+  // not the app (src/legalPages.js): left to the network, or the cached shell
+  // would answer them — and their HTML would be cached as the shell.
+  if (isServerPage(url.pathname)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(handleNavigation(event));

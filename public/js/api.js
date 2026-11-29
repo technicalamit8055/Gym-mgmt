@@ -144,6 +144,13 @@ export function serverUrl(url) {
 }
 
 /**
+ * One of the server's own public pages ("/privacy", "/delete-account"): on
+ * the server in the native app, whose own pages are the bundled ones, and at
+ * the site's root on the web, whichever gym's address the app is on.
+ */
+export const publicPageUrl = (pagePath) => `${nativeServer}${pagePath}`;
+
+/**
  * The crossOrigin value for an image or video that gets drawn onto a canvas:
  * 'anonymous' when serverUrl() sends it cross-origin, or the canvas would be
  * tainted and refuse to export; null (no attribute) everywhere else.
@@ -1018,6 +1025,8 @@ export const api = {
     sessions: () => request('GET', '/portal/sessions', undefined, { member: true }),
     endSession: (id) => request('DELETE', `/portal/sessions/${encodeURIComponent(id)}`, undefined, { member: true }),
     endOtherSessions: () => request('POST', '/portal/sessions/sign-out-others', {}, { member: true }),
+    // Profile → Delete account: { password, confirm: 'DELETE' }.
+    deleteAccount: (payload) => request('POST', '/portal/account/delete', payload, { member: true }),
     // Device-side state mirrored to the account (see memberSync.js).
     appState: (key) => request('GET', `/portal/state/${key}`, undefined, { member: true }),
     saveAppState: (key, value) => request('PUT', `/portal/state/${key}`, { value }, { member: true }),

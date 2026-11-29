@@ -28,7 +28,8 @@
     "seed:store": "node --no-warnings=ExperimentalWarning scripts/seed-store.js",
     "devices": "adb devices -l",
     "android:apk": "node scripts/android.js",
-    "android:run": "node scripts/android.js --install"
+    "android:run": "node scripts/android.js --install",
+    "android:bundle": "node scripts/android.js --release"
   },
   "dependencies": {
     "@google/genai": "^2.28.0",

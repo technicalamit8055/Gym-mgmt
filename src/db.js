@@ -2066,6 +2066,10 @@ const MIGRATIONS = [
       'UPDATE member_nutrition_profiles SET onboarded_at = updated_at WHERE target_calories IS NOT NULL OR height_cm IS NOT NULL',
     );
   },
+  // When the member deleted their own account from the app (src/memberDeletion.js).
+  // The row stays, emptied of everything personal, only so the gym's payment
+  // and membership records keep the line they belong to.
+  (db) => ensureColumn(db, 'members', 'account_deleted_at', 'TEXT'),
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

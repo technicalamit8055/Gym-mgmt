@@ -286,6 +286,10 @@ export const config = {
   // at all — an unset password must never mean "no password required".
   platformAdminEmail: (process.env.PLATFORM_ADMIN_EMAIL || '').toLowerCase(),
   platformAdminPassword: process.env.PLATFORM_ADMIN_PASSWORD || '',
+  // The address the public privacy policy and account-deletion pages give for
+  // privacy questions (src/legalPages.js). Falls back to the operator's own;
+  // with neither, the pages point at the deletion request form only.
+  privacyContactEmail: process.env.PRIVACY_CONTACT_EMAIL || process.env.PLATFORM_ADMIN_EMAIL || '',
   backup: {
     dir: process.env.BACKUP_DIR || path.join(ROOT, 'backups'),
     // On by default in production, where losing a gym's data is unrecoverable,

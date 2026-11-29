@@ -17277,6 +17277,10 @@ body:not([data-mode='light']) .portal-pay {
   color: var(--lg-gold);
 }
 
+a.portal-login-link {
+  text-decoration: none;
+}
+
 .portal-login-link:hover {
   text-decoration: underline;
 }

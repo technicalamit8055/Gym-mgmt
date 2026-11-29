@@ -21,6 +21,7 @@ import { exerciseMediaRoutes } from './routes/exerciseMedia.js';
 import { expenseRoutes } from './routes/expenses.js';
 import { fitnessAddonRoutes } from './routes/fitnessAddons.js';
 import { leaderboardAdminRoutes } from './routes/leaderboardAdmin.js';
+import { legalRoutes } from './routes/legal.js';
 import { lockerRoutes } from './routes/lockers.js';
 import { marketingRoutes } from './routes/marketing.js';
 import { memberRoutes } from './routes/members.js';
@@ -149,6 +150,10 @@ export function createApp() {
   // platform-wide paths (ChatGPT is given one URL for every gym), and find
   // the member's gym from the gym code they type — see routes/mcp.js.
   app.use(mcpRoutes);
+
+  // The privacy policy and account-deletion page Google Play links to: one
+  // copy for every gym, on whichever address it is asked for.
+  app.use(legalRoutes);
 
   app.use(resolveTenant);
 

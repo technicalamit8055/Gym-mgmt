@@ -137,6 +137,22 @@ const MIGRATIONS = [
   // is also how every gym behaved before this column. Staff stay locked out
   // either way; see requireActiveSubscription in tenant.js.
   (db) => ensureColumn(db, 'tenants', 'member_app_after_lapse', 'INTEGER NOT NULL DEFAULT 0'),
+  // Requests from the public /delete-account page (src/memberDeletion.js), for
+  // members who can no longer sign in to delete their account in the app. The
+  // operator verifies each one with the gym before anything is deleted.
+  (db) => db.exec(`
+    CREATE TABLE IF NOT EXISTS account_deletion_requests (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      gym          TEXT NOT NULL,
+      tenant_slug  TEXT,
+      identifier   TEXT NOT NULL,
+      contact      TEXT NOT NULL,
+      details      TEXT,
+      status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'rejected')),
+      created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      resolved_at  TEXT
+    )
+  `),
 ];
 
 const BUSINESS_TYPE_CHECK = "CHECK (business_type IN ('gym', 'library', 'coaching'))";

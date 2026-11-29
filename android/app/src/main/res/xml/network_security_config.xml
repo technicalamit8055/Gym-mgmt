@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds: plain HTTP allowed, so a phone on the same Wi-Fi can reach a
+     dev server at http://<LAN address>:3000 (npm run android:apk). Release
+     builds replace this file with src/release/res/xml/, which allows HTTPS only. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

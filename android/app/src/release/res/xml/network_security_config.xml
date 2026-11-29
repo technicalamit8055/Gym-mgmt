@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds (the Play Store app): HTTPS only. The one exception is the
+     app's own bundled pages, which Capacitor serves in-process at
+     http://localhost (server.androidScheme in capacitor.config.json) and never
+     sends over the network. npm run android:bundle refuses an http:// server. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

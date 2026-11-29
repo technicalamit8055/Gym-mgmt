@@ -1,4 +1,4 @@
-import { ApiError, api, forgetGym, gymLocked, isNativeApp, memberSession, pathPrefix, pathSlug } from '../api.js';
+import { ApiError, api, forgetGym, gymLocked, isNativeApp, memberSession, pathPrefix, pathSlug, publicPageUrl } from '../api.js';
 import {
   addDays,
   append,
@@ -1955,6 +1955,11 @@ function renderPortalLogin(ctx) {
             h('button', { class: 'portal-login-link', type: 'button', onclick: forgetGym }, `Change ${t('org')}`),
           )
           : null,
+        h(
+          'p',
+          { class: 'portal-login-switch' },
+          h('a', { class: 'portal-login-link', href: publicPageUrl('/privacy'), target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'),
+        ),
       ),
     ),
   );
@@ -13789,6 +13794,58 @@ function supplyLine(supply) {
           });
         }
 
+        /** Profile → Privacy policy: the server's public page (src/legalPages.js),
+         * which the Android app hands to the phone's browser like any off-site link. */
+        function openPrivacyPolicy() {
+          h('a', { href: publicPageUrl('/privacy'), target: '_blank', rel: 'noopener noreferrer' }).click();
+        }
+
+        /**
+         * Profile → Delete account. The server deletes everything personal and
+         * signs every device out (src/memberDeletion.js); this phone then forgets
+         * the session. Password and a typed DELETE, so it is never one tap.
+         */
+        function openDeleteAccountModal() {
+          const intro = h(
+            'div',
+            { class: 'portal-delete-intro' },
+            h('p', {}, h('strong', {}, 'This permanently deletes your account. It cannot be undone.')),
+            h(
+              'p',
+              { class: 'muted' },
+              'Your profile, photo, workouts, diet and weight logs, Health Connect data, coach chats, bookings and check-ins are deleted, and every device is signed out. ',
+              `${gymDisplayName(ctx)} keeps its record of payments you made, without your name or contact details. Your membership itself is not cancelled or refunded — speak to the front desk about that.`,
+            ),
+          );
+          const form = buildForm(
+            [
+              { name: 'password', label: 'Your password', type: 'password', required: true, full: true },
+              { name: 'confirm', label: 'Type DELETE to confirm', required: true, full: true },
+            ],
+            {
+              submitLabel: 'Delete my account',
+              onSubmit: async (values) => {
+                if (values.confirm.trim().toUpperCase() !== 'DELETE') {
+                  throw new ApiError(400, 'Type DELETE to confirm', { confirm: 'Type DELETE' });
+                }
+                await api.portal.deleteAccount(values);
+                // The server already removed this phone's push token with the
+                // account; this stops the phone itself asking for more.
+                await push.disablePush().catch(() => { });
+                detachPushListener?.();
+                detachPushListener = null;
+                syncLiveWorkout(null);
+                clearWidgets();
+                memberSession.clear();
+                closeModal();
+                toast('Your account was deleted');
+                ctx.navigate('/portal/login');
+              },
+            },
+          );
+          openModal({ title: 'Delete your account?', body: h('div', {}, intro, form) });
+        }
+
         /**
          * Back to the gym finder (store app only). The member stays signed in to
          * this gym, so switching back later is one tap — but its reminders stop,
@@ -14412,6 +14469,19 @@ function supplyLine(supply) {
                   onclick: confirmSwitchGym,
                 })
                 : null,
+            ),
+            h('h3', { class: 'portal-prof-label' }, 'Privacy & account'),
+            h(
+              'div',
+              { class: 'portal-prof-card' },
+              profileRow({
+                icon: 'lock', tone: 'blue', title: 'Privacy policy', sub: 'What the app collects and how it is used',
+                onclick: openPrivacyPolicy,
+              }),
+              profileRow({
+                icon: 'trash', tone: 'rose', title: 'Delete account', sub: 'Permanently delete your account and data',
+                onclick: openDeleteAccountModal,
+              }),
             ),
             h(
               'button',

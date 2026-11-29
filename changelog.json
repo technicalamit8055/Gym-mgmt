@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "52bbf62741fa",
+      "date": "2026-11-29T23:39:02+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Prepare GymVym for Google Play: release signing, privacy policy and account deletion"
+    },
+    {
       "key": "821e2ede12af",
       "date": "2026-11-28T23:59:59+05:30",
       "type": "improved",

@@ -212,6 +212,19 @@ describe('member self-service portal', () => {
     memberToken = byCode.body.token;
   });
 
+  it('signs in by phone whatever country prefix the desk or the member typed', async () => {
+    const login = (identifier) =>
+      call('POST', '/api/portal/login', { identifier, password: 'strong-pass-1' }, { tenant: 'portalgym' });
+    for (const typed of ['+919876543210', '919876543210', '09876543210', '+91 98765-43210']) {
+      assert.equal((await login(typed)).status, 200, typed);
+    }
+    // Saved with a prefix, signed in without one.
+    await call('PATCH', `/api/members/${memberId}`, { phone: '+91 98765 43210' }, { token: staffToken, tenant: 'portalgym' });
+    assert.equal((await login('9876543210')).status, 200);
+    await call('PATCH', `/api/members/${memberId}`, { phone: '9876543210' }, { token: staffToken, tenant: 'portalgym' });
+    assert.equal((await login('876543210')).status, 401, 'fewer than ten digits never matches loosely');
+  });
+
   it('says so when there is no email to send a setup code to', async () => {
     const res = await call('POST', '/api/portal/password/forgot', { identifier: memberCode }, { tenant: 'portalgym' });
     assert.equal(res.status, 400);

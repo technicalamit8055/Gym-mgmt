@@ -65,6 +65,7 @@ import {
 } from '../foodDemand.js';
 import { alertDeskHold } from '../staffAlerts.js';
 import { expireOverdueSubscriptions } from '../maintenance.js';
+import { deleteMemberAccount } from '../memberDeletion.js';
 import {
   ACTIVITY_KEYS,
   ACTIVITY_LEVELS,
@@ -176,12 +177,36 @@ const setupCodeLimiter = createLimiter({
   lockoutMs: config.loginLockoutMs,
 });
 
-/** The member a sign-in or setup request names: member ID first, then phone. */
+/** Phone with the punctuation people type stripped, compared on its last ten
+ * digits so "+91 98765 00011" finds a member saved as "9876500011". */
+const PHONE_DIGITS_SQL = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')";
+
+/** The member a sign-in or setup request names: member ID first, then phone.
+ * The phone is matched exactly first, then on its last ten digits, so a
+ * member saved as "+917209055509", "091 72090 55509" or "7209055509" can sign
+ * in with any of those. If several members share those digits (families often
+ * do) and none matches exactly, nobody is guessed. A deleted account
+ * (src/memberDeletion.js) keeps only its member number, for the gym's
+ * receipts, and is never found to sign in again. */
 function findMemberByIdentifier(identifier) {
-  return (
-    get('SELECT * FROM members WHERE code = ? COLLATE NOCASE', [identifier]) ??
-    get('SELECT * FROM members WHERE phone = ?', [identifier])
+  const member = lookupMemberByIdentifier(identifier);
+  return member?.account_deleted_at ? null : member;
+}
+
+function lookupMemberByIdentifier(identifier) {
+  const byCode = get('SELECT * FROM members WHERE code = ? COLLATE NOCASE', [identifier]);
+  if (byCode) return byCode;
+  const exact = get('SELECT * FROM members WHERE phone = ?', [identifier]);
+  if (exact) return exact;
+
+  if (!/^[\d\s()+-]+$/.test(identifier)) return null;
+  const digits = identifier.replace(/\D/g, '');
+  if (digits.length < 10) return null;
+  const matches = all(
+    `SELECT * FROM members WHERE phone IS NOT NULL AND substr(${PHONE_DIGITS_SQL}, -10) = ? LIMIT 2`,
+    [digits.slice(-10)],
   );
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function guardLimiter(limiter, key, res, message) {
@@ -387,6 +412,32 @@ portalRoutes.post('/password', requireMemberAuth, (req, res) => {
   }
   assertGoodPassword(body.new_password, member);
   setMemberPassword(member.id, body.new_password, { keepSessionId: req.memberSessionId });
+  res.json({ ok: true });
+});
+
+/**
+ * Profile → Delete account. Takes the password again, and the word DELETE
+ * typed out, so neither a phone left unlocked nor a stray tap can do it.
+ * Every device is signed out with it; what is kept, anonymised, for the gym's
+ * accounts is described in src/memberDeletion.js.
+ */
+portalRoutes.post('/account/delete', requireMemberAuth, (req, res) => {
+  const tenantSlug = req.tenant?.slug ?? DEFAULT_TENANT_SLUG;
+  const body = parse(req.body, {
+    password: { type: 'string', required: true, max: 200 },
+    confirm: { type: 'string', required: true, max: 20 },
+  });
+  if (body.confirm.trim().toUpperCase() !== 'DELETE') {
+    throw badRequest('Type DELETE to confirm', { confirm: 'type DELETE' });
+  }
+  const limiterKey = `${tenantSlug}:delete:${req.member.id}`;
+  guardLimiter(portalLoginLimiter, limiterKey, res, 'Too many failed attempts. Try again later.');
+  if (!checkPassword(req.member, body.password)) {
+    portalLoginLimiter.recordAttempt(limiterKey);
+    throw badRequest('Password is incorrect', { password: 'does not match' });
+  }
+  portalLoginLimiter.recordSuccess(limiterKey);
+  deleteMemberAccount(req.member.id);
   res.json({ ok: true });
 });
 
@@ -1230,10 +1281,6 @@ const MAX_SHARES_PER_DAY = 20;
 
 /** "Rahul V." — enough for a gym-mate to recognise, without a full name. */
 const shortName = (m) => [m.first_name, m.last_name ? `${m.last_name[0].toUpperCase()}.` : ''].filter(Boolean).join(' ');
-
-/** Phone with the punctuation people type stripped, compared on its last ten
- * digits so "+91 98765 00011" finds a member saved as "9876500011". */
-const PHONE_DIGITS_SQL = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '(', ''), ')', '')";
 
 function findShareRecipient(identifier) {
   const byCode = get('SELECT id, first_name, last_name FROM members WHERE code = ? COLLATE NOCASE', [identifier]);

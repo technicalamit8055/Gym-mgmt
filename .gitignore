@@ -17,3 +17,9 @@ android/app/debug.keystore
 
 # CoachBook Studio installers (cd studio && npm run dist)
 studio/dist/
+# The Play Store upload key and its passwords (npm run android:bundle — see
+# docs/PLAY_STORE_RELEASE.md). Never committed: the repo is public, and
+# losing control of this key means losing the ability to update the app.
+android/keystore.properties
+*.jks
+*.keystore

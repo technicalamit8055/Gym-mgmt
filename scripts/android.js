@@ -16,6 +16,15 @@
  *
  * The choice is written to public/native-config.json, which only the app reads
  * (see public/js/api.js) — rerun this to point it somewhere else.
+ *
+ * --release builds the signed Play Store bundle (.aab) instead:
+ *
+ *   npm run android:bundle                    (GymVym, https://slotify.duckdns.org)
+ *   npm run android:bundle -- --server https://other.example.com
+ *
+ * It only takes an https:// server, needs the upload key (android/keystore.properties
+ * or ANDROID_RELEASE_* env vars — see docs/PLAY_STORE_RELEASE.md), and refuses
+ * to build an app whose push notifications are not set up in Firebase.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,8 +49,12 @@ const { values: args } = parseArgs({
     server: { type: 'string' },
     install: { type: 'boolean', default: false },
     device: { type: 'string' },
+    release: { type: 'boolean', default: false },
   },
 });
+
+/** The live server a store build talks to, unless --server says otherwise. */
+const PRODUCTION_SERVER = 'https://slotify.duckdns.org';
 
 function fail(message) {
   console.error(message);
@@ -71,6 +84,8 @@ function lanServerUrl() {
 
 function resolveServerUrl() {
   if (args.server) return args.server.replace(/\/+$/, '');
+  // Never whatever the last debug build pointed at (often a LAN address).
+  if (args.release) return PRODUCTION_SERVER;
   const configPath = path.join(ROOT, 'public', 'native-config.json');
   try {
     if (fs.existsSync(configPath)) {
@@ -87,9 +102,53 @@ const app = APPS[args.app];
 if (!app) fail(`--app is one of: ${Object.keys(APPS).join(', ')}`);
 const flavor = args.app[0].toUpperCase() + args.app.slice(1);
 const APK = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', args.app, 'debug', `app-${args.app}-debug.apk`);
+const AAB = path.join(ANDROID, 'app', 'build', 'outputs', 'bundle', `${args.app}Release`, `app-${args.app}-release.aab`);
 
 if (args.gym && !/^[a-z][a-z0-9-]{2,39}$/.test(args.gym)) fail(`"${args.gym}" is not a valid gym slug.`);
 const serverUrl = resolveServerUrl();
+
+/**
+ * The upload key's four settings, from android/keystore.properties or the
+ * ANDROID_RELEASE_* env vars (the same lookup android/app/build.gradle does),
+ * or a list of what is missing.
+ */
+function releaseSigning() {
+  const props = {};
+  const file = path.join(ANDROID, 'keystore.properties');
+  if (fs.existsSync(file)) {
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([\w.]+)\s*[=:]\s*(.*?)\s*$/);
+      if (m && !line.trim().startsWith('#')) props[m[1]] = m[2];
+    }
+  }
+  const settings = {
+    storeFile: process.env.ANDROID_RELEASE_STORE_FILE || props.storeFile,
+    storePassword: process.env.ANDROID_RELEASE_STORE_PASSWORD || props.storePassword,
+    keyAlias: process.env.ANDROID_RELEASE_KEY_ALIAS || props.keyAlias,
+    keyPassword: process.env.ANDROID_RELEASE_KEY_PASSWORD || props.keyPassword,
+  };
+  const missing = Object.entries(settings).filter(([, v]) => !v).map(([k]) => k);
+  if (!missing.length && !fs.existsSync(path.resolve(ANDROID, settings.storeFile))) {
+    missing.push(`storeFile (${path.resolve(ANDROID, settings.storeFile)} does not exist)`);
+  }
+  return missing;
+}
+
+if (args.release) {
+  if (args.install) fail('--install is for debug APKs. A release bundle (.aab) is uploaded to Play Console instead.');
+  if (!/^https:\/\//.test(serverUrl)) fail(`A store build must use an https:// server, not ${serverUrl}.`);
+  const missing = releaseSigning();
+  if (missing.length) {
+    fail(
+      `No release signing key: missing ${missing.join(', ')}.\n` +
+        'Create the upload key once (keep the file and passwords safe — every Play update needs them):\n' +
+        '  keytool -genkeypair -v -keystore android/gymvym-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000\n' +
+        'then write android/keystore.properties (gitignored):\n' +
+        '  storeFile=gymvym-upload.jks\n  storePassword=...\n  keyAlias=upload\n  keyPassword=...\n' +
+        'or set ANDROID_RELEASE_STORE_FILE, ANDROID_RELEASE_STORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS and ANDROID_RELEASE_KEY_PASSWORD.',
+    );
+  }
+}
 
 // Without Firebase's config the push plugin crashes the app when asked to
 // register, so the app is told to leave notifications off instead. Each app
@@ -97,6 +156,9 @@ const serverUrl = resolveServerUrl();
 // it builds without Firebase (see android/app/build.gradle).
 const servicesFile = path.join(ANDROID, 'app', 'google-services.json');
 const push = fs.existsSync(servicesFile) && fs.readFileSync(servicesFile, 'utf8').includes(`"${app.appId}"`);
+if (!push && args.release) {
+  fail(`${app.appId} is not in android/app/google-services.json: add it to the Firebase project and download the file again before a store build, or its push notifications would never work.`);
+}
 if (!push) console.warn(`${app.appId} is not in android/app/google-services.json — push notifications are off in this build.`);
 
 const nativeConfig = args.gym ? { serverUrl, gymSlug: args.gym, push } : { serverUrl, push };
@@ -111,16 +173,28 @@ console.log(
 // project path containing "&".
 run(process.execPath, [path.join(ROOT, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor'), 'sync', 'android']);
 
+const gradleArgs = [
+  args.release ? `bundle${flavor}Release` : `assemble${flavor}Debug`,
+  `-PprivacyPolicyUrl=${serverUrl}/privacy`,
+];
 if (process.platform === 'win32') {
   const javaHome = process.env.JAVA_HOME;
   if (!javaHome) fail('JAVA_HOME is not set — point it at a JDK 21+ (Android Studio ships one in its jbr folder).');
   run(
     path.join(javaHome, 'bin', 'java.exe'),
-    ['-classpath', path.join(ANDROID, 'gradle', 'wrapper', 'gradle-wrapper.jar'), 'org.gradle.wrapper.GradleWrapperMain', `assemble${flavor}Debug`],
+    ['-classpath', path.join(ANDROID, 'gradle', 'wrapper', 'gradle-wrapper.jar'), 'org.gradle.wrapper.GradleWrapperMain', ...gradleArgs],
     { cwd: ANDROID },
   );
 } else {
-  run('./gradlew', [`assemble${flavor}Debug`], { cwd: ANDROID });
+  run('./gradlew', gradleArgs, { cwd: ANDROID });
+}
+
+if (args.release) {
+  console.log(`\nSigned release bundle: ${AAB}`);
+  console.log(`Server: ${serverUrl} · push notifications on · privacy policy ${serverUrl}/privacy`);
+  console.log('Upload it in Play Console → your app → Test and release. See docs/PLAY_STORE_RELEASE.md.');
+  console.log('\nThe next debug build reuses this server; pass --server to point it back at your dev server.');
+  process.exit(0);
 }
 console.log(`\nDebug APK: ${APK}`);
 

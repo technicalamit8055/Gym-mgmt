@@ -1,6 +1,7 @@
 package com.gymbook.member;
 
 import android.os.Bundle;
+import android.text.util.Linkify;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
@@ -19,7 +20,12 @@ public class HealthPermissionsRationaleActivity extends AppCompatActivity {
 
         int pad = Math.round(20 * getResources().getDisplayMetrics().density);
         TextView text = new TextView(this);
-        text.setText(R.string.health_rationale);
+        // The full privacy policy on the server the app was built for
+        // (privacy_policy_url, set in app/build.gradle), as a tappable link.
+        text.setText(getString(R.string.health_rationale) + "\n\n"
+                + getString(R.string.health_rationale_policy) + "\n" + getString(R.string.privacy_policy_url));
+        text.setAutoLinkMask(Linkify.WEB_URLS);
+        text.setLinksClickable(true);
         text.setTextSize(16);
         text.setLineSpacing(0, 1.25f);
         text.setPadding(pad, pad, pad, pad);

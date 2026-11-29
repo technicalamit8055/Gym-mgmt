@@ -351,6 +351,9 @@ memberRoutes.post('/:id/app-login', requireRole(...MANAGES_BILLING), async (req,
   const id = Number(req.params.id);
   const member = get('SELECT * FROM members WHERE id = ?', [id]);
   if (!member) throw notFound('Member not found');
+  // They deleted their account in the app (src/memberDeletion.js): a new login
+  // would hand the anonymised row back to whoever asked at the desk.
+  if (member.account_deleted_at) throw conflict('This member deleted their account. Add them as a new member instead.');
   const { deliver } = parse(req.body, { deliver: { type: 'enum', values: ['whatsapp', 'show'], required: true } });
 
   const password = generateTemporaryPassword();
