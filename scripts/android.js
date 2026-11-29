@@ -38,7 +38,7 @@ const ANDROID = path.join(ROOT, 'android');
 
 /** The product flavors in android/app/build.gradle, and their applicationIds. */
 const APPS = {
-  gymvym: { appId: 'com.gymbook.member', finder: 'gym finder', picks: 'members pick their gym' },
+  gymvym: { appId: 'com.gymvym.app', finder: 'gym finder', picks: 'members pick their gym' },
   coachbook: { appId: 'com.gymbook.coachbook', finder: 'institute finder', picks: 'students pick their institute' },
 };
 

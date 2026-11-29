@@ -12,7 +12,7 @@ android {
     namespace = "com.gymbook.member"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.gymbook.member"
+        applicationId "com.gymvym.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // A fresh versionCode on every build (minutes since 2024): phone skins
@@ -80,7 +80,7 @@ android {
     productFlavors {
         gymvym {
             dimension "app"
-            applicationId "com.gymbook.member"
+            applicationId "com.gymvym.app"
         }
         coachbook {
             dimension "app"

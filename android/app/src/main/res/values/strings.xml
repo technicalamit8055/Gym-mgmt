@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">GymVym</string>
     <string name="title_activity_main">GymVym</string>
-    <string name="package_name">com.gymbook.member</string>
-    <string name="custom_url_scheme">com.gymbook.member</string>
+    <string name="package_name">com.gymvym.app</string>
+    <string name="custom_url_scheme">com.gymvym.app</string>
     <string name="widget_diet_label">Diet tracker</string>
     <string name="widget_diet_description">Calories left, macros and water for today, with + water and + food buttons</string>
     <string name="widget_workout_label">Workouts</string>
