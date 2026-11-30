@@ -84,7 +84,7 @@ function weekLine(week) {
   if (week.status === 'hit') return week.done > week.goal ? `Goal reached · ${week.done} of ${week.goal}, bonus day!` : `Goal reached · ${week.done} of ${week.goal}`;
   if (week.status === 'frozen') return `Week frozen · ${REASONS[week.freeze_reason]?.label ?? 'Paused'}`;
   const left = week.goal - week.done;
-  return `${week.done} of ${week.goal} this week · ${plural(left, 'more')} in ${plural(week.days_left, 'day')}`;
+  return `${week.done} of ${week.goal} this week · ${left} more in ${plural(week.days_left, 'day')}`;
 }
 
 /* ── Home card ────────────────────────────────────────────────────────── */

@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "bbf4926ab3e7",
+      "date": "2026-11-30T21:09:32+05:30",
+      "type": "new",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Add Play Store assets, AI form analyzer R&D doc, and fix consistency wording"
+    },
+    {
       "key": "fa03e7d11f66",
       "date": "2026-11-30T00:18:57+05:30",
       "type": "improved",
