@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "6a868e28a67e",
+      "date": "2026-12-01T12:49:59+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Change GymVym package name to com.gymvym.member"
+    },
+    {
       "key": "bbf4926ab3e7",
       "date": "2026-11-30T21:09:32+05:30",
       "type": "new",

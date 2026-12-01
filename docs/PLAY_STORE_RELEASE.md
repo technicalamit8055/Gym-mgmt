@@ -1,6 +1,6 @@
 # Releasing GymVym on Google Play
 
-The GymVym member app (`com.gymvym.app`, flavor `gymvym`) as a signed
+The GymVym member app (`com.gymvym.member`, flavor `gymvym`) as a signed
 Android App Bundle, and what to enter in Play Console. CoachBook
 (`com.gymbook.coachbook`) uses the same command with `--app coachbook` once
 it has its own entry in `android/app/google-services.json`.
