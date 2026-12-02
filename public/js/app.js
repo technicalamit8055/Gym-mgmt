@@ -100,7 +100,7 @@ function buildNav() {
       { section: 'Business' },
       { path: '/billing', label: t('memberships'), icon: 'billing' },
       { path: '/plans', label: t('plans'), icon: 'plans' },
-      { path: '/reports', label: 'Reports', icon: 'reports' },
+      { path: '/reports', label: 'Reports', icon: 'reports', perm: 'finance' },
       // Sends under the library's own WhatsApp number, so the API limits it to
       // the billing roles — hide it rather than let staff click into a 403.
       { path: '/whatsapp', label: 'WhatsApp', icon: 'whatsapp', roles: ['admin', 'manager'] },
@@ -108,7 +108,7 @@ function buildNav() {
       { section: 'Operations' },
       { path: '/seats', label: t('seats'), icon: 'seats' },
       { path: '/lockers', label: t('lockers'), icon: 'lockers' },
-      { path: '/expenses', label: t('expenses'), icon: 'expenses' },
+      { path: '/expenses', label: t('expenses'), icon: 'expenses', perm: 'finance' },
       { path: '/devices', label: 'Biometric devices', icon: 'devices' },
       { path: '/sessions', label: t('shifts'), icon: 'sessions' },
       { path: '/staff', label: t('staff'), icon: 'staff' },
@@ -127,7 +127,7 @@ function buildNav() {
     { section: 'Business' },
     { path: '/billing', label: 'Memberships & billing', icon: 'billing' },
     { path: '/plans', label: 'Plans', icon: 'plans' },
-    { path: '/reports', label: 'Reports', icon: 'reports' },
+    { path: '/reports', label: 'Reports', icon: 'reports', perm: 'finance' },
     // Sends under the gym's own WhatsApp number, so the API limits it to the
     // billing roles — hide it rather than let a trainer click into a 403.
     { path: '/whatsapp', label: 'WhatsApp', icon: 'whatsapp', roles: ['admin', 'manager'] },
@@ -333,10 +333,19 @@ const gymName = () => platform.tenant?.gym_name || 'GymBook';
 const productTagline = () =>
   platform.tenant?.vertical?.tagline || (isCoaching() ? 'Coaching & Institute Management' : isLibrary() ? 'Study Hall Management' : 'Gym Management');
 
+/** How long boot waits for the gym's details before calling it offline. A
+ * phone on a weak signal can leave a request hanging for minutes, and with no
+ * limit the launch screen just sits there looking frozen; this way the member
+ * gets the "no internet" screen and its Try again button instead. */
+const BOOT_TIMEOUT_MS = 10000;
+
 async function loadPlatformContext() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BOOT_TIMEOUT_MS);
   try {
-    return await api.tenantContext();
+    return await api.tenantContext({ signal: controller.signal });
   } catch (err) {
+    if (err?.name === 'AbortError') throw new TypeError('Timed out reaching the server');
     // resolveTenant serves the SPA shell for an unknown gym so we can say so
     // in HTML; the API call behind it is what actually reports the 404.
     if (err instanceof ApiError && err.status === 404) {
@@ -346,6 +355,8 @@ async function loadPlatformContext() {
       return { tenant: null, closed: true, slug: pathSlug || window.location.host.split('.')[0] };
     }
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -579,6 +590,7 @@ function renderShell() {
       continue;
     }
     if (item.roles && !item.roles.includes(user?.role)) continue;
+    if (item.perm && !session.has(item.perm)) continue;
     nav.append(
       h(
         'a',
@@ -855,6 +867,13 @@ async function renderRoute() {
     navigate('/dashboard');
     return;
   }
+  // A screen the owner has not given this account (Reports, Expenses): the
+  // menu hides it, and a typed or bookmarked address lands on the dashboard.
+  const gate = NAV.find((item) => item.perm && item.path && path.startsWith(item.path));
+  if (gate && !session.has(gate.perm)) {
+    navigate('/dashboard');
+    return;
+  }
 
   setNavOpen(false);
   for (const link of shell.nav.querySelectorAll('.nav-link')) {
@@ -1014,7 +1033,10 @@ async function dispatch() {
   }
 
   try {
-    await api.me();
+    // The owner may have changed this account's role or money permissions
+    // since it signed in; the menu and screens read the cached copy.
+    const me = await api.me();
+    session.refreshUser(me?.user);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       renderLogin('Your session expired — please sign in again');

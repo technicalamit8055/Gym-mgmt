@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { hashPassword, issueToken, requireAuth, requireRole, verifyPassword } from '../auth.js';
+import { hashPassword, issueToken, PERMISSIONS, requireAuth, requireRole, verifyPassword, withPermissions } from '../auth.js';
 import { config, DEFAULT_TENANT_SLUG } from '../config.js';
 import { all, get, run } from '../db.js';
 import { badRequest, conflict, notFound, tooManyRequests, unauthorized } from '../errors.js';
@@ -41,7 +41,7 @@ authRoutes.post('/login', (req, res) => {
   loginLimiter.recordSuccess(limiterKey);
   res.json({
     token: issueToken(user, tenantSlug),
-    user: { id: user.id, name: user.name, email: user.email, role: user.role },
+    user: (({ id, name, email, role, permissions }) => ({ id, name, email, role, permissions }))(withPermissions(user)),
   });
 });
 
@@ -111,7 +111,25 @@ authRoutes.post('/password-reset', (req, res) => {
 export const staffRoutes = Router();
 staffRoutes.use(requireAuth);
 
-const STAFF_COLUMNS = 'id, name, email, role, phone, active, created_at';
+const STAFF_COLUMNS = `id, name, email, role, phone, active, created_at, ${PERMISSIONS.map((p) => `perm_${p}`).join(', ')}`;
+
+/** A staff row as the API returns it: perm_* columns folded into `permissions`. */
+const staffRow = (row) => (row ? withPermissions(row) : row);
+
+/** The permissions a new account of `role` starts with: a manager keeps the
+ * money access the role always had; trainers and front desk start without. */
+const defaultPermission = (role) => (role === 'admin' || role === 'manager' ? 1 : 0);
+
+/** `permissions` in a request body: { finance: true, fees: false }. */
+function parsePermissions(raw) {
+  if (raw === undefined) return {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw badRequest('permissions must be an object');
+  const out = {};
+  for (const perm of PERMISSIONS) {
+    if (perm in raw) out[perm] = raw[perm] ? 1 : 0;
+  }
+  return out;
+}
 
 staffRoutes.get('/', (req, res) => {
   const where = [];
@@ -125,7 +143,7 @@ staffRoutes.get('/', (req, res) => {
     params.push(req.query.active === 'false' || req.query.active === '0' ? 0 : 1);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  res.json({ items: all(`SELECT ${STAFF_COLUMNS} FROM users ${clause} ORDER BY name`, params) });
+  res.json({ items: all(`SELECT ${STAFF_COLUMNS} FROM users ${clause} ORDER BY name`, params).map(staffRow) });
 });
 
 staffRoutes.post('/', requireRole('admin'), (req, res) => {
@@ -141,11 +159,20 @@ staffRoutes.post('/', requireRole('admin'), (req, res) => {
     throw conflict('A staff account with that email already exists');
   }
 
+  const permissions = parsePermissions(req.body?.permissions);
   const info = run(
-    'INSERT INTO users (name, email, password_hash, role, phone) VALUES (?, ?, ?, ?, ?)',
-    [body.name, body.email, hashPassword(body.password), body.role, body.phone ?? null],
+    'INSERT INTO users (name, email, password_hash, role, phone, perm_finance, perm_fees) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [
+      body.name,
+      body.email,
+      hashPassword(body.password),
+      body.role,
+      body.phone ?? null,
+      permissions.finance ?? defaultPermission(body.role),
+      permissions.fees ?? defaultPermission(body.role),
+    ],
   );
-  res.status(201).json(get(`SELECT ${STAFF_COLUMNS} FROM users WHERE id = ?`, [info.lastInsertRowid]));
+  res.status(201).json(staffRow(get(`SELECT ${STAFF_COLUMNS} FROM users WHERE id = ?`, [info.lastInsertRowid])));
 });
 
 staffRoutes.patch('/:id', requireRole('admin'), (req, res) => {
@@ -178,8 +205,12 @@ staffRoutes.patch('/:id', requireRole('admin'), (req, res) => {
     fields.push('password_hash = ?');
     params.push(hashPassword(body.password));
   }
+  for (const [perm, value] of Object.entries(parsePermissions(req.body?.permissions))) {
+    fields.push(`perm_${perm} = ?`);
+    params.push(value);
+  }
   if (fields.length) {
     run(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, [...params, id]);
   }
-  res.json(get(`SELECT ${STAFF_COLUMNS} FROM users WHERE id = ?`, [id]));
+  res.json(staffRow(get(`SELECT ${STAFF_COLUMNS} FROM users WHERE id = ?`, [id])));
 });

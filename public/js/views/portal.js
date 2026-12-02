@@ -28,6 +28,7 @@ import {
 import { artIcon } from '../artIcons.js';
 import { toDisplayWeight, toKg, weightLabel, weightUnit } from '../bodyUnits.js';
 import { cameraProblem, startBarcodeScan } from '../barcodeScanner.js';
+import { GRADE_LABELS, entryQuality, foodQuality } from '../foodQuality.js';
 import { coachStatus, openCoachSheet, openPlanGenerator, resetCoachThread } from '../coach.js';
 import { askLiveWorkoutPermission, setLiveWorkoutHandler, syncLiveWorkout } from '../liveWorkout.js';
 import {
@@ -4047,6 +4048,18 @@ function foodOriginBadge(food) {
   return null;
 }
 
+/** A food's A–E quality grade as a small coloured square (public/js/foodQuality.js);
+ * nothing when the food carries no weight to grade it by. */
+function qualityBadge(quality, { large = false } = {}) {
+  if (!quality) return null;
+  const label = `Food quality ${quality.grade}: ${GRADE_LABELS[quality.grade]}`;
+  return h(
+    'span',
+    { class: `food-grade grade-${quality.grade.toLowerCase()}${large ? ' lg' : ''}`, title: label, role: 'img', 'aria-label': label },
+    quality.grade,
+  );
+}
+
 /** One-tap amounts for the detail view: the pack's or the food's own serving,
  * then everyday weights. Only for per-100 g / ml foods — a food logged in
  * servings already starts at one. */
@@ -4439,6 +4452,11 @@ function supplyLine(supply) {
         /** Online results (USDA, Open Food Facts) for the search in `query`: shown
          * under the library's, and copied into it when one is picked. */
         const online = { query: '', status: null, results: [], ranked: [], loading: '', forced: false };
+        /** Quick-add suggestions for the chosen meal (src/foodSuggestions.js):
+         * the member's usual foods for it and around now, and yesterday's same
+         * meal to copy. `for` is the meal they were fetched for. */
+        const suggest = { for: null, usual: [], yesterday: null, copying: false };
+        let suggestSeq = 0;
 
         /* ── Favourites ── */
 
@@ -4641,7 +4659,14 @@ function supplyLine(supply) {
                 'span',
                 { class: 'qt-row-text' },
                 h('span', { class: 'qt-row-name' }, h('span', {}, item.name), item.food.verified ? verifiedTick({ size: 15 }) : null),
-                h('span', { class: 'qt-row-meta' }, foodOriginBadge(item.food), item.meta),
+                h(
+                  'span',
+                  { class: 'qt-row-meta' },
+                  qualityBadge(item.food.id ? foodQuality(item.food) : entryQuality(item.food)),
+                  item.tag ? h('span', { class: 'qt-row-tag' }, item.tag) : null,
+                  foodOriginBadge(item.food),
+                  item.meta,
+                ),
               ),
               h('span', { class: 'qt-row-kcal' }, String(item.kcal), h('small', {}, 'kcal')),
             ),
@@ -4696,6 +4721,7 @@ function supplyLine(supply) {
                 h(
                   'span',
                   { class: 'qt-row-meta' },
+                  qualityBadge(foodQuality(result)),
                   foodOriginBadge(result),
                   [result.brand, result.serving_label ? `1 serving = ${result.serving_label}` : `per ${per}`].filter(Boolean).join(' · '),
                 ),
@@ -4773,6 +4799,7 @@ function supplyLine(supply) {
                     meal = slot;
                     paintMeals();
                     onMealChange?.();
+                    loadSuggestions();
                   },
                 },
                 renderIcon(slot.icon, { size: 15, stroke: 2 }),
@@ -5033,6 +5060,107 @@ function supplyLine(supply) {
           );
         }
 
+        /* ── Suggestions: usual foods for this meal and time, yesterday's meal ── */
+
+        async function loadSuggestions() {
+          const seq = ++suggestSeq;
+          const forMeal = meal.key;
+          const now = new Date();
+          const isToday = logDate === today();
+          try {
+            const res = await api.portal.foodSuggestions({
+              meal_type: forMeal,
+              log_date: logDate,
+              // "Around now" only means something for today's log.
+              minutes: isToday ? now.getHours() * 60 + now.getMinutes() : undefined,
+              tz: -now.getTimezoneOffset(),
+            });
+            if (seq !== suggestSeq) return;
+            Object.assign(suggest, { for: forMeal, usual: res.usual ?? [], yesterday: res.yesterday ?? null });
+          } catch {
+            if (seq !== suggestSeq) return;
+            // Suggestions are a shortcut: without them the sheet works as before.
+            Object.assign(suggest, { for: forMeal, usual: [], yesterday: null });
+          }
+          if (currentView === 'list' && !query.trim() && (tab === 'recent' || tab === 'favorites')) paintList();
+        }
+
+        async function copyYesterday(button) {
+          const from = suggest.yesterday;
+          if (!from || suggest.copying) return;
+          suggest.copying = true;
+          button.disabled = true;
+          const into = meal;
+          try {
+            const res = await api.portal.copyMeal({
+              from_date: from.log_date,
+              meal_type: from.meal_type,
+              to_date: logDate,
+              to_meal_type: into.key,
+            });
+            sound.playFoodLogged();
+            tracked.changed = true;
+            for (const entry of res.entries) {
+              tracked.items.push({
+                id: entry.id,
+                name: entry.food_name,
+                meal: into.label,
+                portion: portionLabel(entry),
+                calories: entry.calories,
+                protein_g: entry.protein_g,
+              });
+            }
+            toast(`Copied ${res.copied} ${res.copied === 1 ? 'food' : 'foods'} to ${into.label}`);
+            suggest.yesterday = null;
+            paintTrackedBar();
+            paintList();
+            loadSuggestions();
+          } catch (err) {
+            toast(err.message || 'Could not copy that meal', 'error');
+            button.disabled = false;
+          } finally {
+            suggest.copying = false;
+          }
+        }
+
+        /** The "copy yesterday" card and usual-food rows, shown above Recent and
+         * Favourites until the member types. Empty while they load or when the
+         * diary has nothing to go on. */
+        function suggestionNodes() {
+          if (planPick || suggest.for !== meal.key) return [];
+          const nodes = [];
+          const from = suggest.yesterday;
+          if (from || suggest.usual.length) nodes.push(section(`Suggested for ${meal.label.toLowerCase()}`));
+          if (from) {
+            const when = logDate === today() ? `yesterday's ${meal.label.toLowerCase()}` : `${meal.label.toLowerCase()} from ${shortDate(from.log_date)}`;
+            const names = from.items.map((item) => item.food_name);
+            nodes.push(
+              h(
+                'button',
+                { class: 'qt-copy-meal', type: 'button', onclick: (event) => copyYesterday(event.currentTarget) },
+                h('span', { class: 'qt-copy-ico' }, renderIcon('history', { size: 18 })),
+                h(
+                  'span',
+                  { class: 'qt-row-text' },
+                  h('span', { class: 'qt-row-name' }, h('span', {}, `Copy ${when}`)),
+                  h(
+                    'span',
+                    { class: 'qt-row-meta' },
+                    `${names.length} ${names.length === 1 ? 'food' : 'foods'} · ${from.totals.calories} kcal · ${names.join(', ')}`,
+                  ),
+                ),
+                h('span', { class: 'qt-copy-go' }, 'Copy'),
+              ),
+            );
+          }
+          for (const s of suggest.usual) {
+            const item = recentItem(s);
+            item.tag = s.reason === 'meal' ? (s.times > 1 ? `Usual · ${s.times}×` : 'Usual') : 'Around now';
+            nodes.push(row(item));
+          }
+          return nodes;
+        }
+
         function paintList() {
           const needle = query.trim().toLowerCase();
           tabRow.classList.toggle('hidden', Boolean(needle));
@@ -5082,9 +5210,11 @@ function supplyLine(supply) {
             }
             listBody.append(...onlineNodes);
           } else if (tab === 'recent') {
+            listBody.append(...suggestionNodes());
             if (recent.length) listBody.append(section('Recently tracked'), ...recent.map(recentItem).map(row));
             else listBody.append(emptyState('history', 'Nothing tracked yet', 'Foods you log show up here, ready to add again in one tap.'));
           } else if (tab === 'favorites') {
+            listBody.append(...suggestionNodes());
             if (favorites.length) listBody.append(...favorites.map(favoriteItem).map(row));
             else listBody.append(emptyState('heart', 'No favourites yet', 'Tap the heart on any food to keep it here for quick tracking.'));
           } else {
@@ -5303,6 +5433,12 @@ function supplyLine(supply) {
               { class: 'qt-detail-head' },
               h('h3', {}, food.name, food.verified ? verifiedTick({ size: 20 }) : null),
               food.verified ? h('p', { class: 'qt-verified-note' }, 'Verified nutrition info') : null,
+              (() => {
+                const quality = food.id ? foodQuality(food) : entryQuality(food);
+                return quality
+                  ? h('p', { class: 'qt-grade-note' }, qualityBadge(quality, { large: true }), `${GRADE_LABELS[quality.grade]} · per 100 ${/ml/i.test(food.serving_unit) ? 'ml' : 'g'}`)
+                  : null;
+              })(),
               sub ? h('p', {}, food.source ? renderIcon(food.source === 'usda' ? 'globe' : 'scan', { size: 12 }) : null, sub) : null,
             ),
             h(
@@ -5757,6 +5893,7 @@ function supplyLine(supply) {
           .catch((err) => {
             clear(listBody).append(h('div', { class: 'portal-empty' }, err.message || 'Could not load the food library'));
           });
+        loadSuggestions();
         api.portal
           .mealPlans()
           .then((res) => {
@@ -12754,7 +12891,12 @@ function supplyLine(supply) {
                             'div',
                             { class: 'dt-entry-text' },
                             h('strong', {}, entry.food_name),
-                            h('small', {}, `${portionLabel(entry)} · P ${entry.protein_g}g · C ${entry.carbs_g}g · F ${entry.fats_g}g`),
+                            h(
+                              'small',
+                              {},
+                              qualityBadge(entryQuality(entry)),
+                              `${portionLabel(entry)} · P ${entry.protein_g}g · C ${entry.carbs_g}g · F ${entry.fats_g}g`,
+                            ),
                           ),
                           h('span', { class: 'dt-entry-kcal' }, String(entry.calories)),
                           h(
@@ -13890,6 +14032,127 @@ function supplyLine(supply) {
          * reminders — what a member needs after losing a phone or signing in on a
          * friend's.
          */
+        /**
+         * Profile → Import & export: workouts and body measurements in Hevy's
+         * CSV layout (src/hevy.js). One import button takes either Hevy file —
+         * the server tells them apart by the header — and importing the same
+         * file again skips what is already here.
+         */
+        function openTransferScreen() {
+          const wrap = h('div', { class: 'portal-prof portal-prof-screen' });
+          const fileInput = h('input', { type: 'file', accept: '.csv,text/csv', hidden: true });
+          const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+          const busy = async (button, label, fn) => {
+            const original = button.textContent;
+            button.disabled = true;
+            button.textContent = label;
+            try {
+              await fn();
+            } catch (err) {
+              toast(err.message || 'Something went wrong', 'error');
+            } finally {
+              button.disabled = false;
+              button.textContent = original;
+            }
+          };
+
+          const importedLine = (res) => {
+            const range = res.from ? ` (${date(res.from)} – ${date(res.to)})` : '';
+            if (res.kind === 'workouts') {
+              const parts = [`Imported ${plural(res.imported, 'workout')}${range}`];
+              if (res.prs) parts.push(plural(res.prs, 'personal record'));
+              if (res.duplicates) parts.push(`${plural(res.duplicates, 'workout')} already here`);
+              return parts.join(' · ');
+            }
+            const parts = [`Imported ${plural(res.imported, 'day')} of measurements${range}`];
+            if (res.weigh_ins) parts.push(plural(res.weigh_ins, 'weigh-in'));
+            return parts.join(' · ');
+          };
+
+          const importButton = h('button', { class: 'btn primary', type: 'button', onclick: () => fileInput.click() }, 'Choose CSV file');
+          fileInput.addEventListener('change', () => {
+            const [file] = fileInput.files;
+            fileInput.value = ''; // so picking the same file again still fires
+            if (!file) return;
+            busy(importButton, 'Importing…', async () => {
+              const res = await api.portal.importHevy(await file.text());
+              const skipped = (res.skipped_rows || 0) + (res.future || 0);
+              toast(importedLine(res) + (skipped ? ` · ${plural(skipped, 'row')} skipped` : ''), 'success');
+              await paint();
+            });
+          });
+
+          const exportButton = (kind, label) => {
+            const button = h('button', { class: 'btn sm', type: 'button' }, label);
+            button.addEventListener('click', () =>
+              busy(button, 'Preparing…', async () => {
+                const where = await api.portal.exportHevy(kind);
+                if (where) toast(where, 'success');
+              }));
+            return button;
+          };
+
+          async function paint() {
+            const s = await api.portal.transferSummary();
+            const workoutsSub = s.workouts
+              ? `${plural(s.workouts, 'workout')} · ${date(s.first_workout)} – ${date(s.last_workout)}`
+              : 'No workouts logged yet';
+            const bodySub = s.weigh_ins || s.measurement_days
+              ? [s.weigh_ins ? plural(s.weigh_ins, 'weigh-in') : null, s.measurement_days ? `${plural(s.measurement_days, 'day')} of measurements` : null]
+                .filter(Boolean)
+                .join(' · ')
+              : 'No weigh-ins or measurements yet';
+
+            wrap.replaceChildren(
+              h('h3', { class: 'portal-prof-label' }, 'Import from Hevy'),
+              h(
+                'div',
+                { class: 'portal-prof-card portal-transfer-card' },
+                h(
+                  'p',
+                  { class: 'portal-transfer-help' },
+                  'In Hevy, open Profile → Settings → Export & Import Data and export your workouts or measurements. Then choose that CSV file here.',
+                ),
+                h(
+                  'p',
+                  { class: 'portal-transfer-help muted' },
+                  'Workouts you already have are skipped, so importing the same file twice is safe. Measurements for a day you already logged are updated.',
+                ),
+                h('div', { class: 'portal-transfer-actions' }, importButton),
+                fileInput,
+              ),
+              h('h3', { class: 'portal-prof-label' }, 'Export'),
+              h(
+                'div',
+                { class: 'portal-prof-card' },
+                profileRow({
+                  icon: 'muscleArm', tone: 'blue', title: 'Workouts', sub: workoutsSub,
+                  control: s.workouts ? exportButton('workouts', 'Export') : null,
+                }),
+                profileRow({
+                  icon: 'weight', tone: 'orange', title: 'Weight & measurements', sub: bodySub,
+                  control: s.weigh_ins || s.measurement_days ? exportButton('measurements', 'Export') : null,
+                }),
+              ),
+              h(
+                'p',
+                { class: 'portal-devices-note muted' },
+                'Exports use the same CSV layout as Hevy, so they open in Hevy, Excel or Google Sheets.',
+              ),
+            );
+          }
+
+          openScreen({
+            title: 'Import & export',
+            subtitle: 'Workouts and body measurements',
+            render: async () => {
+              await paint();
+              return wrap;
+            },
+          });
+        }
+
         function openDevicesScreen() {
           const wrap = h('div', { class: 'portal-prof portal-prof-screen' });
 
@@ -14411,6 +14674,10 @@ function supplyLine(supply) {
                 profileRow({
                   icon: 'barChart', tone: 'blue', title: 'Statistics',
                   sub: 'Body graph, muscle distribution and monthly report', onclick: openStatistics,
+                }),
+                profileRow({
+                  icon: 'upload', tone: 'green', title: 'Import & export',
+                  sub: 'Bring in your Hevy history, or download yours as CSV', onclick: openTransferScreen,
                 }),
               ),
             );

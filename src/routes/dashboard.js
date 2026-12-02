@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth.js';
+import { requireAuth, userCan } from '../auth.js';
 import { gymDateOf, gymDatetimeOf, gymMonthDay } from '../clock.js';
 import { all, get } from '../db.js';
 import { autoCloseFinishedVisits, expireOverdueSubscriptions } from '../maintenance.js';
@@ -213,21 +213,24 @@ dashboardRoutes.get('/', (req, res) => {
     expenses = { spent_this_month: spent.total, net_this_month: revenue.this_month - spent.total };
   }
 
+  // Money is the owner's to share: an account without the finance permission
+  // gets the operational half of the page and null where the takings were.
+  const finance = userCan(req.user, 'finance');
   res.json({
     gym: { name: req.tenant?.gym_name ?? config.gymName, currency: req.tenant?.currency ?? config.currency },
     members,
     memberships,
-    revenue,
+    revenue: finance ? revenue : null,
     attendance,
-    revenueTrend,
+    revenueTrend: finance ? revenueTrend : null,
     attendanceTrend,
     expiringSoon,
-    recentPayments,
+    recentPayments: finance ? recentPayments : null,
     checkedInNow,
     birthdays,
     planMix,
     equipmentAlerts,
     seats,
-    expenses,
+    expenses: finance ? expenses : null,
   });
 });

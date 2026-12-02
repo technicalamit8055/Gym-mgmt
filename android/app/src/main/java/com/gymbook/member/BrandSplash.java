@@ -48,8 +48,12 @@ final class BrandSplash {
     private static final long MOVE_MS = 620;
     /** The finished lockup stays at least this long, even on a fast boot. */
     private static final long SHOW_MS = 650;
-    /** A page that never says it's ready still gets the screen back. */
-    private static final long GIVE_UP_MS = 9000;
+    /**
+     * How long the finished lockup waits for the page past SHOW_MS. After
+     * that it fades to the page's own boot splash, which has a moving loader,
+     * so a slow network shows progress, not a still image that looks frozen.
+     */
+    private static final long WAIT_MS = 1500;
 
     private static WeakReference<BrandSplash> live = new WeakReference<>(null);
 
@@ -247,7 +251,7 @@ final class BrandSplash {
             shown = true;
             if (pageReady) finish();
         }, HOLD_MS + MOVE_MS + SHOW_MS);
-        main.postDelayed(this::finish, GIVE_UP_MS);
+        main.postDelayed(this::finish, HOLD_MS + MOVE_MS + SHOW_MS + WAIT_MS);
     }
 
     private void onPageReady() {

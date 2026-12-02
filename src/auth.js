@@ -236,12 +236,55 @@ export function requireAuth(req, res, next) {
     return next(unauthorized('Your session has expired, please sign in again'));
   }
 
-  const user = get('SELECT id, name, email, role, active FROM users WHERE id = ?', [claims.sub]);
-  if (!user || !user.active) return next(unauthorized('This account is no longer active'));
-  if (needsRenewal(claims)) res.set(RENEWED_TOKEN_HEADER, issueToken(user, claims.tenant));
+  const row = get(`SELECT id, name, email, role, active, ${PERMISSION_COLUMNS} FROM users WHERE id = ?`, [claims.sub]);
+  if (!row || !row.active) return next(unauthorized('This account is no longer active'));
+  if (needsRenewal(claims)) res.set(RENEWED_TOKEN_HEADER, issueToken(row, claims.tenant));
 
-  req.user = user;
+  req.user = withPermissions(row);
   return next();
+}
+
+/**
+ * What the gym owner lets each staff account see and do with money, set per
+ * account on the Staff screen. Read from the row on every request (never from
+ * the token), so switching one off takes effect on the very next call.
+ *
+ * - finance: revenue, collections, the payment ledger, P&L, expenses and
+ *   money reports — "how much has the gym taken".
+ * - fees: record a payment, sell a membership, confirm an app payment, and see
+ *   the payment history of the one member being served.
+ *
+ * An admin is the owner and always holds every permission.
+ */
+export const PERMISSIONS = ['finance', 'fees'];
+const PERMISSION_COLUMNS = PERMISSIONS.map((p) => `perm_${p}`).join(', ');
+
+export function withPermissions(row) {
+  const { active, ...user } = row;
+  const permissions = {};
+  for (const perm of PERMISSIONS) {
+    permissions[perm] = row.role === 'admin' || Boolean(row[`perm_${perm}`]);
+    delete user[`perm_${perm}`];
+  }
+  return { ...user, active, permissions };
+}
+
+export function userCan(user, perm) {
+  return Boolean(user?.permissions?.[perm]);
+}
+
+const PERMISSION_DENIED = {
+  finance: 'Your account does not have access to revenue and collections. Ask the gym owner to turn it on.',
+  fees: 'Your account cannot collect fees. Ask the gym owner to turn it on.',
+};
+
+/** Passes if the signed-in staff account holds any one of `perms`. */
+export function requirePermission(...perms) {
+  return (req, _res, next) => {
+    if (!req.user) return next(unauthorized());
+    if (!perms.some((perm) => userCan(req.user, perm))) return next(forbidden(PERMISSION_DENIED[perms[0]]));
+    return next();
+  };
 }
 
 export function requireRole(...roles) {

@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, session } from '../api.js';
 import {
   addDays,
   append,
@@ -464,7 +464,7 @@ function openSeatDetailModal({ cell, seat, sessionId, shiftName, onSaved, naviga
       },
       renderIcon('whatsapp', { size: 16 }), 'Remind',
     ),
-    cell.balance_due > 0
+    cell.balance_due > 0 && session.collectsFees
       ? h(
           'button',
           {

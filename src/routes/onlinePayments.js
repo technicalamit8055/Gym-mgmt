@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireMemberAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requireMemberAuth, requirePermission, requireRole } from '../auth.js';
 import { config } from '../config.js';
 import { sendFeeReceipt } from '../coaching/notify.js';
 import { getBusinessType } from '../db.js';
@@ -42,9 +42,13 @@ const idOf = (req) => {
 /* ── The desk ────────────────────────────────────────────────────────── */
 
 export const onlinePaymentRoutes = Router();
-onlinePaymentRoutes.use(requireAuth, requireRole(...MANAGES_BILLING));
+onlinePaymentRoutes.use(requireAuth);
+// The gym's UPI ID is a billing setting; the "to confirm" queue is fee
+// collection, so it follows the owner's per-account fees permission.
+const billingSettings = requireRole(...MANAGES_BILLING);
+const collectsFees = requirePermission('fees');
 
-onlinePaymentRoutes.get('/settings', async (req, res) => {
+onlinePaymentRoutes.get('/settings', billingSettings, async (req, res) => {
   const settings = getPaymentSettings();
   // A ₹1 sample the owner can scan to check the UPI ID really reaches them.
   const sampleUri = settings.upi_vpa
@@ -53,7 +57,7 @@ onlinePaymentRoutes.get('/settings', async (req, res) => {
   res.json({ ...settings, live: onlinePaymentsLive(settings), sample_uri: sampleUri, sample_qr: sampleUri ? await upiQrDataUrl(sampleUri) : null });
 });
 
-onlinePaymentRoutes.put('/settings', (req, res) => {
+onlinePaymentRoutes.put('/settings', billingSettings, (req, res) => {
   const body = parse(req.body, {
     enabled: { type: 'boolean' },
     upi_vpa: { type: 'string', max: 120 },
@@ -65,18 +69,18 @@ onlinePaymentRoutes.put('/settings', (req, res) => {
   res.json(savePaymentSettings(patch));
 });
 
-onlinePaymentRoutes.get('/requests', (req, res) => {
+onlinePaymentRoutes.get('/requests', collectsFees, (req, res) => {
   const status = ['pending', 'claimed', 'confirmed', 'rejected', 'expired', 'all'].includes(req.query.status) ? req.query.status : 'claimed';
   res.json({ items: listRequests({ status, limit: 200 }), claimed: claimedCount() });
 });
 
-onlinePaymentRoutes.post('/requests/:id/confirm', async (req, res) => {
+onlinePaymentRoutes.post('/requests/:id/confirm', collectsFees, async (req, res) => {
   const { request, paymentId, already } = confirmRequest(idOf(req), { userId: req.user?.id ?? null });
   if (!already && paymentId) sendReceipt(request, paymentId, req);
   res.json({ request, payment_id: paymentId, already });
 });
 
-onlinePaymentRoutes.post('/requests/:id/reject', (req, res) => {
+onlinePaymentRoutes.post('/requests/:id/reject', collectsFees, (req, res) => {
   const body = parse(req.body ?? {}, { reason: { type: 'string', max: 200 } });
   res.json({ request: rejectRequest(idOf(req), { userId: req.user?.id ?? null, reason: body.reason }) });
 });

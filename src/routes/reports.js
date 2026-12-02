@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth.js';
+import { requireAuth, requirePermission, userCan } from '../auth.js';
 import { gymDateOf, gymDatetimeOf } from '../clock.js';
 import { all, get } from '../db.js';
-import { badRequest } from '../errors.js';
+import { badRequest, forbidden } from '../errors.js';
 import { addDays, startOfMonth, today } from '../validate.js';
 
 export const reportRoutes = Router();
@@ -15,7 +15,10 @@ function range(req, defaultDays = 30) {
   };
 }
 
-reportRoutes.get('/revenue', (req, res) => {
+/** Takings, P&L and per-shift revenue are the owner's to share (src/auth.js). */
+const finance = requirePermission('finance');
+
+reportRoutes.get('/revenue', finance, (req, res) => {
   const { from, to } = range(req, 180);
   const bucket = req.query.group === 'day' ? '%Y-%m-%d' : '%Y-%m';
 
@@ -107,7 +110,7 @@ reportRoutes.get('/attendance', (req, res) => {
  * built with a recursive day-series CTE, and an unbounded one is the one way
  * a client-supplied from/to could turn this into an expensive query.
  */
-reportRoutes.get('/occupancy', (req, res) => {
+reportRoutes.get('/occupancy', finance, (req, res) => {
   const { from, to: rawTo } = range(req, 30);
   const to = addDays(from, Math.min(400, Math.round((Date.parse(rawTo) - Date.parse(from)) / 86_400_000)));
 
@@ -139,7 +142,7 @@ reportRoutes.get('/occupancy', (req, res) => {
 
 /** Collected vs. spent over time, plus a per-category breakdown — the chart
  * expenses.js's own /summary condenses into today's single number. */
-reportRoutes.get('/pnl', (req, res) => {
+reportRoutes.get('/pnl', finance, (req, res) => {
   const { from, to } = range(req, 180);
   const bucket = req.query.group === 'day' ? '%Y-%m-%d' : '%Y-%m';
 
@@ -168,7 +171,7 @@ reportRoutes.get('/pnl', (req, res) => {
   res.json({ from, to, series, by_category: byCategory });
 });
 
-reportRoutes.get('/growth', (_req, res) => {
+reportRoutes.get('/growth', (req, res) => {
   // joined_on/start_date/end_date are already gym-local calendar dates; only
   // the window they are measured against needed rescuing from UTC.
   const since = startOfMonth(today(), 11);
@@ -186,7 +189,7 @@ reportRoutes.get('/growth', (_req, res) => {
       `
       SELECT strftime('%Y-%m', start_date) AS month,
              COUNT(*) AS memberships,
-             SUM(price - discount + addon_total) AS value
+             ${userCan(req.user, 'finance') ? 'SUM(price - discount + addon_total)' : 'NULL'} AS value
       FROM subscriptions
       WHERE status != 'cancelled' AND start_date >= ?
       GROUP BY month ORDER BY month
@@ -269,6 +272,9 @@ const exportSpecs = () => ({
   },
 });
 
+/** Exports that carry amounts collected, charged or spent. */
+const FINANCE_EXPORTS = new Set(['payments', 'subscriptions', 'expenses']);
+
 const csvCell = (value) => {
   const text = value === null || value === undefined ? '' : String(value);
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
@@ -278,6 +284,9 @@ reportRoutes.get('/export/:entity', (req, res) => {
   const specs = exportSpecs();
   const spec = specs[req.params.entity];
   if (!spec) throw badRequest(`Nothing to export for "${req.params.entity}"`, { entity: `try one of: ${Object.keys(specs).join(', ')}` });
+  if (FINANCE_EXPORTS.has(req.params.entity) && !userCan(req.user, 'finance')) {
+    throw forbidden('Your account does not have access to revenue and collections. Ask the gym owner to turn it on.');
+  }
 
   const rows = all(spec.sql);
   const headers = rows.length ? Object.keys(rows[0]) : [];

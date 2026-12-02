@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireRole } from '../../auth.js';
+import { MANAGES_BILLING, requireRole, userCan } from '../../auth.js';
 import { all, get, run } from '../../db.js';
 import { badRequest } from '../../errors.js';
 import { parse, today } from '../../validate.js';
@@ -25,7 +25,7 @@ overviewRoutes.get('/dashboard', (req, res) => {
   const now = today();
   const monthStart = `${now.slice(0, 7)}-01`;
   const weekday = weekdayOf(now);
-  const canSeeMoney = MANAGES_BILLING.includes(req.user?.role);
+  const canSeeMoney = MANAGES_BILLING.includes(req.user?.role) && userCan(req.user, 'finance');
 
   const students = get(
     `SELECT COUNT(DISTINCT e.member_id) AS active

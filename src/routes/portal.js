@@ -53,6 +53,7 @@ import {
 import { insertBarcodeFood, libraryFoodByBarcode, lookupBarcode, normaliseBarcode } from '../foodBarcode.js';
 import { syncFoodCatalog } from '../foodCatalog.js';
 import { externalMode, importFood, parseFoodRef, searchFoods } from '../foodSearch.js';
+import { copyMeal, foodSuggestions } from '../foodSuggestions.js';
 import {
   HOLD_HOURS,
   createDeskHold,
@@ -139,6 +140,7 @@ import {
 } from '../monetization.js';
 import { portalNavBadges } from '../navBadges.js';
 import { mainExercises, monthlyReport, workoutStatistics } from '../workoutStats.js';
+import { exportMeasurementsCsv, exportWorkoutsCsv, importHevyCsv, transferSummary } from '../hevy.js';
 import { verifyPaymentSignature } from '../razorpay.js';
 import {
   WEARABLE_PROVIDERS,
@@ -2440,6 +2442,44 @@ portalRoutes.get('/diets/foods', requireMemberAuth, requireModule('fitness'), re
   });
 });
 
+/* ── Quick-add suggestions ────────────────────────────────────────────── */
+
+/** What the food sheet shows before anything is typed: the member's usual
+ * foods for this meal and time of day, and yesterday's same meal to copy —
+ * see src/foodSuggestions.js. `minutes` is the phone's time of day and `tz`
+ * its offset from UTC in minutes, so "around now" is the member's now. */
+portalRoutes.get('/diets/suggestions', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  const q = parse(req.query, {
+    meal_type: { type: 'enum', values: MEAL_TYPES, required: true },
+    log_date: { type: 'date', default: today() },
+    minutes: { type: 'int', min: 0, max: 1439 },
+    tz: { type: 'int', min: -840, max: 840, default: 0 },
+  });
+  syncFoodCatalog();
+  res.json(foodSuggestions(req.member.id, { logDate: q.log_date, mealType: q.meal_type, minutes: q.minutes ?? null, tz: q.tz }));
+});
+
+/** One meal's entries copied into another day (and, optionally, another
+ * meal) — "same breakfast as yesterday" in one tap. */
+portalRoutes.post('/diets/copy-meal', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  const body = parse(req.body, {
+    from_date: { type: 'date', required: true },
+    meal_type: { type: 'enum', values: MEAL_TYPES, required: true },
+    to_date: { type: 'date', default: today() },
+    to_meal_type: { type: 'enum', values: MEAL_TYPES },
+  });
+  const toMeal = body.to_meal_type ?? body.meal_type;
+  if (body.from_date === body.to_date && toMeal === body.meal_type) {
+    throw badRequest('Pick a different day or meal to copy into', { to_date: 'is the meal being copied' });
+  }
+  const entries = copyMeal(
+    req.member.id,
+    { fromDate: body.from_date, fromMeal: body.meal_type, toDate: body.to_date, toMeal },
+    ensureDietLog,
+  );
+  res.status(201).json({ copied: entries.length, entries });
+});
+
 /* ── Favourite foods ──────────────────────────────────────────────────── */
 
 const memberFavorites = (memberId) =>
@@ -2842,6 +2882,35 @@ portalRoutes.delete('/weight/:id', ...fitnessGate, (req, res) => {
   const info = run('DELETE FROM body_weight_logs WHERE id = ? AND member_id = ?', [Number(req.params.id), req.member.id]);
   if (!info.changes) throw notFound('That weigh-in is not in your log');
   res.json({ ok: true });
+});
+
+/* ── Hevy import & export ─────────────────────────────────────────────── */
+// Under /workouts so the client's fitness-changed signal fires after an
+// import and the Workout and Diet tabs reload (see FITNESS_PATH in api.js).
+
+portalRoutes.get('/workouts/transfer', ...fitnessGate, (req, res) => {
+  res.json(transferSummary(req.member.id));
+});
+
+/** Either Hevy export — workout_data.csv or measurement_data.csv — sent as
+ * the file's text; which one it is comes from its header row. */
+portalRoutes.post('/workouts/import/hevy', ...fitnessGate, (req, res) => {
+  res.status(201).json(importHevyCsv(req.member.id, req.body?.csv));
+});
+
+const sendCsv = (res, filename, body) => {
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${filename}"`);
+  res.set('Cache-Control', 'no-store');
+  res.send(body);
+};
+
+portalRoutes.get('/workouts/export/hevy/workouts.csv', ...fitnessGate, (req, res) => {
+  sendCsv(res, `workout_data_${today()}.csv`, exportWorkoutsCsv(req.member.id));
+});
+
+portalRoutes.get('/workouts/export/hevy/measurements.csv', ...fitnessGate, (req, res) => {
+  sendCsv(res, `measurement_data_${today()}.csv`, exportMeasurementsCsv(req.member.id));
 });
 
 /* ── Activities ───────────────────────────────────────────────────────── */

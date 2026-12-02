@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requirePermission, requireRole } from '../auth.js';
 import { all, get, run, tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import {
@@ -35,7 +35,7 @@ import { parse, startOfMonth, today, toInt } from '../validate.js';
  * Billing roles only, the same line the rest of the money pages draw.
  */
 export const storeHubRoutes = Router();
-storeHubRoutes.use(requireAuth, requireRole(...MANAGES_BILLING));
+storeHubRoutes.use(requireAuth, requireRole(...MANAGES_BILLING), requirePermission('finance'));
 
 export const GYM_PRODUCT_CATEGORIES = ['apparel', 'accessories', 'drinks', 'snacks', 'supplements', 'other'];
 

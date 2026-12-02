@@ -41,7 +41,7 @@ export function coachingNav() {
     // The CoachBook store's pickups and the institute's cut — money too.
     { path: '/store', label: 'Study store', icon: 'bag', roles: ['admin', 'manager'] },
     { path: '/admissions', label: 'Admissions', icon: 'userPlus' },
-    { path: '/reports', label: 'Reports', icon: 'reports' },
+    { path: '/reports', label: 'Reports', icon: 'reports', perm: 'finance' },
     { path: '/whatsapp', label: 'WhatsApp', icon: 'whatsapp', roles: ['admin', 'manager'] },
     { path: '/notifications', label: 'Push notifications', icon: 'bell', roles: ['admin', 'manager'] },
     { section: 'Operations' },

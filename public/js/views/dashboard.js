@@ -133,7 +133,7 @@ export async function renderDashboard({ setActions, navigate, reload }) {
       renderIcon('checkin', { size: 16 }),
       isLibrary() ? 'Attendance check-in' : 'Quick check-in',
     ),
-    session.managesBilling
+    session.collectsFees
       ? h(
           'button',
           { class: 'btn', onclick: () => openPaymentForm({ onSaved: reload }) },
@@ -150,7 +150,10 @@ export async function renderDashboard({ setActions, navigate, reload }) {
   );
 
   const growth = data.members.joined_this_month;
-  const revenueChange = data.revenue.last_month
+  // Null when the owner has not given this account the finance permission:
+  // the server leaves takings out, and the page shows the operational half.
+  const finance = Boolean(data.revenue);
+  const revenueChange = data.revenue?.last_month
     ? Math.round(((data.revenue.this_month - data.revenue.last_month) / data.revenue.last_month) * 100)
     : null;
 
@@ -212,17 +215,24 @@ export async function renderDashboard({ setActions, navigate, reload }) {
       note: `${data.members.total} on the books · ${data.members.frozen || 0} frozen`,
       onClick: () => navigate('/members'),
     }),
-    toneStat(isLibrary() ? 'Fee collection this month' : 'Revenue this month', money(data.revenue.this_month, { compact: true }), {
-      tone: 'green',
-      watermark: 'revenue',
-      icon: 'revenue',
-      chip:
-        revenueChange === null
-          ? null
-          : pill(revenueChange >= 0 ? 'pos' : 'neg', revenueChange >= 0 ? 'trendUp' : 'trendDown', `${revenueChange >= 0 ? '+' : '−'}${Math.abs(revenueChange)}%`),
-      note: `${money(data.revenue.today)} collected today`,
-      onClick: () => navigate('/billing'),
-    }),
+    finance
+      ? toneStat(isLibrary() ? 'Fee collection this month' : 'Revenue this month', money(data.revenue.this_month, { compact: true }), {
+          tone: 'green',
+          watermark: 'revenue',
+          icon: 'revenue',
+          chip:
+            revenueChange === null
+              ? null
+              : pill(revenueChange >= 0 ? 'pos' : 'neg', revenueChange >= 0 ? 'trendUp' : 'trendDown', `${revenueChange >= 0 ? '+' : '−'}${Math.abs(revenueChange)}%`),
+          note: `${money(data.revenue.today)} collected today`,
+          onClick: () => navigate('/billing'),
+        })
+      : toneStat(isLibrary() ? 'Visits, last 7 days' : 'Check-ins, last 7 days', data.attendance.last_7_days, {
+          tone: 'green',
+          icon: 'checkin',
+          note: `${data.attendance.today} today`,
+          onClick: () => navigate('/check-in'),
+        }),
     toneStat(t('inNow'), data.attendance.currently_in, {
       tone: 'purple',
       // The dumbbell is a gym; a library gets the tint without the picture.
@@ -241,9 +251,11 @@ export async function renderDashboard({ setActions, navigate, reload }) {
       tone: 'amber',
       watermark: 'calendar',
       icon: 'hourglass',
-      chip: data.revenue.outstanding
-        ? pill('warn', 'alert', `${money(data.revenue.outstanding, { compact: true })} in unpaid dues`)
-        : pill('pos', 'checkCircle', 'No outstanding dues'),
+      chip: !finance
+        ? null
+        : data.revenue.outstanding
+          ? pill('warn', 'alert', `${money(data.revenue.outstanding, { compact: true })} in unpaid dues`)
+          : pill('pos', 'checkCircle', 'No outstanding dues'),
       onClick: () => navigate('/billing'),
     }),
   );
@@ -263,40 +275,39 @@ export async function renderDashboard({ setActions, navigate, reload }) {
 
   /* --------------------------------------------------------- charts row */
 
-  const chartsRow = h(
+  const revenueCard = finance
+    ? h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'card-head' },
+          headIcon('reports', 'blue'),
+          h('h3', {}, isLibrary() ? 'Fee collection, last 6 months' : 'Revenue, last 6 months'),
+          h('div', { class: 'spacer' }),
+          rangeChip('Last 6 months'),
+        ),
+        barChart(
+          data.revenueTrend.map((row) => ({ label: monthLabel(row.month), value: row.amount })),
+          { format: (v) => money(v, { compact: true }) },
+        ),
+      )
+    : null;
+
+  const checkinsCard = h(
     'div',
-    { class: 'grid cols-2' },
+    { class: 'card' },
     h(
       'div',
-      { class: 'card' },
-      h(
-        'div',
-        { class: 'card-head' },
-        headIcon('reports', 'blue'),
-        h('h3', {}, isLibrary() ? 'Fee collection, last 6 months' : 'Revenue, last 6 months'),
-        h('div', { class: 'spacer' }),
-        rangeChip('Last 6 months'),
-      ),
-      barChart(
-        data.revenueTrend.map((row) => ({ label: monthLabel(row.month), value: row.amount })),
-        { format: (v) => money(v, { compact: true }) },
-      ),
+      { class: 'card-head' },
+      headIcon('activity', 'purple'),
+      h('h3', {}, isLibrary() ? 'Daily study visits, last 14 days' : 'Daily check-ins, last 14 days'),
+      h('div', { class: 'spacer' }),
+      rangeChip('Last 14 days'),
     ),
-    h(
-      'div',
-      { class: 'card' },
-      h(
-        'div',
-        { class: 'card-head' },
-        headIcon('activity', 'purple'),
-        h('h3', {}, isLibrary() ? 'Daily study visits, last 14 days' : 'Daily check-ins, last 14 days'),
-        h('div', { class: 'spacer' }),
-        rangeChip('Last 14 days'),
-      ),
-      lineChart(
-        data.attendanceTrend.map((row) => ({ label: row.day.slice(8), value: row.visits })),
-        { format: (v) => `${v} visits` },
-      ),
+    lineChart(
+      data.attendanceTrend.map((row) => ({ label: row.day.slice(8), value: row.visits })),
+      { format: (v) => `${v} visits` },
     ),
   );
 
@@ -344,7 +355,7 @@ export async function renderDashboard({ setActions, navigate, reload }) {
               h(
                 'div',
                 { class: 'row', style: 'gap:6px;justify-content:flex-end' },
-                session.managesBilling
+                session.collectsFees
                   ? h(
                       'button',
                       {
@@ -399,7 +410,7 @@ export async function renderDashboard({ setActions, navigate, reload }) {
 
   /* --------------------------------------------------------- payments card */
 
-  const paymentsBody = table(
+  const paymentsBody = finance && table(
     [
       {
         label: 'Member',
@@ -472,37 +483,43 @@ export async function renderDashboard({ setActions, navigate, reload }) {
     { empty: 'No payments recorded yet' },
   );
 
-  const dataRow = h(
+  const renewalsCard = h(
     'div',
-    { class: 'grid cols-2 top' },
+    { class: 'card' },
     h(
       'div',
-      { class: 'card' },
-      h(
-        'div',
-        { class: 'card-head' },
-        headIcon('bell', 'amber'),
-        h('h3', {}, isLibrary() ? 'Pass renewals due' : 'Renewals due'),
-        h('div', { class: 'spacer' }),
-        headLink('#/billing', t('memberships')),
-      ),
-      h('div', { class: 'toolbar', style: 'margin-bottom:10px' }, renewalsSearch),
-      renewalsBody,
+      { class: 'card-head' },
+      headIcon('bell', 'amber'),
+      h('h3', {}, isLibrary() ? 'Pass renewals due' : 'Renewals due'),
+      h('div', { class: 'spacer' }),
+      headLink('#/billing', t('memberships')),
     ),
-    h(
-      'div',
-      { class: 'card' },
-      h(
-        'div',
-        { class: 'card-head' },
-        headIcon('billing', 'blue'),
-        h('h3', {}, isLibrary() ? 'Recent fee payments' : 'Latest payments'),
-        h('div', { class: 'spacer' }),
-        headLink('#/billing', 'All payments'),
-      ),
-      paymentsBody,
-    ),
+    h('div', { class: 'toolbar', style: 'margin-bottom:10px' }, renewalsSearch),
+    renewalsBody,
   );
+
+  const paymentsCard = finance
+    ? h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'card-head' },
+          headIcon('billing', 'blue'),
+          h('h3', {}, isLibrary() ? 'Recent fee payments' : 'Latest payments'),
+          h('div', { class: 'spacer' }),
+          headLink('#/billing', 'All payments'),
+        ),
+        paymentsBody,
+      )
+    : null;
+
+  // Without finance the revenue chart and the payments list are gone, so the
+  // check-in chart pairs with renewals and the page loses a row, not a half.
+  const chartsRow = finance
+    ? h('div', { class: 'grid cols-2' }, revenueCard, checkinsCard)
+    : h('div', { class: 'grid cols-2 top' }, checkinsCard, renewalsCard);
+  const dataRow = finance ? h('div', { class: 'grid cols-2 top' }, renewalsCard, paymentsCard) : null;
 
   /* ----------------------------------------------------- checked-in card */
 

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requirePermission, requireRole } from '../auth.js';
 import { all, get, run } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { parse, startOfMonth, today } from '../validate.js';
@@ -10,7 +10,8 @@ import { requireModule } from '../verticals.js';
  * widening a CHECK means rebuilding the table, and an expense category list
  * is exactly the kind of thing a hall owner wants to extend on their own. */
 export const expenseRoutes = Router();
-expenseRoutes.use(requireAuth, requireModule('expenses'));
+// What the gym spends, and the collected/net strip beside it, is finance.
+expenseRoutes.use(requireAuth, requireModule('expenses'), requirePermission('finance'));
 
 const EXPENSE_FIELDS = {
   category: { type: 'string', required: true, min: 1, max: 60 },

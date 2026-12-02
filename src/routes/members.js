@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requireRole, userCan } from '../auth.js';
 import { all, get, run, tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
 import { expireOverdueSubscriptions } from '../maintenance.js';
@@ -252,10 +252,11 @@ memberRoutes.get('/:id', (req, res) => {
      WHERE s.member_id = ? ORDER BY s.start_date DESC, s.id DESC`,
     [id],
   );
-  member.payments = all(
-    'SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC LIMIT 50',
-    [id],
-  );
+  // One member's payment history belongs to whoever collects their fees (or
+  // sees the gym's takings); the rest of the staff see the balance due only.
+  member.payments = userCan(req.user, 'finance') || userCan(req.user, 'fees')
+    ? all('SELECT * FROM payments WHERE member_id = ? ORDER BY paid_on DESC, id DESC LIMIT 50', [id])
+    : null;
   member.attendance = all(
     'SELECT * FROM attendance WHERE member_id = ? ORDER BY check_in DESC LIMIT 30',
     [id],

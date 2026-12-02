@@ -2070,6 +2070,51 @@ const MIGRATIONS = [
   // The row stays, emptied of everything personal, only so the gym's payment
   // and membership records keep the line they belong to.
   (db) => ensureColumn(db, 'members', 'account_deleted_at', 'TEXT'),
+
+  /* ------------------------------------------------- Body measurements --- */
+  // Tape measurements and body fat, one row per gym-local day like weigh-ins.
+  // Weight itself stays in body_weight_logs, which everything else reads; this
+  // holds the rest of what Hevy's measurement export carries (src/hevy.js).
+  // Every column is optional: a day may have only a waist, or only body fat.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS body_measurements (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id        INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        log_date         TEXT NOT NULL,
+        fat_percent      REAL,
+        neck_cm          REAL,
+        shoulder_cm      REAL,
+        chest_cm         REAL,
+        left_bicep_cm    REAL,
+        right_bicep_cm   REAL,
+        left_forearm_cm  REAL,
+        right_forearm_cm REAL,
+        abdomen_cm       REAL,
+        waist_cm         REAL,
+        hips_cm          REAL,
+        left_thigh_cm    REAL,
+        right_thigh_cm   REAL,
+        left_calf_cm     REAL,
+        right_calf_cm    REAL,
+        created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE (member_id, log_date)
+      )
+    `);
+  },
+
+  /* ---------------------------------------------- Staff money permissions --- */
+  // Set per staff account by the owner (src/auth.js PERMISSIONS). A manager
+  // already did both before these existed, so existing managers keep them;
+  // trainers and front desk start with neither. Admins ignore the columns.
+  (db) => {
+    const cols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    for (const perm of ['finance', 'fees']) {
+      if (cols.includes(`perm_${perm}`)) continue;
+      db.exec(`ALTER TABLE users ADD COLUMN perm_${perm} INTEGER NOT NULL DEFAULT 0`);
+      db.exec(`UPDATE users SET perm_${perm} = 1 WHERE role IN ('admin', 'manager')`);
+    }
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

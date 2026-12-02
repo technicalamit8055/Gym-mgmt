@@ -49,12 +49,14 @@ const staff = [
 ];
 const staffIds = staff.map(([name, email, role]) =>
   Number(
-    run('INSERT INTO users (name, email, password_hash, role, phone) VALUES (?, ?, ?, ?, ?)', [
+    run('INSERT INTO users (name, email, password_hash, role, phone, perm_finance, perm_fees) VALUES (?, ?, ?, ?, ?, ?, ?)', [
       name,
       email,
       hashPassword('demo12345'),
       role,
       `98${int(10_000_000, 99_999_999)}`,
+      role === 'manager' ? 1 : 0,
+      role === 'manager' ? 1 : 0,
     ]).lastInsertRowid,
   ),
 );

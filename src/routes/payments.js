@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { requireAuth, requirePermission, requireRole, userCan } from '../auth.js';
 import { config } from '../config.js';
 import { all, get, run } from '../db.js';
-import { badRequest, notFound } from '../errors.js';
+import { badRequest, forbidden, notFound } from '../errors.js';
 import { parse, today, toInt } from '../validate.js';
 import { generateReceiptPdf } from '../receiptPdf.js';
 import { getWhatsAppStatus, receiptMessage, sendWhatsAppMessage } from '../whatsapp.js';
@@ -19,7 +19,15 @@ const PAYMENT_SELECT = `
   LEFT JOIN plans p ON p.id = s.plan_id
 `;
 
-paymentRoutes.get('/', (req, res) => {
+/** Collecting a fee or printing its receipt; the whole ledger needs finance. */
+const handlesPayments = requirePermission('finance', 'fees');
+
+paymentRoutes.get('/', handlesPayments, (req, res) => {
+  // Without finance, only the payments of the one member being served — the
+  // gym-wide ledger and its totals are what the owner keeps to themselves.
+  if (!userCan(req.user, 'finance') && !req.query.member_id) {
+    throw forbidden('Your account does not have access to revenue and collections. Ask the gym owner to turn it on.');
+  }
   const where = [];
   const params = [];
   if (req.query.member_id) {
@@ -52,7 +60,7 @@ paymentRoutes.get('/', (req, res) => {
   res.json({ items, totals });
 });
 
-paymentRoutes.post('/', requireRole(...MANAGES_BILLING), (req, res) => {
+paymentRoutes.post('/', requirePermission('fees'), (req, res) => {
   const body = parse(req.body, {
     member_id: { type: 'int', required: true },
     subscription_id: { type: 'int' },
@@ -134,14 +142,14 @@ export async function sendAutoReceiptIfEnabled(paymentId, req, overrides = null)
   }
 }
 
-paymentRoutes.get('/:id/receipt', (req, res) => {
+paymentRoutes.get('/:id/receipt', handlesPayments, (req, res) => {
   const payment = get(`${PAYMENT_SELECT} WHERE pay.id = ?`, [Number(req.params.id)]);
   if (!payment) throw notFound('Payment not found');
   res.json(payment);
 });
 
 /** The receipt as the gym's templated PDF — what "Download receipt" saves. */
-paymentRoutes.get('/:id/receipt.pdf', async (req, res) => {
+paymentRoutes.get('/:id/receipt.pdf', handlesPayments, async (req, res) => {
   const payment = get(`${PAYMENT_SELECT} WHERE pay.id = ?`, [Number(req.params.id)]);
   if (!payment) throw notFound('Payment not found');
   const pdf = await generateReceiptPdf(payment, {

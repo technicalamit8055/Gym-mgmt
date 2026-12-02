@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requirePermission, requireRole, userCan } from '../auth.js';
 import { all, get, run, tx } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { activateFitnessAddon, expireLapsedFitnessAddons, fitnessAccessFor, fitnessSettings } from '../fitness.js';
@@ -29,18 +29,20 @@ const SETTINGS_FIELDS = {
   ai_coach_enabled: { type: 'boolean' },
 };
 
-fitnessAddonRoutes.get('/settings', (_req, res) => {
+fitnessAddonRoutes.get('/settings', (req, res) => {
   expireLapsedFitnessAddons();
-  res.json({
-    settings: fitnessSettings(),
-    stats: get(`
+  const stats = get(`
       SELECT COUNT(*) AS active_subscribers,
              COUNT(CASE WHEN channel = 'online' THEN 1 END) AS online_subscribers,
              -- Desk sales only: an in-app purchase is paid to the platform, and
              -- the gym's share of it is a commission (see /api/store-hub).
              COALESCE(SUM(CASE WHEN channel = 'desk' THEN price END), 0) AS lifetime_revenue
       FROM member_fitness_addons WHERE status = 'active'
-    `),
+    `);
+  if (!userCan(req.user, 'finance')) stats.lifetime_revenue = null;
+  res.json({
+    settings: fitnessSettings(),
+    stats,
     bundled_plans: all('SELECT id, name FROM plans WHERE includes_fitness_addon = 1 AND active = 1 ORDER BY name'),
   });
 });
@@ -205,7 +207,7 @@ fitnessAddonRoutes.post('/members/:memberId/trial', requireRole(...MANAGES_BILLI
 });
 
 /** The add-on's own revenue line, kept separate from membership takings. */
-fitnessAddonRoutes.get('/revenue', (req, res) => {
+fitnessAddonRoutes.get('/revenue', requirePermission('finance'), (req, res) => {
   const months = Math.min(toInt(req.query.months, 6), 24);
   res.json({
     items: all(

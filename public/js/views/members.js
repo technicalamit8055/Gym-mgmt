@@ -954,14 +954,14 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
       },
       renderIcon('checkin', { size: 16 }), currentlyIn ? 'Check out' : 'Check in',
     ),
-    session.managesBilling
+    session.collectsFees
       ? h(
           'button',
           { class: 'btn', onclick: () => openPaymentForm({ member, subscriptions: member.subscriptions, onSaved: reload }) },
           renderIcon('billing', { size: 16 }), 'Record payment',
         )
       : null,
-    session.managesBilling
+    session.collectsFees
       ? h('button', { class: 'btn primary', onclick: () => openMembershipForm({ member, onSaved: reload }) }, renderIcon('plus', { size: 16 }), 'New membership')
       : null,
   );
@@ -1333,8 +1333,8 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
       : mdEmpty({
           icon: 'crown',
           title: `No active ${tl('membership')}`,
-          text: session.managesBilling ? `Sell a ${tl('membership')} to get ${member.first_name} started.` : null,
-          action: session.managesBilling
+          text: session.collectsFees ? `Sell a ${tl('membership')} to get ${member.first_name} started.` : null,
+          action: session.collectsFees
             ? h('button', { class: 'btn primary sm', onclick: () => openMembershipForm({ member, onSaved: reload }) }, 'Sell a membership')
             : null,
         }),
@@ -1725,7 +1725,9 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
     ),
   );
 
-  const paymentsCard = h(
+  // Null from the server when this account may neither collect fees nor see
+  // the gym's takings (the owner's per-account permissions).
+  const paymentsCard = member.payments && h(
     'div',
     { class: 'card md-card' },
     h(

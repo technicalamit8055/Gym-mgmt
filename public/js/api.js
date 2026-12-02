@@ -271,6 +271,29 @@ export const session = {
   get managesBilling() {
     return this.can('admin', 'manager');
   },
+  /**
+   * A money permission the gym owner sets per staff account (src/auth.js):
+   * 'finance' (revenue, collections, reports) or 'fees' (collect a payment,
+   * sell a membership). An admin always has both. A session saved before
+   * permissions existed falls back to what its role could do then.
+   */
+  has(perm) {
+    const user = this.user;
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    if (user.permissions) return Boolean(user.permissions[perm]);
+    return user.role === 'manager';
+  },
+  get seesFinance() {
+    return this.has('finance');
+  },
+  get collectsFees() {
+    return this.has('fees');
+  },
+  /** Keeps the cached account (role, permissions) in step with the server. */
+  refreshUser(user) {
+    if (user && this.token) localStorage.setItem(USER_KEY, JSON.stringify(user));
+  },
 };
 
 /**
@@ -526,7 +549,7 @@ export const api = {
   // page into a 401 redirect loop.
   // The product changelog — platform-wide and public (src/app.js).
   changelog: () => request('GET', '/changelog', undefined, { anonymous: true, root: true }),
-  tenantContext: () => request('GET', '/platform/tenant', undefined, { anonymous: true }),
+  tenantContext: ({ signal } = {}) => request('GET', '/platform/tenant', undefined, { anonymous: true, signal }),
   // The institute website (src/routes/site.js): what a visitor's browser reads.
   site: () => request('GET', '/site', undefined, { anonymous: true }),
   siteEnquiry: (payload) => request('POST', '/site/enquiry', payload, { anonymous: true }),
@@ -1124,6 +1147,8 @@ export const api = {
     deleteFoodEntry: (id) => request('DELETE', `/portal/diets/entries/${id}`, undefined, { member: true }),
     logWater: (payload) => request('POST', '/portal/diets/water', payload, { member: true }),
     foods: (params) => request('GET', `/portal/diets/foods${query(params)}`, undefined, { member: true }),
+    foodSuggestions: (params) => request('GET', `/portal/diets/suggestions${query(params)}`, undefined, { member: true }),
+    copyMeal: (payload) => request('POST', '/portal/diets/copy-meal', payload, { member: true }),
     foodSearch: (params) => request('GET', `/portal/diets/food-search${query(params)}`, undefined, { member: true }),
     selectFood: (ref) => request('POST', '/portal/diets/food-search/select', { ref }, { member: true }),
     barcodeFood: (code) => request('GET', `/portal/diets/barcode/${encodeURIComponent(code)}`, undefined, { member: true }),
@@ -1147,6 +1172,21 @@ export const api = {
     weightLog: (params) => request('GET', `/portal/weight${query(params)}`, undefined, { member: true }),
     logWeight: (payload) => request('POST', '/portal/weight', payload, { member: true }),
     deleteWeight: (id) => request('DELETE', `/portal/weight/${id}`, undefined, { member: true }),
+    /** Hevy CSV import & export (src/hevy.js). The import takes either Hevy
+     * file as text; the exports resolve to saveFile's line for a toast. */
+    transferSummary: () => request('GET', '/portal/workouts/transfer', undefined, { member: true }),
+    importHevy: (csv) => request('POST', '/portal/workouts/import/hevy', { csv }, { member: true }),
+    exportHevy: async (kind) => {
+      const res = await fetch(serverUrl(`${pathPrefix}/api/portal/workouts/export/hevy/${kind}.csv`), {
+        headers: { Authorization: `Bearer ${memberSession.token}` },
+      });
+      if (!res.ok) throw new ApiError(res.status, `Could not export your ${kind}`);
+      // Named here, not from Content-Disposition: the app reaches the server
+      // cross-origin, where that header is not exposed to scripts.
+      const day = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local
+      const name = `${kind === 'workouts' ? 'workout' : 'measurement'}_data_${day}.csv`;
+      return saveFile(await res.blob(), name);
+    },
     activityTypes: () => request('GET', '/portal/activities/types', undefined, { member: true }),
     logActivity: (payload) => request('POST', '/portal/activities', payload, { member: true }),
     deleteActivity: (id) => request('DELETE', `/portal/activities/${id}`, undefined, { member: true }),

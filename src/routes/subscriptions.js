@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireAuth, requireRole } from '../auth.js';
+import { MANAGES_BILLING, requireAuth, requirePermission, requireRole, userCan } from '../auth.js';
 import { config } from '../config.js';
 import { all, get, run, tx } from '../db.js';
 import { badRequest, conflict, notFound } from '../errors.js';
@@ -29,6 +29,8 @@ const SUB_SELECT = `
     ON pay.subscription_id = s.id
 `;
 
+const withoutTakings = (row) => ({ ...row, price: null, discount: null, addon_total: null, paid: null });
+
 subscriptionRoutes.get('/', (req, res) => {
   expireOverdueSubscriptions();
   const where = [];
@@ -52,12 +54,15 @@ subscriptionRoutes.get('/', (req, res) => {
 
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(toInt(req.query.limit, 50), 500);
-  res.json({
-    items: all(`${SUB_SELECT} ${clause} ORDER BY s.end_date DESC, s.id DESC LIMIT ?`, [...params, limit]),
-  });
+  const items = all(`${SUB_SELECT} ${clause} ORDER BY s.end_date DESC, s.id DESC LIMIT ?`, [...params, limit]);
+  // Summed across the gym, price and paid are its takings, so without finance
+  // they are left out. `due` stays: the desk tells a member what they owe.
+  // Collecting for one member (fees + member_id) still needs the full figures.
+  const seesMoney = userCan(req.user, 'finance') || (userCan(req.user, 'fees') && req.query.member_id);
+  res.json({ items: seesMoney ? items : items.map(withoutTakings) });
 });
 
-subscriptionRoutes.post('/', requireRole(...MANAGES_BILLING), (req, res) => {
+subscriptionRoutes.post('/', requirePermission('fees'), (req, res) => {
   const body = parse(req.body, {
     member_id: { type: 'int', required: true },
     plan_id: { type: 'int', required: true },

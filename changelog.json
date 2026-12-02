@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "dc679b2f8e5a",
+      "date": "2026-12-02T22:42:06+05:30",
+      "type": "new",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Add food suggestions, Hevy integration, staff permissions tests and assorted app updates"
+    },
+    {
       "key": "6a868e28a67e",
       "date": "2026-12-01T12:49:59+05:30",
       "type": "improved",

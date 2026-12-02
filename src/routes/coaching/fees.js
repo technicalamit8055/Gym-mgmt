@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MANAGES_BILLING, requireRole } from '../../auth.js';
+import { MANAGES_BILLING, requirePermission, requireRole } from '../../auth.js';
 import { all, get, run } from '../../db.js';
 import { badRequest, notFound } from '../../errors.js';
 import { parse, today } from '../../validate.js';
@@ -34,7 +34,7 @@ import { dateQuery, idParam, idQuery, instituteName, tenantCurrency, tenantLogo 
  * to see what a family has paid.
  */
 export const feeRoutes = Router();
-feeRoutes.use('/fees', requireModule('fees'), requireRole(...MANAGES_BILLING), (_req, _res, next) => {
+feeRoutes.use('/fees', requireModule('fees'), requireRole(...MANAGES_BILLING), requirePermission('finance', 'fees'), (_req, _res, next) => {
   // Any month that has come due since the last sweep is billed before the
   // screen reads it (the sweep is hourly, and the host may have slept).
   billMonthlyPlans();

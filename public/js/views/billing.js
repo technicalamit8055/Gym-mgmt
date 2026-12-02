@@ -173,7 +173,7 @@ export async function renderBilling({ setActions, reload, params = [] }) {
   const view = params[0] ?? params[1];
   const storeView = params[2] ?? null;
   const state = {
-    tab: view === 'confirm' && session.managesBilling ? 'confirm' : view === 'store' && !isLibrary() ? 'store' : 'memberships',
+    tab: view === 'confirm' && session.collectsFees ? 'confirm' : view === 'store' && !isLibrary() && session.managesBilling && session.seesFinance ? 'store' : 'memberships',
     filter: view === 'expired' || view === 'expiring' ? view : 'active',
     from: '',
     to: '',
@@ -181,27 +181,31 @@ export async function renderBilling({ setActions, reload, params = [] }) {
   const body = h('div', {});
 
   setActions(
-    h('button', { class: 'btn', onclick: () => api.download('payments').catch((e) => toast(e.message, 'error')) }, renderIcon('download', { size: 16 }), 'Export payments'),
-    session.managesBilling
+    // Money permissions are the gym owner's to hand out, per staff account
+    // (Staff screen): finance for the ledger, fees for taking a payment.
+    session.seesFinance
+      ? h('button', { class: 'btn', onclick: () => api.download('payments').catch((e) => toast(e.message, 'error')) }, renderIcon('download', { size: 16 }), 'Export payments')
+      : null,
+    session.collectsFees
       ? h('button', { class: 'btn', onclick: () => openPaymentForm({ onSaved: reload }) }, renderIcon('billing', { size: 16 }), 'Record payment')
       : null,
-    session.managesBilling
+    session.collectsFees
       ? h('button', { class: 'btn primary', onclick: () => openMembershipForm({ onSaved: reload }) }, renderIcon('plus', { size: 16 }), 'Sell membership')
       : null,
   );
 
-  const toConfirm = session.managesBilling ? await claimedPaymentCount() : null;
+  const toConfirm = session.collectsFees ? await claimedPaymentCount() : null;
   const tabs = h(
     'div',
     { class: 'bill-tabs', role: 'tablist' },
     ...[
       ['memberships', 'Memberships', 'users'],
-      ['payments', 'Payments', 'card'],
+      session.seesFinance ? ['payments', 'Payments', 'card'] : null,
       // The store and the fitness add-on are gym products; a library has
       // neither, so it has nothing to earn commission on.
-      isLibrary() ? null : ['store', 'Store & Commissions', 'bag'],
+      isLibrary() || !session.managesBilling || !session.seesFinance ? null : ['store', 'Store & Commissions', 'bag'],
       // Payments members made from the app, waiting for someone to check them.
-      session.managesBilling ? ['confirm', toConfirm ? `To confirm (${toConfirm})` : 'To confirm', 'wallet'] : null,
+      session.collectsFees ? ['confirm', toConfirm ? `To confirm (${toConfirm})` : 'To confirm', 'wallet'] : null,
     ].filter(Boolean).map(([key, label, icon]) =>
       h(
         'button',
@@ -258,7 +262,7 @@ export async function renderBilling({ setActions, reload, params = [] }) {
     const live = row.status === 'active' || row.status === 'frozen';
     return [
       { label: 'View member', icon: 'user', onSelect: () => (window.location.hash = `#/members/${row.member_id}`) },
-      manages && row.due > 0 ? { label: 'Collect payment', icon: 'wallet', onSelect: () => collect(row).catch((e) => toast(e.message, 'error')) } : null,
+      session.collectsFees && row.due > 0 ? { label: 'Collect payment', icon: 'wallet', onSelect: () => collect(row).catch((e) => toast(e.message, 'error')) } : null,
       manages && row.status === 'active'
         ? {
             label: 'Freeze',
@@ -312,6 +316,7 @@ export async function renderBilling({ setActions, reload, params = [] }) {
   }
 
   async function renderMemberships() {
+    const finance = session.seesFinance;
     const params = { limit: 200 };
     if (state.filter === 'expiring') params.expiring_in = 7;
     else if (state.filter === 'due') params.due = 'true';
@@ -335,8 +340,9 @@ export async function renderBilling({ setActions, reload, params = [] }) {
         'div',
         { class: 'bill-stats' },
         billStat({ tone: 'orange', icon: 'users', label: 'Memberships listed', value: items.length, note: FILTERS[state.filter][1] }),
-        billStat({ tone: 'green', icon: 'fileText', label: 'Contract value', value: money(totals.value, { compact: true }), note: `Total value of ${scope} plans` }),
-        billStat({ tone: 'blue', icon: 'wallet', label: 'Collected', value: money(totals.paid, { compact: true }), note: 'Total amount received' }),
+        // Without finance the server leaves price and paid out of each row.
+        finance ? billStat({ tone: 'green', icon: 'fileText', label: 'Contract value', value: money(totals.value, { compact: true }), note: `Total value of ${scope} plans` }) : null,
+        finance ? billStat({ tone: 'blue', icon: 'wallet', label: 'Collected', value: money(totals.paid, { compact: true }), note: 'Total amount received' }) : null,
         billStat({ tone: 'red', icon: 'clock', label: 'Outstanding', value: money(totals.due, { compact: true }), note: 'Amount pending', alert: totals.due > 0 }),
       ),
       h(
@@ -365,8 +371,12 @@ export async function renderBilling({ setActions, reload, params = [] }) {
                   h('div', { class: 'bill-stack' }, h('span', { class: 'bill-dates' }, `${date(row.start_date)} → ${date(row.end_date)}`), remainingBadge(row)),
                 ),
             },
-            { label: 'Value', render: (row) => h('span', { class: 'bill-amount' }, money(contractValue(row))) },
-            { label: 'Paid', render: (row) => h('div', { class: 'bill-stack' }, h('span', { class: 'bill-amount' }, money(row.paid)), paidBadge(row)) },
+            ...(finance
+              ? [
+                  { label: 'Value', render: (row) => h('span', { class: 'bill-amount' }, money(contractValue(row))) },
+                  { label: 'Paid', render: (row) => h('div', { class: 'bill-stack' }, h('span', { class: 'bill-amount' }, money(row.paid)), paidBadge(row)) },
+                ]
+              : []),
             {
               label: 'Due',
               render: (row) => (row.due > 0 ? h('span', { class: 'bill-amount bill-due' }, money(row.due)) : h('span', { class: 'bill-dash' }, '—')),
