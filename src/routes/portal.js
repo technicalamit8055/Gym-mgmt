@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { issueMemberToken, requireMemberAuth } from '../auth.js';
+import { deviceNameOf, issueMemberToken, requireMemberAuth } from '../auth.js';
 import { config, DEFAULT_TENANT_SLUG } from '../config.js';
 import { ATTENDANCE_SELECT, publicVisit } from '../checkin.js';
 import { checkInCelebration, consistencySummary, FREEZE_REASONS, freezeThisWeek, noteGoal, setWeeklyGoal, unfreezeThisWeek } from '../consistency.js';
@@ -53,6 +53,10 @@ import {
 import { insertBarcodeFood, libraryFoodByBarcode, lookupBarcode, normaliseBarcode } from '../foodBarcode.js';
 import { syncFoodCatalog } from '../foodCatalog.js';
 import { externalMode, importFood, parseFoodRef, searchFoods } from '../foodSearch.js';
+import { enrichFood, measureOf, portionText, portionsFor } from '../foodPortions.js';
+import { deleteRecipe, getRecipe, listRecipes, saveRecipe, visibility, visibleFood } from '../foodRecipes.js';
+import { reportFood } from '../foodReports.js';
+import { nutritionError } from '../foodValidation.js';
 import { copyMeal, foodSuggestions } from '../foodSuggestions.js';
 import {
   HOLD_HOURS,
@@ -224,7 +228,7 @@ function signedInResponse(req, member) {
   run("UPDATE members SET last_portal_login = datetime('now') WHERE id = ?", [member.id]);
   const fresh = get('SELECT portal_password_temp FROM members WHERE id = ?', [member.id]);
   return {
-    token: issueMemberToken(member, tenantSlug, { userAgent: req.get('user-agent') }),
+    token: issueMemberToken(member, tenantSlug, { userAgent: req.get('user-agent'), deviceName: deviceNameOf(req) }),
     member: publicMember(get(`${MEMBER_SELECT} WHERE m.id = ?`, [member.id])),
     must_change_password: Boolean(fresh.portal_password_temp),
   };
@@ -536,7 +540,7 @@ portalRoutes.put('/state/:key', requireMemberAuth, (req, res) => {
 /** "Chrome on Android" from a user-agent string — enough for a member to
  * recognise their own phone, which is all the Devices screen needs. Order
  * matters: Edge and Samsung Internet also say "Chrome", and Chrome "Safari". */
-function describeDevice(ua = '') {
+function describeDevice(ua = '', deviceName = null) {
   // The ChatGPT connector's sign-in (routes/mcp.js) — named plainly, since
   // signing it out here is how a member disconnects ChatGPT.
   if (/^ChatGPT \(GymVym connector\)/.test(ua ?? '')) return { device: 'ChatGPT', mobile: false };
@@ -561,18 +565,24 @@ function describeDevice(ua = '') {
     ]
       .find(([re]) => re.test(ua))
       ?.slice(1) ?? ['unknown device', false];
+  // The phone's own name when the app sent one: "vivo Y21" in the member
+  // app, "vivo Y21 · Chrome" in a browser on it.
+  if (deviceName) {
+    const inApp = /; wv\)|GymVym|CoachBook/.test(ua);
+    return { device: inApp ? deviceName : `${deviceName} · ${browser}`, mobile };
+  }
   return { device: `${browser} on ${os}`, mobile };
 }
 
 portalRoutes.get('/sessions', requireMemberAuth, (req, res) => {
   const rows = all(
-    `SELECT id, user_agent, created_at, last_seen_at FROM member_sessions
+    `SELECT id, user_agent, device_name, created_at, last_seen_at FROM member_sessions
      WHERE member_id = ? AND expires_at > datetime('now') ORDER BY last_seen_at DESC`,
     [req.member.id],
   );
   const sessions = rows.map((row) => ({
     id: row.id,
-    ...describeDevice(row.user_agent ?? ''),
+    ...describeDevice(row.user_agent ?? '', row.device_name),
     signed_in_at: row.created_at,
     last_seen_at: row.last_seen_at,
     current: row.id === req.memberSessionId,
@@ -2293,6 +2303,10 @@ portalRoutes.post('/diets/entries', requireMemberAuth, requireModule('fitness'),
     food_id: { type: 'int', min: 1 },
     food_name: { type: 'string', max: 120 },
     quantity: { type: 'number', min: 0.05, max: 100, default: 1 },
+    // Or a portion of a library food (a key from its `portions`, e.g.
+    // "1-katori") and how many — the server works out the quantity.
+    portion: { type: 'string', max: 60 },
+    amount: { type: 'number', min: 0.1, max: 100 },
     serving_unit: { type: 'string', max: 60 },
     calories: { type: 'int', min: 0, max: 20000 },
     protein_g: { type: 'number', min: 0, max: 2000 },
@@ -2310,18 +2324,30 @@ portalRoutes.post('/diets/entries', requireMemberAuth, requireModule('fitness'),
   let macros;
   let name;
   let unit;
+  let quantity = body.quantity;
+  let portionLabel = null;
   if (body.food_id) {
-    const food = get('SELECT * FROM food_library WHERE id = ?', [body.food_id]);
+    const food = visibleFood(body.food_id, req.member.id);
     if (!food) throw notFound('That food is not in the library');
+    if (body.portion) {
+      // "1.5 katori" → 1.5 × 150 g → 2.25 × the per-100 g figures, worked out
+      // here so the diary and the label agree.
+      const portion = portionsFor(food).find((p) => p.key === body.portion);
+      if (!portion) throw badRequest(`${food.name} has no such portion`, { portion: 'is not one of this food’s portions' });
+      const amount = body.amount ?? 1;
+      quantity = Math.round(portion.qty * amount * 10000) / 10000;
+      if (!(quantity >= 0.005 && quantity <= 100)) throw badRequest('That amount is out of range', { amount: 'out of range' });
+      portionLabel = portionText(portion, amount, measureOf(food));
+    }
     name = food.name;
     unit = food.serving_unit;
     macros = {
-      calories: Math.round(food.calories * body.quantity),
-      protein_g: Math.round(food.protein_g * body.quantity * 10) / 10,
-      carbs_g: Math.round(food.carbs_g * body.quantity * 10) / 10,
-      fats_g: Math.round(food.fats_g * body.quantity * 10) / 10,
-      fiber_g: Math.round(food.fiber_g * body.quantity * 10) / 10,
-      sugar_g: Math.round(food.sugar_g * body.quantity * 10) / 10,
+      calories: Math.round(food.calories * quantity),
+      protein_g: Math.round(food.protein_g * quantity * 10) / 10,
+      carbs_g: Math.round(food.carbs_g * quantity * 10) / 10,
+      fats_g: Math.round(food.fats_g * quantity * 10) / 10,
+      fiber_g: Math.round(food.fiber_g * quantity * 10) / 10,
+      sugar_g: Math.round(food.sugar_g * quantity * 10) / 10,
     };
   } else {
     if (!body.food_name) throw badRequest('Name the food or pick one from the library', { food_name: 'is required' });
@@ -2342,15 +2368,17 @@ portalRoutes.post('/diets/entries', requireMemberAuth, requireModule('fitness'),
   const log = ensureDietLog(req.member.id, body.log_date);
   const info = run(
     `INSERT INTO diet_log_entries
-       (diet_log_id, meal_type, food_id, food_name, quantity, serving_unit, calories, protein_g, carbs_g, fats_g, fiber_g, sugar_g)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (diet_log_id, meal_type, food_id, food_name, quantity, serving_unit, portion_label,
+        calories, protein_g, carbs_g, fats_g, fiber_g, sugar_g)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       log.id,
       body.meal_type,
       body.food_id ?? null,
       name,
-      body.quantity,
+      quantity,
       unit,
+      portionLabel,
       macros.calories,
       macros.protein_g,
       macros.carbs_g,
@@ -2409,8 +2437,9 @@ portalRoutes.post('/diets/water', requireMemberAuth, requireModule('fitness'), r
 
 portalRoutes.get('/diets/foods', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   syncFoodCatalog();
-  const where = [];
-  const params = [];
+  const seen = visibility(req.member.id);
+  const where = [seen.sql];
+  const params = [...seen.params];
   if (req.query.category) {
     where.push('category = ?');
     params.push(String(req.query.category));
@@ -2419,13 +2448,18 @@ portalRoutes.get('/diets/foods', requireMemberAuth, requireModule('fitness'), re
     where.push('name LIKE ?');
     params.push(`%${String(req.query.q)}%`);
   }
+  // With a search word, the food of that exact name first, then names that
+  // start with it, so "Banana" is not buried under "Banana Shake".
+  const q = req.query.q ? String(req.query.q).trim() : '';
+  const order = q ? 'name = ? COLLATE NOCASE DESC, name LIKE ? DESC, category, name' : 'category, name';
+  const orderParams = q ? [q, `${q}%`] : [];
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
   // What this member logged lately, newest first, one row per food: the
   // figures are that last entry's (SQLite takes bare columns from the MAX
   // row), so a one-tap re-log repeats exactly what they had last time.
   const recent = all(
     `SELECT e.food_id, e.food_name, e.quantity, e.serving_unit, e.calories, e.protein_g, e.carbs_g, e.fats_g,
-            e.fiber_g, e.sugar_g, e.meal_type, MAX(e.logged_at) AS last_logged
+            e.fiber_g, e.sugar_g, e.portion_label, e.meal_type, MAX(e.logged_at) AS last_logged
      FROM diet_log_entries e JOIN diet_logs l ON l.id = e.diet_log_id
      WHERE l.member_id = ?
      GROUP BY e.food_name COLLATE NOCASE
@@ -2436,9 +2470,11 @@ portalRoutes.get('/diets/foods', requireMemberAuth, requireModule('fitness'), re
   const library = libraryFoodsById([...recent, ...favorites].map((row) => row.food_id));
   const withFood = (row) => ({ ...row, food: library.get(row.food_id) ?? null });
   res.json({
-    items: all(`SELECT * FROM food_library ${clause} ORDER BY category, name LIMIT 300`, params),
+    items: all(`SELECT * FROM food_library ${clause} ORDER BY ${order} LIMIT 300`, [...params, ...orderParams]).map(enrichFood),
     recent: recent.map(withFood),
     favorites: favorites.map(withFood),
+    // Saved meals (src/foodRecipes.js): the member's own, then the gym's.
+    meals: listRecipes({ memberId: req.member.id }),
   });
 });
 
@@ -2494,7 +2530,7 @@ function libraryFoodsById(ids) {
   const wanted = [...new Set(ids.filter(Boolean))];
   if (!wanted.length) return new Map();
   const rows = all(`SELECT * FROM food_library WHERE id IN (${wanted.map(() => '?').join(', ')})`, wanted);
-  return new Map(rows.map((row) => [row.id, row]));
+  return new Map(rows.map((row) => [row.id, enrichFood(row)]));
 }
 
 /**
@@ -2518,7 +2554,7 @@ portalRoutes.post('/diets/favorites', requireMemberAuth, requireModule('fitness'
   const find = (id) => memberFavorites(memberId).find((f) => f.favorite_id === id);
 
   if (body.food_id) {
-    const food = get('SELECT * FROM food_library WHERE id = ?', [body.food_id]);
+    const food = visibleFood(body.food_id, memberId);
     if (!food) throw notFound('That food is not in the library');
     const existing = get('SELECT id FROM member_food_favorites WHERE member_id = ? AND food_id = ?', [memberId, food.id]);
     if (existing) return res.json({ ...find(existing.id), food });
@@ -2594,7 +2630,12 @@ const fitnessGate = [requireMemberAuth, requireModule('fitness'), requireFitness
 /** The gym's library plus, when it has little, USDA and Open Food Facts —
  * see src/foodSearch.js. Online results carry a `ref` to pick them by. */
 portalRoutes.get('/diets/food-search', ...fitnessGate, async (req, res) => {
-  const result = await searchFoods({ q: req.query.q, external: externalMode(req.query.external), limit: toInt(req.query.limit, 30) });
+  const result = await searchFoods({
+    q: req.query.q,
+    external: externalMode(req.query.external),
+    limit: toInt(req.query.limit, 30),
+    memberId: req.member.id,
+  });
   // What members look for is demand too, found or not (src/foodDemand.js).
   recordFoodSearch(req.member.id, result.query, { found: result.items.length + result.remote.length > 0 });
   res.json(result);
@@ -2605,6 +2646,40 @@ portalRoutes.get('/diets/food-search', ...fitnessGate, async (req, res) => {
 portalRoutes.post('/diets/food-search/select', ...fitnessGate, async (req, res) => {
   const { food, created } = await importFood(parseFoodRef(req.body));
   res.status(created ? 201 : 200).json(food);
+});
+
+/* ── Saved meals ──────────────────────────────────────────────────────── */
+
+/** A member's own meals — built from library foods, totals worked out from
+ * the ingredients — and the gym's. See src/foodRecipes.js. */
+portalRoutes.get('/diets/recipes', ...fitnessGate, (req, res) => {
+  syncFoodCatalog();
+  res.json({ items: listRecipes({ memberId: req.member.id }) });
+});
+
+portalRoutes.get('/diets/recipes/:id', ...fitnessGate, (req, res) => {
+  syncFoodCatalog();
+  res.json(getRecipe(req.params.id, { memberId: req.member.id }));
+});
+
+portalRoutes.post('/diets/recipes', ...fitnessGate, (req, res) => {
+  res.status(201).json(saveRecipe(req.body, { memberId: req.member.id }));
+});
+
+portalRoutes.put('/diets/recipes/:id', ...fitnessGate, (req, res) => {
+  res.json(saveRecipe(req.body, { memberId: req.member.id, id: req.params.id }));
+});
+
+portalRoutes.delete('/diets/recipes/:id', ...fitnessGate, (req, res) => {
+  deleteRecipe(req.params.id, { memberId: req.member.id });
+  res.json({ ok: true });
+});
+
+/** "These numbers look wrong" on a library food — to the gym's staff, and
+ * for a catalogue food to the platform operator too (src/foodReports.js). */
+portalRoutes.post('/diets/foods/:id/report', ...fitnessGate, (req, res) => {
+  const { report, updated } = reportFood(toInt(req.params.id, 0), req.body, { memberId: req.member.id });
+  res.status(updated ? 200 : 201).json(report);
 });
 
 /* ── Barcode foods ────────────────────────────────────────────────────── */
@@ -2668,6 +2743,8 @@ portalRoutes.post('/diets/barcode-foods', ...fitnessGate, (req, res) => {
   // Two members adding the same pack at once: the first one wins.
   const existing = libraryFoodByBarcode(barcode);
   if (existing) return res.json(existing);
+  const impossible = nutritionError({ ...body, serving_unit: body.basis, name: body.name });
+  if (impossible) throw badRequest(impossible, { calories: impossible });
 
   const brand = body.brand?.trim() || null;
   const name = brand && !body.name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${body.name}` : body.name;

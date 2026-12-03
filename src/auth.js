@@ -120,14 +120,29 @@ export function readToken(token) {
  * member's Devices screen lists those rows, and deleting one signs that
  * device out at its next request instead of at the token's expiry.
  */
-export function issueMemberToken(member, tenantSlug, { userAgent = null } = {}) {
+/** The X-Device-Name header the member app sends ("vivo Y21") — printable
+ * text only and kept short, since it is shown back on the Devices screen. */
+export function deviceNameOf(req) {
+  const raw = req.get?.('x-device-name');
+  if (!raw) return null;
+  let name = String(raw);
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    /* sent unencoded — use as is */
+  }
+  name = name.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return name || null;
+}
+
+export function issueMemberToken(member, tenantSlug, { userAgent = null, deviceName = null } = {}) {
   const sid = crypto.randomBytes(18).toString('base64url');
   const exp = Math.floor(Date.now() / 1000) + config.tokenTtlSeconds;
   run("DELETE FROM member_sessions WHERE expires_at < datetime('now')");
   run(
-    `INSERT INTO member_sessions (id, member_id, user_agent, expires_at)
-     VALUES (?, ?, ?, datetime(?, 'unixepoch'))`,
-    [sid, member.id, userAgent ? String(userAgent).slice(0, 400) : null, exp],
+    `INSERT INTO member_sessions (id, member_id, user_agent, device_name, expires_at)
+     VALUES (?, ?, ?, ?, datetime(?, 'unixepoch'))`,
+    [sid, member.id, userAgent ? String(userAgent).slice(0, 400) : null, deviceName, exp],
   );
   return memberToken(member, tenantSlug, sid, exp);
 }
@@ -207,9 +222,10 @@ export function requireMemberAuth(req, res, next) {
   if (!session) return next(unauthorized('You were signed out of this device, please sign in again'));
   // "Active now" on the Devices screen; at most one write a minute per device.
   run(
-    `UPDATE member_sessions SET last_seen_at = datetime('now'), user_agent = COALESCE(?, user_agent)
+    `UPDATE member_sessions SET last_seen_at = datetime('now'), user_agent = COALESCE(?, user_agent),
+       device_name = COALESCE(?, device_name)
      WHERE id = ? AND last_seen_at < datetime('now', '-60 seconds')`,
-    [req.get('user-agent')?.slice(0, 400) ?? null, session.id],
+    [req.get('user-agent')?.slice(0, 400) ?? null, deviceNameOf(req), session.id],
   );
   // A ChatGPT token is renewed through its own refresh grant, never into a
   // full member token.

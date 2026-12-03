@@ -19,6 +19,7 @@ import { config } from './config.js';
 import { get, run } from './db.js';
 import { HttpError, badRequest, tooManyRequests } from './errors.js';
 import { guessFoodCategory } from './foodCatalog.js';
+import { checkNutrition } from './foodValidation.js';
 
 /** Products that came back empty are not asked about again for a while —
  * across every gym on this server, since the answer is the same for all. */
@@ -109,15 +110,22 @@ export function packGrams(text) {
 /**
  * Whether per-100 g (or ml) figures could describe a real food: no more than
  * 900 kcal (pure fat), no macro over 100 g, the macros together not over the
- * 100 g they are a share of, and no more sugar than carbohydrate. Rounding
- * gets a gram's grace. Crowd-sourced labels fail this more often than you'd
- * hope — a kJ figure typed as kcal, a per-pack column typed as per-100 g.
+ * 100 g they are a share of, no more sugar than carbohydrate, and calories
+ * that are not kilojoules or far below what the macros alone make — see
+ * checkNutrition() in foodValidation.js. Crowd-sourced labels fail this more
+ * often than you'd hope — a kJ figure typed as kcal, a per-pack column typed
+ * as per-100 g.
  */
 export function plausibleNutrition(food) {
-  const { calories, protein_g: p = 0, carbs_g: c = 0, fats_g: f = 0, fiber_g: fibre = 0, sugar_g: sugar = 0 } = food;
-  if (!Number.isFinite(calories) || calories < 0 || calories > 900) return false;
-  if ([p, c, f, fibre, sugar].some((v) => !Number.isFinite(v) || v < 0 || v > 100)) return false;
-  return p + c + f <= 101 && sugar <= c + 1;
+  if (!Number.isFinite(Number(food?.calories))) return false;
+  return checkNutrition({ serving_unit: '100g', ...food }).level !== 'reject';
+}
+
+/** A crowd-sourced or outside food whose calories and macros disagree keeps
+ * its numbers but never the blue tick: someone should look first. */
+export function untickIfInconsistent(food) {
+  if (!food || !food.verified) return food;
+  return checkNutrition(food).level === 'ok' ? food : { ...food, verified: 0 };
 }
 
 /** Open Food Facts' own completeness flags: a Nutri-Score could be worked out
@@ -184,7 +192,7 @@ export function productToFood(product) {
     pack_size_g: packGrams(product.quantity),
     verified: labelIsComplete(product) ? 1 : 0,
   };
-  return plausibleNutrition(food) ? food : null;
+  return plausibleNutrition(food) ? untickIfInconsistent(food) : null;
 }
 
 /**
@@ -311,6 +319,11 @@ function takeSearchSlot() {
     throw tooManyRequests('The packaged-food database is busy — try that search again in a minute');
   }
   searchWindowCount += 1;
+}
+
+function searchSlotsLeft() {
+  if (Date.now() - searchWindowStart >= 60_000) return SEARCH_PER_MINUTE;
+  return SEARCH_PER_MINUTE - searchWindowCount;
 }
 
 /** Products whose label never gave a protein figure: a zero there would read
@@ -447,6 +460,10 @@ function indianFoods(products) {
 export async function searchOpenFoodFacts(query, { limit = 20, page = 1 } = {}) {
   const local = indianFoods(await fetchSearch(query, { limit, page, india: true }));
   if (local.length) return local;
+  // The worldwide second ask costs a slot of the ten a minute every gym on
+  // this server shares; when few are left, the next member's search matters
+  // more than a long shot at a foreign pack.
+  if (searchSlotsLeft() < 3) return local;
   try {
     return indianFoods(await fetchSearch(query, { limit, page, india: false }));
   } catch (err) {

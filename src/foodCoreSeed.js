@@ -231,3 +231,255 @@ export const INDIAN_CORE_FOODS = [
 
 /** Lower-cased names of the Indian staples, for food search's ranking. */
 export const INDIAN_STAPLE_NAMES = new Set(INDIAN_CORE_FOODS.map(([name]) => name.toLowerCase()));
+
+/**
+ * The third verified batch: the cooked Indian meals people actually log —
+ * dals, sabzis, curries, rice dishes, breads, breakfasts, street food and
+ * sweets — the raw forms of foods the earlier batches only had cooked (and
+ * the other way round), and generic gym staples.
+ *
+ * Cooked dishes are standard home recipes, worked out from IFCT 2017
+ * ingredients the way ICMR-NIN's recipe tables are: oil is what moves them
+ * most, so read them as ±15%. Ingredients and staples follow USDA FoodData
+ * Central (SR Legacy / Foundation). Every row's calories agree with its
+ * macros (checkNutrition() in foodValidation.js; the tests hold the batch to
+ * it), and the name says raw or cooked wherever both exist.
+ *
+ * Same row shape as CORE_FOODS, plus two optional columns:
+ *   portions  more ways to count it, "1 bowl=250; 1 piece=25" (grams on the
+ *             same basis as the figures)
+ *   aliases   other names people search for it by, comma-separated
+ */
+export const EXTENDED_FOODS = [
+  /* ── Dals, curries & sabzis ── */
+  ['Dal Tadka', 'protein', '100g', 119, 5.5, 14, 4.5, 3.5, 1, 150, '1 katori (150g)', '1 bowl=250', 'dal fry, yellow dal, tadka dal'],
+  ['Dal Makhani', 'protein', '100g', 146, 5.5, 13, 8, 3.5, 1.5, 150, '1 katori (150g)', '1 bowl=250', 'maa ki dal, kaali dal'],
+  ['Sambar', 'protein', '100g', 71, 3, 9, 2.5, 2.5, 2, 150, '1 katori (150g)', '1 bowl=250', 'sambhar'],
+  ['Rasam', 'general', '100ml', 36, 1, 4.5, 1.5, 0.8, 1.5, 150, '1 katori (150ml)', '1 cup=200', 'saaru, chaaru'],
+  ['Punjabi Kadhi', 'meal', '100g', 76, 3, 7, 4, 0.5, 3, 150, '1 katori (150g)', '1 bowl=250', 'kadhi, kadhi chawal'],
+  ['Palak Paneer', 'meal', '100g', 147, 7, 5, 11, 1.8, 1.5, 150, '1 katori (150g)', '1 bowl=250', 'saag paneer'],
+  ['Paneer Butter Masala', 'meal', '100g', 217, 8, 8, 17, 1.2, 4, 150, '1 katori (150g)', '1 bowl=250', 'paneer makhani, shahi paneer'],
+  ['Matar Paneer', 'meal', '100g', 150, 7, 8, 10, 2.5, 2.5, 150, '1 katori (150g)', '1 bowl=250', 'mutter paneer'],
+  ['Kadai Paneer', 'meal', '100g', 190, 9, 7, 14, 1.8, 3, 150, '1 katori (150g)', '1 bowl=250', 'karahi paneer'],
+  ['Aloo Gobi', 'meal', '100g', 103, 2.3, 11, 5.5, 2.5, 2, 150, '1 katori (150g)', '1 bowl=250', 'aloo gobhi, gobi aloo, aloo gobi sabzi'],
+  ['Bhindi Masala', 'meal', '100g', 108, 2.2, 9, 7, 3.2, 2, 150, '1 katori (150g)', '1 bowl=250', 'bhindi fry, okra masala'],
+  ['Baingan Bharta', 'meal', '100g', 90, 2, 8, 5.5, 3, 3.5, 150, '1 katori (150g)', '1 bowl=250', 'baingan ka bharta'],
+  ['Mixed Veg Sabzi', 'meal', '100g', 91, 2.5, 9, 5, 3, 3, 150, '1 katori (150g)', '1 bowl=250', 'mix veg, mixed vegetable curry'],
+  ['Aloo Sabzi (dry)', 'meal', '100g', 122, 2, 16, 5.5, 2, 1, 150, '1 katori (150g)', '1 bowl=250', 'jeera aloo, potato sabzi'],
+  ['Lauki Sabzi', 'meal', '100g', 51, 1, 5, 3, 1.2, 2, 150, '1 katori (150g)', '1 bowl=250', 'ghiya sabzi, doodhi sabzi'],
+  ['Sarson ka Saag', 'meal', '100g', 90, 3, 6, 6, 3, 1.5, 150, '1 katori (150g)', '1 bowl=250', 'saag, mustard greens curry'],
+  ['Butter Chicken', 'meal', '100g', 175, 13.5, 5.5, 11, 0.8, 3, 150, '1 katori (150g)', '1 bowl=250', 'murgh makhani, chicken makhani'],
+  ['Chicken Tikka', 'protein', '100g', 175, 25, 3, 7, 0.5, 1, 150, '6 pieces (150g)', '1 piece=25', 'murgh tikka'],
+  ['Egg Curry', 'protein', '100g', 129, 7.5, 4.5, 9, 0.8, 2, 200, '1 bowl, 2 eggs (200g)', '1 katori=150', 'anda curry'],
+  ['Mutton Curry', 'protein', '100g', 178, 14, 3.5, 12, 0.6, 1.2, 200, '1 bowl (200g)', '1 katori=150', 'goat curry, gosht curry, mutton gravy'],
+  ['Mutton Keema', 'protein', '100g', 189, 14, 4, 13, 0.8, 1.5, 150, '1 katori (150g)', '1 bowl=250', 'keema, kheema'],
+  ['Fish Fry (shallow-fried)', 'protein', '100g', 190, 20, 5, 10, 0.3, 0.5, 100, '1 piece (100g)', '', 'tawa fish, fish tawa fry'],
+  ['Prawn Curry', 'protein', '100g', 127, 12, 4, 7, 0.6, 1.5, 200, '1 bowl (200g)', '1 katori=150', 'jhinga curry, shrimp curry'],
+
+  /* ── Rice dishes & noodles ── */
+  ['Chicken Biryani', 'meal', '100g', 179, 8, 22, 6.5, 0.8, 1, 300, '1 plate (300g)', '1 katori=150', 'murgh biryani'],
+  ['Veg Biryani', 'meal', '100g', 162, 3.2, 25, 5.5, 2, 1.5, 300, '1 plate (300g)', '1 katori=150', 'vegetable biryani'],
+  ['Veg Pulao', 'carbs', '100g', 149, 3, 24, 4.5, 1.5, 1, 200, '1 plate (200g)', '1 katori=150', 'pulav, vegetable pulao'],
+  ['Jeera Rice', 'carbs', '100g', 150, 2.8, 28, 3, 0.5, 0.2, 150, '1 katori (150g)', '1 plate=250', 'cumin rice'],
+  ['Lemon Rice', 'carbs', '100g', 164, 2.8, 27, 5, 0.8, 0.5, 150, '1 katori (150g)', '1 plate=250', 'chitranna, nimbu chawal'],
+  ['Curd Rice', 'carbs', '100g', 111, 3, 18, 3, 0.4, 2, 200, '1 plate (200g)', '1 katori=150', 'thayir sadam, dahi chawal'],
+  ['Ven Pongal', 'carbs', '100g', 139, 3.5, 20, 5, 1.2, 0.3, 200, '1 plate (200g)', '1 katori=150', 'pongal, khara pongal'],
+  ['Chicken Fried Rice', 'meal', '100g', 166, 6, 23, 5.5, 0.8, 1, 250, '1 plate (250g)', '1 katori=150', ''],
+  ['Veg Fried Rice', 'meal', '100g', 158, 3.2, 25, 5, 1.2, 1, 250, '1 plate (250g)', '1 katori=150', ''],
+  ['Veg Hakka Noodles', 'meal', '100g', 168, 3.5, 25, 6, 1.5, 1.5, 250, '1 plate (250g)', '1 katori=150', 'chowmein, chow mein, hakka noodles'],
+  ['Instant Noodles (cooked)', 'carbs', '100g', 147, 3, 19, 6.5, 1, 0.8, 280, '1 pack, cooked (280g)', '', 'maggi, ramen'],
+
+  /* ── Breads ── */
+  ['Aloo Paratha', 'carbs', '100g', 246, 5, 34, 10, 3.5, 1.5, 120, '1 paratha (120g)', '', 'potato paratha'],
+  ['Paneer Paratha', 'carbs', '100g', 251, 8, 30, 11, 3, 1.5, 120, '1 paratha (120g)', '', ''],
+  ['Poori', 'carbs', '100g', 348, 6, 45, 16, 2.5, 0.5, 25, '1 poori (25g)', '', 'puri'],
+  ['Naan (plain)', 'carbs', '100g', 291, 9.6, 50.6, 5.7, 2.2, 3.6, 90, '1 naan (90g)', '', ''],
+  ['Butter Naan', 'carbs', '100g', 308, 8.5, 46, 10, 2, 3.5, 100, '1 naan (100g)', '', ''],
+  ['Tandoori Roti', 'carbs', '100g', 258, 9, 52, 1.5, 6, 1, 50, '1 roti (50g)', '', ''],
+  ['Bajra Roti', 'carbs', '100g', 241, 7.2, 43, 4.5, 7, 1, 60, '1 roti (60g)', '', 'bajre ki roti, bajra bhakri'],
+  ['Jowar Roti', 'carbs', '100g', 237, 6.5, 47, 2.5, 5, 1, 50, '1 roti (50g)', '', 'jowar bhakri, jolada rotti'],
+  ['Makki ki Roti', 'carbs', '100g', 256, 5.5, 45, 6, 5, 1, 70, '1 roti (70g)', '', 'makki roti, corn roti'],
+  ['Thepla', 'carbs', '100g', 296, 7, 40, 12, 5, 1.5, 40, '1 thepla (40g)', '', 'methi thepla'],
+  ['Pav (bread roll)', 'carbs', '100g', 272, 9, 50, 4, 2, 4, 40, '1 pav (40g)', '', 'ladi pav, bun'],
+
+  /* ── Breakfast & tiffin ── */
+  ['Dosa with Potato Masala', 'carbs', '100g', 177, 3.5, 26, 6.5, 2, 1.5, 175, '1 dosa (175g)', '', ''],
+  ['Rava Dosa', 'carbs', '100g', 200, 4, 28, 8, 1, 1, 100, '1 dosa (100g)', '', 'rawa dosa, sooji dosa'],
+  ['Onion Uttapam', 'carbs', '100g', 156, 4, 26, 4, 1.8, 1.5, 120, '1 uttapam (120g)', '', 'uthappam, uttappa'],
+  ['Medu Vada', 'carbs', '100g', 252, 6.5, 25, 14, 3, 0.5, 40, '1 vada (40g)', '', 'uddina vada'],
+  ['Besan Chilla', 'protein', '100g', 170, 9, 20, 6, 4, 2, 80, '1 chilla (80g)', '', 'gram flour pancake'],
+  ['Moong Dal Chilla', 'protein', '100g', 156, 10, 20, 4, 4, 1, 80, '1 chilla (80g)', '', ''],
+  ['Khaman Dhokla', 'carbs', '100g', 152, 6, 23, 4, 1.5, 4, 100, '2 pieces (100g)', '1 piece=50', 'dhokla'],
+  ['Sabudana Khichdi', 'carbs', '100g', 220, 2, 35, 8, 1, 1, 200, '1 plate (200g)', '1 katori=150', ''],
+
+  /* ── Street food, snacks & sides ── */
+  ['Pav Bhaji (bhaji only)', 'meal', '100g', 126, 2.8, 13, 7, 2.8, 3, 200, '1 plate bhaji (200g)', '1 katori=150', ''],
+  ['Vada Pav', 'general', '100g', 275, 6, 38, 11, 2.5, 3, 110, '1 vada pav (110g)', '', 'wada pav'],
+  ['Samosa', 'general', '100g', 266, 5, 30, 14, 3, 2, 60, '1 samosa (60g)', '', 'aloo samosa'],
+  ['Onion Pakora', 'general', '100g', 279, 6.5, 25, 17, 4, 3, 20, '1 pakora (20g)', '', 'kanda bhaji, onion bhaji'],
+  ['Bhel Puri', 'general', '100g', 190, 4, 30, 6, 3, 4, 100, '1 plate (100g)', '', 'bhelpuri'],
+  ['Sprouts Chaat', 'protein', '100g', 105, 7, 17, 1, 5, 3, 150, '1 bowl (150g)', '', 'sprout salad, moong sprouts salad'],
+  ['Cucumber Raita', 'dairy', '100g', 53, 3, 4.5, 2.5, 0.5, 4, 100, '1 katori (100g)', '', 'raita, kheera raita'],
+  ['Hung Curd', 'dairy', '100g', 98, 7, 5, 5.5, 0, 5, 100, '1 katori (100g)', '1 tbsp=20', 'hung dahi, strained curd'],
+  ['Coconut Chutney', 'general', '100g', 173, 2.5, 7, 15, 4, 2, 30, '2 tbsp (30g)', '1 tbsp=15', 'nariyal chutney'],
+  ['Green Chutney', 'general', '100g', 43, 2.5, 7, 0.5, 3, 2, 15, '1 tbsp (15g)', '', 'hari chutney, mint chutney, pudina chutney'],
+  ['Mango Pickle', 'general', '100g', 190, 1, 6, 18, 2, 2, 15, '1 tbsp (15g)', '', 'aam ka achar, achaar'],
+  ['Papad (roasted)', 'general', '100g', 358, 22, 60, 3.3, 9, 1, 12, '1 papad (12g)', '', 'papadum, appalam'],
+  ['Makhana (roasted, plain)', 'general', '100g', 347, 9.7, 76.9, 0.1, 0, 0, 25, '1 bowl (25g)', '1 cup=10', 'phool makhana, fox nuts, lotus seeds'],
+  ['Roasted Chana', 'protein', '100g', 369, 22.5, 58, 5.2, 17, 0, 30, '1 handful (30g)', '', 'bhuna chana, roasted bengal gram, phutana'],
+  ['Sattu (roasted gram flour)', 'protein', '100g', 408, 20.6, 65.2, 7.2, 18, 2, 30, '2 tbsp (30g)', '1 tbsp=15', 'chana sattu'],
+  ['Peanut Chikki', 'general', '100g', 497, 13, 55, 25, 4, 40, 25, '1 piece (25g)', '', 'chikki'],
+
+  /* ── Sweets & drinks ── */
+  ['Gulab Jamun', 'general', '100g', 351, 4, 50, 15, 0.5, 38, 40, '1 piece (40g)', '', ''],
+  ['Rice Kheer', 'general', '100g', 130, 3.5, 20, 4, 0.2, 13, 150, '1 katori (150g)', '', 'kheer, payasam, rice pudding'],
+  ['Rasgulla', 'general', '100g', 182, 4, 37, 2, 0, 33, 50, '1 piece (50g)', '', 'rosogolla'],
+  ['Jalebi', 'general', '100g', 383, 2, 60, 15, 0.5, 45, 30, '1 piece (30g)', '', ''],
+  ['Masala Chai (with milk & sugar)', 'general', '100ml', 48, 1.5, 7, 1.5, 0, 6.5, 150, '1 cup (150ml)', '', 'chai, tea with milk, milk tea'],
+  ['Filter Coffee (with milk & sugar)', 'general', '100ml', 46, 1.5, 6.5, 1.5, 0, 6, 150, '1 tumbler (150ml)', '', 'kaapi, coffee with milk'],
+  ['Nimbu Pani (sweetened)', 'general', '100ml', 24, 0, 6, 0, 0, 6, 250, '1 glass (250ml)', '', 'lemonade, shikanji'],
+  ['Banana Shake', 'dairy', '100ml', 99, 3, 15, 3, 0.6, 13, 250, '1 glass (250ml)', '', 'banana milkshake'],
+
+  /* ── Raw beside cooked ── */
+  ['White Rice (raw)', 'carbs', '100g', 365, 7.1, 80, 0.7, 1.3, 0.1, 60, '1 portion, uncooked (60g)', '1 cup uncooked=185', 'basmati, sona masoori, uncooked rice'],
+  ['Brown Rice (raw)', 'carbs', '100g', 370, 7.9, 77.2, 2.9, 3.5, 0.9, 60, '1 portion, uncooked (60g)', '1 cup uncooked=190', 'uncooked brown rice'],
+  ['Chana Dal (raw)', 'protein', '100g', 372, 20.8, 59.8, 5.6, 12, 2, 30, '1 portion, dry (30g)', '', 'split bengal gram'],
+  ['Pasta (dry)', 'carbs', '100g', 371, 13, 74.7, 1.5, 3.2, 2.7, 80, '1 portion, dry (80g)', '', 'macaroni, penne, spaghetti'],
+  ['Potato (raw)', 'carbs', '100g', 77, 2, 17.5, 0.1, 2.2, 0.8, 150, '1 medium (150g)', '', ''],
+  ['Sweet Potato (raw)', 'carbs', '100g', 86, 1.6, 20.1, 0.1, 3, 4.2, 130, '1 medium (130g)', '', ''],
+  ['Chicken Thigh (raw, skinless)', 'protein', '100g', 121, 19.7, 0, 4.1, 0, 0, 100, '1 thigh, boneless (100g)', '', ''],
+  ['Boiled Chicken Breast', 'protein', '100g', 151, 29, 0, 3, 0, 0, 120, '1 breast piece (120g)', '', 'poached chicken, stewed chicken'],
+  ['Whole Egg (raw)', 'protein', '100g', 143, 12.6, 0.7, 9.5, 0, 0.4, 50, '1 egg (50g)', '1 large egg=60', ''],
+  ['Goat Meat / Mutton (raw)', 'protein', '100g', 109, 20.6, 0, 2.3, 0, 0, 100, '1 portion (100g)', '', 'raw mutton'],
+
+  /* ── Gym & packaged staples (generic) ── */
+  ['Whey Protein Concentrate (powder)', 'supplements', '100g', 400, 78, 8, 6, 0, 6, 30, '1 scoop (30g)', '', 'protein powder'],
+  ['Whey Protein Isolate (powder)', 'supplements', '100g', 375, 87, 3, 1.7, 0, 2, 30, '1 scoop (30g)', '', 'isolate'],
+  ['Casein Protein (powder)', 'supplements', '100g', 355, 73, 9, 3, 1, 3, 33, '1 scoop (33g)', '', 'micellar casein'],
+  ['Plant Protein (pea, powder)', 'supplements', '100g', 380, 75, 6, 6.5, 3, 1, 30, '1 scoop (30g)', '', 'vegan protein, pea protein'],
+  ['Protein Bar (generic)', 'supplements', '100g', 383, 33, 38, 11, 8, 5, 60, '1 bar (60g)', '', 'protein bars'],
+  ['Muesli (no added sugar)', 'carbs', '100g', 362, 10, 66, 6.5, 8, 15, 45, '1 bowl, dry (45g)', '', 'musli'],
+  ['Granola', 'carbs', '100g', 471, 10, 64, 20, 6, 20, 45, '1/2 cup (45g)', '', ''],
+  ['Soy Milk (unsweetened)', 'dairy', '100ml', 33, 2.9, 1.7, 1.6, 0.4, 1, 250, '1 glass (250ml)', '', 'soya milk'],
+  ['Almond Milk (unsweetened)', 'dairy', '100ml', 15, 0.6, 0.3, 1.2, 0.2, 0, 250, '1 glass (250ml)', '', ''],
+  ['Oat Milk', 'dairy', '100ml', 48, 0.8, 5.1, 2.8, 0.8, 2.3, 250, '1 glass (250ml)', '', ''],
+  ['Sports Drink', 'general', '100ml', 26, 0, 6.4, 0, 0, 5.8, 500, '1 bottle (500ml)', '', 'electrolyte drink, isotonic drink'],
+  ['Cola (regular)', 'general', '100ml', 42, 0, 10.6, 0, 0, 10.6, 330, '1 can (330ml)', '', 'coke, soft drink, soda'],
+];
+
+/**
+ * More ways to count the earlier batches' foods (and the starter set's),
+ * filled in once where the catalogue row has none — see enrichCatalog() in
+ * foodCatalog.js. Same "label=grams" text as EXTENDED_FOODS.
+ */
+export const SEED_PORTIONS = {
+  'Toor Dal (cooked)': '1 bowl=250',
+  'Moong Dal (cooked)': '1 bowl=250',
+  'Masoor Dal (cooked)': '1 bowl=250',
+  'Chana Dal (cooked)': '1 bowl=250',
+  'Urad Dal (cooked)': '1 katori=150; 1 bowl=250',
+  'Rajma (boiled)': '1 bowl=250',
+  'Chickpeas (boiled)': '1 bowl=250',
+  'Rajma Curry': '1 katori=150',
+  'Chole (chickpea curry)': '1 katori=150',
+  'Chicken Curry (home-style)': '1 katori=150',
+  'Fish Curry (home-style)': '1 katori=150',
+  'Lentils (cooked)': '1 katori=150; 1 bowl=250',
+  'White Rice (cooked)': '1 plate=250; 1 cup=160',
+  'Brown Rice (cooked)': '1 plate=250; 1 cup=160',
+  'Moong Dal Khichdi': '1 katori=150',
+  'Kanda Poha': '1 katori=100',
+  'Rava Upma': '1 katori=120',
+  'Poha (cooked)': '1 katori=100; 1 plate=150',
+  'Quinoa (cooked)': '1 cup=185; 1 katori=150',
+  'Pasta (cooked)': '1 cup=140; 1 plate=250',
+  'Roti / Chapati (plain)': '1 small roti=30; 1 large roti=50',
+  'Curd / Dahi': '1 bowl=200; 1 tbsp=15',
+  'Greek Yogurt (2% fat)': '1 cup=245',
+  'Greek Yogurt (plain, non-fat)': '1 pot=170; 1 cup=245',
+  Paneer: '1 cube=10; 1 cup, cubed=150',
+  'Paneer Bhurji': '1 katori=100',
+  'Paneer Tikka': '1 piece=25',
+  'Soya Chunks (boiled)': '1 katori=100',
+  'Soya Chunks (dry)': '1 portion, dry=30; 1 cup, dry=50',
+  'Whole Boiled Egg': '1 large egg=60',
+  'Chicken Breast (raw, skinless)': '1 small fillet=100',
+  'Chicken Breast (grilled)': '1 small piece=90',
+  'Oats (dry)': '1 cup=80; 1 tbsp=8',
+  'Oatmeal (cooked with water)': '1 katori=150',
+  'Peanut Butter (unsweetened)': '1 tsp=5',
+  'Almond Butter': '1 tsp=5',
+  'Toned Milk (3% fat)': '1 cup=150; 1 tbsp=15',
+  'Double Toned Milk (1.5% fat)': '1 cup=150; 1 tbsp=15',
+  'Cow Milk': '1 cup=150; 1 tbsp=15',
+  'Buffalo Milk': '1 cup=150; 1 tbsp=15',
+  'Chaas / Buttermilk (salted)': '1 cup=150',
+  'Sweet Lassi': '1 cup=150',
+  'Salted Lassi': '1 cup=150',
+  'Coconut Oil': '1 tsp=5',
+  'Mustard Oil': '1 tsp=5',
+  'Sunflower Oil': '1 tsp=5',
+  'Groundnut Oil': '1 tsp=5',
+  Mayonnaise: '1 tsp=5',
+  'Fresh Cream (heavy)': '1 tsp=5',
+  Almonds: '10 almonds=12; 1 handful=28',
+  Cashews: '10 cashews=15; 1 handful=28',
+  Walnuts: '1 handful=28',
+  'Peanuts (raw)': '1 handful=30',
+  'Peanuts (dry-roasted)': '1 tbsp=9',
+  Pistachios: '10 pistachios=7',
+  'Chia Seeds': '1 tbsp=10',
+  'Flax Seeds': '1 tbsp=10',
+  Hummus: '1 tbsp=15',
+  Honey: '1 tsp=7',
+  'Sugar (white)': '1 tbsp=12',
+  Mango: '1 medium mango=200',
+  Papaya: '1 cup, cubed=145',
+  Watermelon: '1 cup, diced=152; 1 slice=280',
+  Grapes: '10 grapes=50',
+  'Pomegranate (arils)': '1 cup=174',
+  'Potato (boiled)': '1 medium=150',
+  'Sweet Potato (boiled)': '1 medium=150',
+  Tofu: '1 cup, cubed=126',
+  'Wheat Flour / Atta (whole wheat)': '1 tbsp=8; 1 cup=120',
+  'Besan / Gram Flour': '1 tbsp=8; 1 cup=92',
+  'Maida / All-purpose Flour': '1 tbsp=8; 1 cup=125',
+  'Sooji / Semolina (raw)': '1 tbsp=10',
+  'Ragi / Finger Millet Flour': '1 tbsp=8',
+};
+
+/** Other names the earlier batches' foods are searched by. */
+export const SEED_ALIASES = {
+  'Roti / Chapati (plain)': 'phulka, fulka',
+  'Roti / Chapati (with ghee)': 'ghee roti',
+  'White Rice (cooked)': 'basmati rice, steamed rice, plain rice, boiled rice',
+  'Brown Rice (cooked)': 'boiled brown rice',
+  'Curd / Dahi': 'yogurt, plain curd',
+  'Chole (chickpea curry)': 'chana masala, chhole',
+  'Rajma Curry': 'rajma masala',
+  'Moong Dal Khichdi': 'khichdi',
+  'Kanda Poha': 'poha',
+  'Rava Upma': 'upma, sooji upma',
+  'Whole Boiled Egg': 'boiled egg, hard boiled egg',
+  'Egg Bhurji': 'anda bhurji',
+  'Plain Omelette': 'omelet',
+  'Paneer Tikka': 'paneer tikka dry',
+  'Tandoori Chicken Breast': 'tandoori murgh',
+  'Soya Chunks (boiled)': 'meal maker, soya badi, soya nuggets',
+  'Soya Chunks (dry)': 'meal maker, soya badi, soya nuggets',
+  'Chaas / Buttermilk (salted)': 'mattha, chhachh',
+  'Sweet Lassi': 'meethi lassi',
+  'Peanut Butter (unsweetened)': 'natural peanut butter',
+  'Oats (dry)': 'rolled oats',
+  'Idli (steamed)': 'idly',
+  'Dosa (plain)': 'sada dosa',
+  'Sprouted Moong (steamed)': 'moong sprouts, sprouts',
+  'Moong Sprouts (raw)': 'sprouts',
+  'Chickpeas (boiled)': 'boiled chana, kabuli chana',
+  'Chicken Breast (grilled)': 'grilled chicken',
+  'Wheat Flour / Atta (whole wheat)': 'gehun ka atta',
+  'Whey Protein': 'protein powder, whey shake',
+};
+
+/** Every verified batch, for counting and for the consistency test. */
+export const VERIFIED_FOODS = [...CORE_FOODS, ...INDIAN_CORE_FOODS, ...EXTENDED_FOODS];

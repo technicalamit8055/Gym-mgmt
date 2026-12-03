@@ -7,6 +7,37 @@ export const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
 if (isNativeApp) document.documentElement.classList.add('native-app');
 
 /**
+ * This phone's name for the member's Devices screen ("vivo Y21"), sent as
+ * X-Device-Name. Chrome's user-agent stopped naming the model, so the server
+ * cannot tell one "Chrome on Android" from another by itself. In the app it is
+ * the name in the phone's Settings → About phone (DeviceInfoPlugin.java); in
+ * a browser, the model Chrome reports through client hints, where it has one.
+ * Read once and remembered; until it is known requests go without it.
+ */
+let deviceName = globalThis.localStorage?.getItem('gymbook.deviceName') || '';
+(async () => {
+  if (!globalThis.localStorage) return; // imported by a Node test
+  try {
+    let name = '';
+    if (isNativeApp) {
+      const info = await window.Capacitor.nativePromise('DeviceInfo', 'get', {});
+      name = info?.name || info?.model || '';
+    } else if (navigator.userAgentData?.getHighEntropyValues) {
+      const { model } = await navigator.userAgentData.getHighEntropyValues(['model']);
+      name = model || '';
+    }
+    name = String(name).trim().slice(0, 60);
+    if (name && name !== deviceName) {
+      deviceName = name;
+      localStorage.setItem('gymbook.deviceName', name);
+    }
+  } catch {
+    /* an app build without the plugin, or a browser without client hints */
+  }
+})();
+const deviceHeader = () => (deviceName ? { 'X-Device-Name': encodeURIComponent(deviceName) } : {});
+
+/**
  * The native app serves its bundled copy of public/ from https://localhost,
  * which has no API behind it — so it reads which server and gym to talk to
  * from native-config.json, written into the bundle by scripts/android.js.
@@ -432,7 +463,7 @@ async function uploadFile(path, file, { token, method = 'PUT' } = {}) {
  * working when the remembered gym has since closed and its prefix 404s.
  */
 async function request(method, path, body, { token, anonymous = false, member = false, root = false, signal } = {}) {
-  const headers = {};
+  const headers = member || path.startsWith('/portal/login') ? deviceHeader() : {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const bearer = token ?? (member ? memberSession.token : anonymous ? null : session.token);
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
@@ -653,6 +684,13 @@ export const api = {
     request('POST', '/platform/admin/catalog/foods/import', { rows, verified }, { token: platformSession.token }),
   platformBulkFoods: (ids, action) =>
     request('POST', '/platform/admin/catalog/foods/bulk', { ids, action }, { token: platformSession.token }),
+  // "These numbers look wrong" reports gyms sent on catalogue foods.
+  platformFoodReports: (params) =>
+    request('GET', `/platform/admin/catalog/foods/reports${query(params)}`, undefined, { token: platformSession.token }),
+  resolvePlatformFoodReport: (id, status) =>
+    request('PATCH', `/platform/admin/catalog/foods/reports/${id}`, { status }, { token: platformSession.token }),
+  resolvePlatformFoodReports: (foodId, status) =>
+    request('POST', `/platform/admin/catalog/foods/${foodId}/reports/resolve`, { status }, { token: platformSession.token }),
 
   // Store & monetization: switches, the central supplement catalogue, member
   // delivery orders and what each gym is owed.
@@ -987,6 +1025,14 @@ export const api = {
   deleteFood: (id) => request('DELETE', `/diets/foods/${id}`),
   foodSearch: (params) => request('GET', `/diets/food-search${query(params)}`),
   selectFood: (ref) => request('POST', '/diets/food-search/select', { ref }),
+  // The gym's saved meals and the reports on its foods.
+  recipes: () => request('GET', '/diets/recipes'),
+  recipe: (id) => request('GET', `/diets/recipes/${id}`),
+  saveRecipe: (payload, id) => (id ? request('PUT', `/diets/recipes/${id}`, payload) : request('POST', '/diets/recipes', payload)),
+  deleteRecipe: (id) => request('DELETE', `/diets/recipes/${id}`),
+  reportFood: (id, payload) => request('POST', `/diets/foods/${id}/report`, payload),
+  foodReports: (params) => request('GET', `/diets/food-reports${query(params)}`),
+  resolveFoodReport: (id, status) => request('PATCH', `/diets/food-reports/${id}`, { status }),
 
   fitnessAddonSettings: () => request('GET', '/fitness-addons/settings'),
   updateFitnessAddonSettings: (payload) => request('PUT', '/fitness-addons/settings', payload),
@@ -1151,6 +1197,15 @@ export const api = {
     copyMeal: (payload) => request('POST', '/portal/diets/copy-meal', payload, { member: true }),
     foodSearch: (params) => request('GET', `/portal/diets/food-search${query(params)}`, undefined, { member: true }),
     selectFood: (ref) => request('POST', '/portal/diets/food-search/select', { ref }, { member: true }),
+    // Meals the member built from library foods (src/foodRecipes.js).
+    recipes: () => request('GET', '/portal/diets/recipes', undefined, { member: true }),
+    recipe: (id) => request('GET', `/portal/diets/recipes/${id}`, undefined, { member: true }),
+    saveRecipe: (payload, id) =>
+      id
+        ? request('PUT', `/portal/diets/recipes/${id}`, payload, { member: true })
+        : request('POST', '/portal/diets/recipes', payload, { member: true }),
+    deleteRecipe: (id) => request('DELETE', `/portal/diets/recipes/${id}`, undefined, { member: true }),
+    reportFood: (id, payload) => request('POST', `/portal/diets/foods/${id}/report`, payload, { member: true }),
     barcodeFood: (code) => request('GET', `/portal/diets/barcode/${encodeURIComponent(code)}`, undefined, { member: true }),
     // "At the front desk" / "⚡ in 10 mins" for a food searched, scanned or logged.
     shopMatch: (params) => request('GET', `/portal/diets/shop-match${query(params)}`, undefined, { member: true }),

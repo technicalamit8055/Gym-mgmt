@@ -1,9 +1,9 @@
 package com.gymbook.member
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.activity.result.ActivityResult
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
@@ -112,6 +112,7 @@ class HealthConnectPlugin : Plugin() {
             "pre_workout" to MealType.MEAL_TYPE_SNACK,
             "post_workout" to MealType.MEAL_TYPE_SNACK,
         )
+        private const val TAG = "HealthConnectPlugin"
         private const val MAX_DAYS = 30
         private const val PLAY_STORE_PAGE =
             "market://details?id=com.google.android.apps.healthdata&url=healthconnect%3A%2F%2Fonboarding"
@@ -372,29 +373,51 @@ class HealthConnectPlugin : Plugin() {
      * Store page when it is missing or out of date. */
     @PluginMethod
     fun openSettings(call: PluginCall) {
-        val intent = when (sdkStatus()) {
-            "available" ->
+        // Some phones refuse an intent outright (SecurityException on the
+        // per-app permissions page, or no activity for it), so try each in
+        // turn: an uncaught exception here would close the whole app.
+        val intents = when (sdkStatus()) {
+            "available" -> buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
-                        .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-                } else {
-                    Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
+                    add(
+                        Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                            .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
+                    )
                 }
-            "not_installed", "update_required" ->
+                add(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
+                runCatching { HealthConnectClient.getHealthConnectManageDataIntent(context) }
+                    .getOrNull()?.let { add(it) }
+            }
+            "not_installed", "update_required" -> listOf(
                 Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_STORE_PAGE))
                     .setPackage("com.android.vending")
                     .putExtra("overlay", true)
-                    .putExtra("callerId", context.packageName)
+                    .putExtra("callerId", context.packageName),
+                Intent(Intent.ACTION_VIEW, Uri.parse(PLAY_STORE_PAGE)),
+            )
             else -> {
                 call.reject("Health Connect is not available on this phone", "UNAVAILABLE")
                 return
             }
         }
-        try {
-            activity.startActivity(intent)
-            call.resolve()
-        } catch (e: ActivityNotFoundException) {
-            call.reject("Could not open Health Connect", e)
+        val act = activity
+        if (act == null) {
+            call.reject("Could not open Health Connect", "NO_ACTIVITY")
+            return
+        }
+        act.runOnUiThread {
+            var lastError: Exception? = null
+            for (intent in intents) {
+                try {
+                    act.startActivity(intent)
+                    call.resolve()
+                    return@runOnUiThread
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not open ${intent.action}", e)
+                    lastError = e
+                }
+            }
+            call.reject("Could not open Health Connect", "OPEN_FAILED", lastError)
         }
     }
 }

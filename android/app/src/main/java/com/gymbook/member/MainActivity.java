@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HealthConnectPlugin.class);
         registerPlugin(OrientationPlugin.class);
         registerPlugin(BrandSplashPlugin.class);
+        registerPlugin(DeviceInfoPlugin.class);
         // Before super: the launch theme's splash (the app icon on black) is
         // handed to BrandSplash, which turns it into "GymVym × <gym>" for a
         // signed-in member whose gym has a logo.

@@ -27,8 +27,8 @@ process.env.PLATFORM_ADMIN_PASSWORD = 'operator-pass-123';
 const { createApp } = await import('../src/app.js');
 const { closeDb } = await import('../src/db.js');
 const { closeRegistryDb } = await import('../src/tenants.js');
-const { CORE_FOODS, INDIAN_CORE_FOODS } = await import('../src/foodCoreSeed.js');
-const VERIFIED_SEED = CORE_FOODS.length + INDIAN_CORE_FOODS.length;
+const { VERIFIED_FOODS } = await import('../src/foodCoreSeed.js');
+const VERIFIED_SEED = VERIFIED_FOODS.length;
 
 const TENANT = 'foodgym';
 

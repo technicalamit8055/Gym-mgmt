@@ -420,6 +420,64 @@ export function playCheckIn(level = 'visit') {
   triggerHaptic([60, 40, 110]);
 }
 
+/* ------------------------------------------------- onboarding & pickers */
+
+/** The detent of a scroll wheel or measuring tape passing a mark. A fling
+ * crosses dozens of marks a second, so ticks closer together than this are
+ * dropped — a soft ratchet, not a buzz. */
+const TICK_GAP_MS = 38;
+let lastTickAt = 0;
+
+/** `major` is a whole unit on a tape (5 ft, 70 kg) or a wheel row settling:
+ * a touch lower and fuller, so the member can count units by ear. */
+export function playPickerTick({ major = false } = {}) {
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (now - lastTickAt < TICK_GAP_MS) return;
+  lastTickAt = now;
+  playTone(major ? { freq: 1250, type: 'triangle', duration: 0.035, gain: 0.11 } : { freq: 2100, type: 'triangle', duration: 0.022, gain: 0.05 });
+}
+
+/** An answer card chosen: a quick soft "pop". */
+export function playSelect() {
+  playFrequencySweep({ startFreq: 420, endFreq: 880, type: 'sine', duration: 0.09, gain: 0.17 });
+  triggerHaptic([12]);
+}
+
+/** Continue on a question screen. `progress` (0–1) raises the pitch as the
+ * member nears the end, so each step sounds a little closer to done. */
+export function playStepForward(progress = 0) {
+  const lift = 1 + Math.max(0, Math.min(1, progress)) * 0.5;
+  playChord([523.25 * lift, 783.99 * lift], { duration: 0.14, staggerMs: 60, type: 'triangle', gain: 0.14 });
+  triggerHaptic([15]);
+}
+
+export function playStepBack() {
+  playFrequencySweep({ startFreq: 700, endFreq: 420, duration: 0.09, gain: 0.1 });
+}
+
+/** The "building your plan" checklist: one rising note per line, timed to
+ * the CSS pop of each tick (ds-pop at i × 0.45 s + 0.3 s). */
+export function playBuildingSteps(count, { firstAt = 0.3, every = 0.45 } = {}) {
+  const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+  for (let i = 0; i < count; i += 1) {
+    playTone({ freq: scale[Math.min(i, scale.length - 1)], type: 'sine', duration: 0.16, gain: 0.13, startTime: firstAt + i * every });
+  }
+}
+
+/** The finished plan appearing: a warm swell into a bright chord. */
+export function playPlanReady() {
+  playFrequencySweep({ startFreq: 260, endFreq: 520, type: 'sine', duration: 0.35, gain: 0.12 });
+  playChord([523.25, 659.25, 783.99, 1046.5], { duration: 0.9, staggerMs: 70, type: 'triangle', gain: 0.17, startOffset: 0.18 });
+  playChord([1567.98, 2093], { duration: 0.8, staggerMs: 90, type: 'sine', gain: 0.06, startOffset: 0.45 });
+  triggerHaptic([50, 40, 50, 40, 140]);
+}
+
+/** A weigh-in or class booking saved: a short confident two-note confirm. */
+export function playSaved() {
+  playChord([698.46, 1046.5], { duration: 0.22, staggerMs: 70, type: 'triangle', gain: 0.18 });
+  triggerHaptic([35]);
+}
+
 /* ---------------------------------------------------------------- preview */
 
 const SOUND_LIBRARY = {
@@ -438,6 +496,11 @@ const SOUND_LIBRARY = {
   checkIn: { label: 'Gym check-in', play: () => playCheckIn('visit') },
   checkInGoal: { label: 'Week goal at the door', play: () => playCheckIn('goal') },
   checkInMilestone: { label: 'Workout milestone', play: () => playCheckIn('milestone') },
+  pickerTick: { label: 'Picker tick', play: () => playPickerTick({ major: true }) },
+  select: { label: 'Answer picked', play: playSelect },
+  stepForward: { label: 'Next step', play: () => playStepForward(0.5) },
+  planReady: { label: 'Plan ready', play: playPlanReady },
+  saved: { label: 'Saved', play: playSaved },
 };
 
 export const SOUND_PREVIEW_ORDER = Object.keys(SOUND_LIBRARY);

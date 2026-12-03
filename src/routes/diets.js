@@ -3,8 +3,12 @@ import { requireAuth } from '../auth.js';
 import { all, get, run, tx } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { DIET_GOALS } from '../fitness.js';
-import { syncFoodCatalog } from '../foodCatalog.js';
+import { cleanAliases, syncFoodCatalog } from '../foodCatalog.js';
 import { externalMode, importFood, parseFoodRef, searchFoods } from '../foodSearch.js';
+import { enrichFood, storePortions } from '../foodPortions.js';
+import { deleteRecipe, getRecipe, listRecipes, saveRecipe } from '../foodRecipes.js';
+import { listFoodReports, reportFood, resolveFoodReport } from '../foodReports.js';
+import { checkNutrition } from '../foodValidation.js';
 import { effectiveDietTargets, exerciseForDay, nutritionProfile } from '../nutrition.js';
 import { parse, today, toInt } from '../validate.js';
 import { requireModule } from '../verticals.js';
@@ -390,7 +394,8 @@ dietRoutes.get('/members/:memberId/day', (req, res) => {
 
 dietRoutes.get('/foods', (req, res) => {
   syncFoodCatalog();
-  const where = [];
+  // Members' own saved meals are theirs alone.
+  const where = ['owner_member_id IS NULL'];
   const params = [];
   if (req.query.category) {
     where.push('category = ?');
@@ -400,8 +405,13 @@ dietRoutes.get('/foods', (req, res) => {
     where.push('name LIKE ?');
     params.push(`%${String(req.query.q)}%`);
   }
+  // With a search word, the food of that exact name first, then names that
+  // start with it, so "Banana" is not buried under "Banana Shake".
+  const q = req.query.q ? String(req.query.q).trim() : '';
+  const order = q ? 'name = ? COLLATE NOCASE DESC, name LIKE ? DESC, category, name' : 'category, name';
+  const orderParams = q ? [q, `${q}%`] : [];
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  res.json({ items: all(`SELECT * FROM food_library ${clause} ORDER BY category, name`, params) });
+  res.json({ items: all(`SELECT * FROM food_library ${clause} ORDER BY ${order}`, [...params, ...orderParams]).map(enrichFood) });
 });
 
 dietRoutes.post('/foods', (req, res) => {
@@ -419,14 +429,26 @@ dietRoutes.post('/foods', (req, res) => {
     fats_g: { type: 'number', min: 0, max: 500, default: 0 },
     fiber_g: { type: 'number', min: 0, max: 200, default: 0 },
     sugar_g: { type: 'number', min: 0, max: 500, default: 0 },
+    serving_size_g: { type: 'number', min: 1, max: 3000 },
+    serving_label: { type: 'string', max: 60 },
   });
+  // Portions ("1 katori=150; 1 bowl=250") and other names, both optional.
+  const portions = storePortions(req.body?.portion_options);
+  const aliases = cleanAliases(req.body?.aliases);
 
   const existing = get('SELECT * FROM food_library WHERE name = ? COLLATE NOCASE', [body.name]);
-  if (existing) return res.json(existing);
+  if (existing) return res.json(enrichFood(existing));
+
+  // Numbers no food has are refused; macros that merely disagree with the
+  // calories (a macro left blank) are saved, with a warning to look at.
+  const check = checkNutrition(body);
+  if (check.level === 'reject') throw badRequest(check.message, { calories: check.message });
 
   const info = run(
-    `INSERT INTO food_library (name, category, serving_unit, calories, protein_g, carbs_g, fats_g, fiber_g, sugar_g, is_custom)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    `INSERT INTO food_library
+       (name, category, serving_unit, calories, protein_g, carbs_g, fats_g, fiber_g, sugar_g,
+        serving_size_g, serving_label, portion_options, aliases, is_custom)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
     [
       body.name,
       body.category,
@@ -437,9 +459,14 @@ dietRoutes.post('/foods', (req, res) => {
       body.fats_g,
       body.fiber_g,
       body.sugar_g,
+      body.serving_size_g ?? null,
+      body.serving_label?.trim() || (body.serving_size_g ? `${body.serving_size_g} ${/ml/i.test(body.serving_unit) ? 'ml' : 'g'}` : null),
+      portions,
+      aliases,
     ],
   );
-  return res.status(201).json(get('SELECT * FROM food_library WHERE id = ?', [info.lastInsertRowid]));
+  const food = enrichFood(get('SELECT * FROM food_library WHERE id = ?', [info.lastInsertRowid]));
+  return res.status(201).json(check.level === 'warn' ? { ...food, warning: check.message } : food);
 });
 
 /** The library plus, when it has little, USDA and Open Food Facts — see
@@ -454,9 +481,55 @@ dietRoutes.post('/food-search/select', async (req, res) => {
   res.status(created ? 201 : 200).json(food);
 });
 
+/* ── The gym's saved meals ─────────────────────────────────────────────── */
+
+/** Meals staff build from library foods — a "post-workout shake", a "cutting
+ * thali" — open to every member and to the plan builder, with totals worked
+ * out from the ingredients. See src/foodRecipes.js. */
+dietRoutes.get('/recipes', (_req, res) => {
+  syncFoodCatalog();
+  res.json({ items: listRecipes() });
+});
+
+dietRoutes.get('/recipes/:id', (req, res) => {
+  syncFoodCatalog();
+  res.json(getRecipe(req.params.id));
+});
+
+dietRoutes.post('/recipes', (req, res) => {
+  res.status(201).json(saveRecipe(req.body));
+});
+
+dietRoutes.put('/recipes/:id', (req, res) => {
+  res.json(saveRecipe(req.body, { id: req.params.id }));
+});
+
+dietRoutes.delete('/recipes/:id', (req, res) => {
+  deleteRecipe(req.params.id);
+  res.json({ ok: true });
+});
+
+/* ── Reports on foods ──────────────────────────────────────────────────── */
+
+/** What members and staff flagged as wrong, newest first (?status=open,
+ * resolved, dismissed or all). Catalogue foods are fixed by the platform
+ * operator, who gets these reports too; the gym's own foods are fixed here. */
+dietRoutes.get('/food-reports', (req, res) => {
+  res.json({ items: listFoodReports({ status: req.query.status ? String(req.query.status) : 'open' }) });
+});
+
+dietRoutes.patch('/food-reports/:id', (req, res) => {
+  res.json(resolveFoodReport(req.params.id, String(req.body?.status ?? '')));
+});
+
+dietRoutes.post('/foods/:id/report', (req, res) => {
+  const { report, updated } = reportFood(toInt(req.params.id, 0), req.body, { userId: req.user.id });
+  res.status(updated ? 200 : 201).json(report);
+});
+
 dietRoutes.delete('/foods/:id', (req, res) => {
   const id = Number(req.params.id);
-  const food = get('SELECT * FROM food_library WHERE id = ?', [id]);
+  const food = get('SELECT * FROM food_library WHERE id = ? AND owner_member_id IS NULL', [id]);
   if (!food) throw notFound('Food not found');
   if (!food.is_custom) throw badRequest('Standard foods cannot be deleted');
   run('DELETE FROM food_library WHERE id = ?', [id]);

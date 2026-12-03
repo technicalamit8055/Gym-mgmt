@@ -3965,6 +3965,8 @@ function macroBar(label, eaten, target, tone, icon = null) {
 /** "150 g" for 1.5 × a per-100 g food — how scanned packs are logged — and
  * "2 × 1 egg (50g)" for anything counted in servings. */
 function portionLabel(entry) {
+  // Logged by portion ("2 rotis (80g)", "1.5 katori (225g)"): the server's words.
+  if (entry.portion_label) return entry.portion_label;
   const per100 = /^100\s?(g|ml)$/i.exec(entry.serving_unit || '');
   if (per100) return `${Math.round(entry.quantity * 100)} ${per100[1].toLowerCase()}`;
   return `${entry.quantity === 1 ? '' : `${entry.quantity} × `}${entry.serving_unit}`;
@@ -4010,12 +4012,19 @@ const macrosOf = (row) => ({
  */
 function unitsFor(food) {
   const per100 = /^100\s?(g|ml)$/i.exec(food.serving_unit || '');
+  // The food's own portions — katori, bowl, piece, tbsp (src/foodPortions.js) —
+  // logged as "portion + how many" so the diary keeps the words.
+  const portions = foodPortions(food);
   if (!per100) {
-    return [{ key: 'serving', label: 'Servings', hint: `× ${food.serving_unit}`, start: 1, step: 0.25, nudge: 0.5, toQty: (n) => n }];
+    return [
+      { key: 'serving', label: 'Servings', hint: `× ${food.serving_unit}`, start: 1, step: 0.25, nudge: 0.5, toQty: (n) => n },
+      ...(portions.length ? [portionUnit(portions[0])] : []),
+    ];
   }
   const measure = per100[1].toLowerCase();
   const units = [];
-  if (food.serving_size_g) {
+  if (portions.length) units.push(portionUnit(portions[0]));
+  if (food.serving_size_g && !portions.some((p) => Math.abs(p.grams - food.serving_size_g) < 0.5)) {
     units.push({
       key: 'pack',
       label: 'Servings',
@@ -4036,6 +4045,34 @@ function unitsFor(food) {
     toQty: (n) => n / 100,
   });
   return units;
+}
+
+/** A library food's portions other than its plain serving (for a food
+ * already counted in pieces, "1 roti" is the serving itself). */
+function foodPortions(food) {
+  if (!food?.id || !Array.isArray(food.portions)) return [];
+  return food.portions.filter((p) => p.qty > 0 && Math.abs(p.qty - 1) > 0.001);
+}
+
+/** An amount entered as a number of one portion — "1.5 × 1 katori (150g)". */
+function portionUnit(portion) {
+  return {
+    key: 'portion',
+    label: 'Portions',
+    hint: `× ${portion.label}`,
+    start: 1,
+    step: 0.25,
+    nudge: 0.5,
+    toQty: (n) => n * portion.qty,
+    portion,
+  };
+}
+
+/** "Raw" or "Cooked" beside a food whose numbers depend on it — 100 g of raw
+ * rice is about three times the calories of 100 g cooked. */
+function prepPill(food) {
+  if (food?.prep !== 'raw' && food?.prep !== 'cooked') return null;
+  return h('span', { class: `food-prep ${food.prep}`, title: food.prep === 'raw' ? 'Weighed raw / uncooked' : 'Weighed cooked, as served' }, food.prep === 'raw' ? 'Raw' : 'Cooked');
 }
 
 /** Where a food's numbers come from, when that is somewhere other than the
@@ -4065,6 +4102,13 @@ function qualityBadge(quality, { large = false } = {}) {
  * servings already starts at one. */
 function portionPresets(food, units) {
   const presets = [];
+  // Each of the food's portions first: "1 katori (150g)", "1 bowl (250g)".
+  const portionBase = units.find((u) => u.key === 'portion');
+  if (portionBase) {
+    for (const portion of foodPortions(food)) {
+      presets.push({ unit: portion.key === portionBase.portion.key ? portionBase : portionUnit(portion), amount: 1, label: portion.label });
+    }
+  }
   for (const unit of units) {
     if (unit.key === 'pack') presets.push({ unit, amount: 1, label: food.serving_label || `1 serving (${food.serving_size_g} ${unit.hint})` });
     if (unit.key === 'amount') {
@@ -4096,6 +4140,7 @@ const QUICK_TRACK_TABS = [
   { key: 'recent', label: 'Recent' },
   { key: 'favorites', label: 'Favourites' },
   { key: 'all', label: 'All foods' },
+  { key: 'meals', label: 'Meals' },
   { key: 'plans', label: 'My plans' },
 ];
 
@@ -4135,6 +4180,38 @@ function planTicks(logDate) {
  * (src/foodDemand.js); this decides how often: a card closed with × stays
  * away for that pack for a week, and the after-log card shows once a day.
  */
+/**
+ * The plan editor's unsaved work, kept on this phone: switching tabs, a locked
+ * phone or a closed app does not lose a half-built plan. The Workout tab
+ * reopens the editor on it until the member saves or discards. Scoped by gym
+ * and member like planTicks.
+ */
+const planDraftStore = {
+  key: () => `gymbook.planDraft${pathSlug ? `.${pathSlug}` : ''}.${memberSession.member?.id ?? 'anon'}`,
+  read() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(planDraftStore.key()) || 'null');
+      return saved && saved.draft && Array.isArray(saved.draft.days) ? saved : null;
+    } catch {
+      return null;
+    }
+  },
+  write(planId, draft) {
+    try {
+      localStorage.setItem(planDraftStore.key(), JSON.stringify({ plan_id: planId ?? null, draft, saved_at: Date.now() }));
+    } catch {
+      // Storage blocked or full: the draft lasts as long as the editor.
+    }
+  },
+  clear() {
+    try {
+      localStorage.removeItem(planDraftStore.key());
+    } catch {
+      // Nothing to clear.
+    }
+  },
+};
+
 const shopKey = () => `gymbook.diet.shopSnooze${pathSlug ? `.${pathSlug}` : ''}.${memberSession.member?.id ?? 'anon'}`;
 function shopSnoozes() {
   try {
@@ -4434,6 +4511,8 @@ function supplyLine(supply) {
         let tab = startTab ?? 'recent';
         let plans = [];
         let plansLoaded = false;
+        /** Saved meals (src/foodRecipes.js): the member's own, then the gym's. */
+        let savedMeals = [];
         /** The unfolded plan, kept across repaints. */
         let openPlan = openPlanId;
         /** The plan food being searched for: { plan, item, tick }. */
@@ -4451,7 +4530,7 @@ function supplyLine(supply) {
         const trackedTotal = (key) => Math.round(tracked.items.reduce((sum, item) => sum + item[key], 0) * 10) / 10;
         /** Online results (USDA, Open Food Facts) for the search in `query`: shown
          * under the library's, and copied into it when one is picked. */
-        const online = { query: '', status: null, results: [], ranked: [], loading: '', forced: false };
+        const online = { query: '', status: null, results: [], ranked: [], loading: '', forced: false, spelling: false };
         /** Quick-add suggestions for the chosen meal (src/foodSuggestions.js):
          * the member's usual foods for it and around now, and yesterday's same
          * meal to copy. `for` is the meal they were fetched for. */
@@ -4535,6 +4614,11 @@ function supplyLine(supply) {
           ...macrosOf(row),
         });
         const libraryByName = (name) => foods.find((f) => f.name.toLowerCase() === name.toLowerCase());
+        // In a row's grey line only when the name doesn't already say it.
+        const prepLabel = (food) =>
+          food.prep && !new RegExp(food.prep === 'raw' ? 'raw|uncooked' : 'cooked|boiled|steamed|fried|roasted|grilled', 'i').test(food.name)
+            ? food.prep === 'raw' ? 'raw' : 'cooked'
+            : null;
 
         /** A library food at its first unit's starting amount — what opening it
          * and pressing Add would log. */
@@ -4542,15 +4626,20 @@ function supplyLine(supply) {
           const [unit] = unitsFor(food);
           const q = unit.toQty(unit.start);
           const scaled = scaleFood(food, q);
+          const portionName = unit.key === 'portion' ? unit.portion.label : unit.key === 'pack' && food.serving_label ? food.serving_label : null;
           return {
             food,
             name: food.name,
-            // "1 dosa (180g)" reads better than "180 g" when the food names its portion.
-            meta: [food.brand, unit.key === 'pack' && food.serving_label ? food.serving_label : portionLabel({ quantity: q, serving_unit: food.serving_unit })]
+            // "1 katori (150g)" reads better than "150 g" when the food names its portion.
+            meta: [food.brand, food.source === 'recipe' ? 'Saved meal' : null, prepLabel(food), portionName ?? portionLabel({ quantity: q, serving_unit: food.serving_unit })]
               .filter(Boolean)
               .join(' · '),
             kcal: scaled.calories,
-            payload: { food_id: food.id, quantity: Math.round(q * 1000) / 1000 },
+            payload: {
+              food_id: food.id,
+              quantity: Math.round(q * 1000) / 1000,
+              ...(unit.key === 'portion' ? { portion: unit.portion.key, amount: 1 } : {}),
+            },
             scaled,
           };
         }
@@ -4563,7 +4652,7 @@ function supplyLine(supply) {
             return {
               food: row.food,
               name: row.food.name,
-              meta: portionLabel({ quantity: row.quantity, serving_unit: row.food.serving_unit }),
+              meta: portionLabel({ quantity: row.quantity, serving_unit: row.food.serving_unit, portion_label: row.portion_label }),
               kcal: scaled.calories,
               payload: { food_id: row.food.id, quantity: row.quantity },
               scaled,
@@ -4608,7 +4697,7 @@ function supplyLine(supply) {
           });
           // Newest first in Recent, without a refetch.
           const row = payload.food_id
-            ? { food_id: food.id, food_name: food.name, quantity: payload.quantity, serving_unit: food.serving_unit, ...scaled, food }
+            ? { food_id: food.id, food_name: food.name, quantity: entry.quantity ?? payload.quantity, serving_unit: food.serving_unit, portion_label: entry.portion_label ?? null, ...scaled, food }
             : { food_id: null, food_name: payload.food_name, quantity: payload.quantity, serving_unit: payload.serving_unit, ...scaled, food: null };
           recent = [row, ...recent.filter((r) => r.food_name.toLowerCase() !== row.food_name.toLowerCase())];
           if (planPick) {
@@ -4761,6 +4850,8 @@ function supplyLine(supply) {
 
           const status = current ? online.status : null;
           const down = status?.searched && ['usda', 'openfoodfacts'].every((s) => ['unavailable', 'rate_limited'].includes(status[s]));
+          const stale = status?.searched && results.length && ['usda', 'openfoodfacts'].some((s) => status[s] === 'stale');
+          if (stale) nodes.push(h('div', { class: 'qt-online-note' }, 'Some online results are from an earlier search — the databases are busy right now.'));
           // The server goes online by itself when the library has under 5 matches;
           // only then (or when asked) is there something to wait for.
           const waiting =
@@ -5171,6 +5262,10 @@ function supplyLine(supply) {
             paintPlans();
             return;
           }
+          if (!needle && tab === 'meals') {
+            paintSavedMeals();
+            return;
+          }
 
           if (!loaded) {
             listBody.append(...Array.from({ length: 6 }, () => h('div', { class: 'qt-skel' }, h('i'), h('i'))));
@@ -5195,13 +5290,31 @@ function supplyLine(supply) {
               seen.add(key);
               return true;
             });
+            // The server's answer also has foods found by another name — "curd"
+            // for "dahi", "roti" for "chapathi" — and by close spellings.
+            const current = online.query.toLowerCase() === needle;
+            const ranked = new Set(current ? online.ranked : []);
             const library = rankFoods(
-              foods.filter((f) => matches(f.name) && !seen.has(keyOf(f))),
+              foods.filter((f) => (matches(f.name) || ranked.has(f.id)) && !seen.has(keyOf(f))),
               needle,
               online.query.toLowerCase() === needle ? online.ranked : null,
             )
               .slice(0, 80)
               .map(libraryItem);
+            // Not what they meant? Online is one tap away, above the results.
+            if (current && online.status && !online.status.searched && needle.length >= 3 && (mine.length || library.length)) {
+              listBody.append(
+                h(
+                  'button',
+                  { class: 'qt-online-chip', type: 'button', onclick: () => runSearch(online.query, { external: true }) },
+                  renderIcon('globe', { size: 14 }),
+                  `Not here? Search online for “${online.query}”`,
+                ),
+              );
+            }
+            if (current && online.spelling && library.length) {
+              listBody.append(h('p', { class: 'qt-pane-note' }, `No exact match for “${online.query}” — showing close spellings.`));
+            }
             if (mine.length) listBody.append(section('Your foods'), ...mine.map(row));
             if (library.length) listBody.append(section('Food library'), ...library.map(row));
             const onlineNodes = onlineSection(needle, mine.length + library.length);
@@ -5235,12 +5348,17 @@ function supplyLine(supply) {
         // server, so a gym whose library has grown past that still finds the rest —
         // and, when the library has little, the online databases (USDA, Open Food
         // Facts) answer too.
-        async function runSearch(asked, { external } = {}) {
-          online.loading = asked;
-          online.forced = Boolean(external);
-          paintList();
+        // Two steps while typing: the library alone after a short pause (fast,
+        // and finds synonyms and misspellings), then — once they stop — the
+        // full search, which goes online when the library had little.
+        async function runSearch(asked, { external, localOnly } = {}) {
+          if (!localOnly) {
+            online.loading = asked;
+            online.forced = Boolean(external);
+            paintList();
+          }
           try {
-            const res = await api.portal.foodSearch({ q: asked, external: external ? 1 : undefined });
+            const res = await api.portal.foodSearch({ q: asked, external: localOnly ? 0 : external ? 1 : undefined });
             const known = new Set(foods.map((f) => f.id));
             const fresh = res.items.filter((f) => !known.has(f.id));
             foods = [...foods, ...fresh];
@@ -5248,19 +5366,32 @@ function supplyLine(supply) {
             if (asked.length >= 4) {
               showShopMatch(listShopSlot, { q: asked, context: 'search' }, { compact: true, stillWanted: () => query.trim() === asked });
             }
+            // A quick library pass never overwrites the full answer for the same words.
+            if (localOnly && online.query === asked && online.status) return;
             online.query = asked;
-            online.status = res.online;
-            online.results = res.remote;
+            online.status = localOnly ? null : res.online;
+            online.results = localOnly ? [] : res.remote;
             online.ranked = res.items.map((f) => f.id);
+            online.spelling = Boolean(res.spelling);
           } catch (err) {
             if (external) toast(err.message || 'Could not search online', 'error');
           } finally {
-            if (online.loading === asked) online.loading = '';
+            if (!localOnly && online.loading === asked) online.loading = '';
           }
           if (query.trim() === asked) paintList();
         }
 
         let searchTimer = null;
+        let fullSearchTimer = null;
+        searchInput.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          const asked = query.trim();
+          if (asked.length < 2) return;
+          clearTimeout(searchTimer);
+          clearTimeout(fullSearchTimer);
+          runSearch(asked);
+        });
         searchInput.addEventListener('input', () => {
           query = searchInput.value;
           clear(listShopSlot);
@@ -5270,9 +5401,11 @@ function supplyLine(supply) {
           paintList();
           listBody.scrollTop = 0;
           clearTimeout(searchTimer);
+          clearTimeout(fullSearchTimer);
           const asked = query.trim();
           if (asked.length < 2) return;
-          searchTimer = setTimeout(() => runSearch(asked), 300);
+          searchTimer = setTimeout(() => runSearch(asked, { localOnly: true }), 250);
+          fullSearchTimer = setTimeout(() => runSearch(asked), 800);
         });
         clearSearch.addEventListener('click', () => {
           searchInput.value = '';
@@ -5378,7 +5511,7 @@ function supplyLine(supply) {
             const quantity = Math.round(q * 1000) / 1000;
             const scaled = scaleFood(food, quantity);
             const payload = food.id
-              ? { food_id: food.id, quantity }
+              ? { food_id: food.id, quantity, ...(unit.key === 'portion' ? { portion: unit.portion.key, amount } : {}) }
               : { food_name: food.name, serving_unit: food.serving_unit, quantity, ...scaled };
             cta.disabled = true;
             try {
@@ -5406,7 +5539,11 @@ function supplyLine(supply) {
                 class: 'qt-portion',
                 type: 'button',
                 onclick: () => {
-                  if (unit !== preset.unit) setUnit(preset.unit);
+                  if (unit !== preset.unit) {
+                    // Another of the food's portions takes the "Portions" slot.
+                    if (preset.unit.key === 'portion') units[units.findIndex((u) => u.key === 'portion')] = preset.unit;
+                    setUnit(preset.unit);
+                  }
                   amount = preset.amount;
                   qtyInput.value = String(amount);
                   paintNumbers();
@@ -5432,7 +5569,14 @@ function supplyLine(supply) {
               'div',
               { class: 'qt-detail-head' },
               h('h3', {}, food.name, food.verified ? verifiedTick({ size: 20 }) : null),
-              food.verified ? h('p', { class: 'qt-verified-note' }, 'Verified nutrition info') : null,
+              food.verified || food.prep || food.source === 'recipe'
+                ? h(
+                    'p',
+                    { class: 'qt-verified-note' },
+                    food.verified ? 'Verified nutrition info' : food.source === 'recipe' ? 'Saved meal · per serving' : null,
+                    prepPill(food),
+                  )
+                : null,
               (() => {
                 const quality = food.id ? foodQuality(food) : entryQuality(food);
                 return quality
@@ -5473,6 +5617,7 @@ function supplyLine(supply) {
             ),
             cta,
             detailShopSlot,
+            ...(food.id ? [reportForm(food)] : []),
           );
           setUnit(unit);
           show('detail');
@@ -5723,9 +5868,341 @@ function supplyLine(supply) {
           scanResult,
         );
 
+        /* ── Saved meals: built from library foods, totals worked out ── */
+
+        /** The Meals tab: their own meals (editable), then the gym's. */
+        function paintSavedMeals() {
+          if (!loaded) {
+            listBody.append(...Array.from({ length: 4 }, () => h('div', { class: 'qt-skel' }, h('i'), h('i'))));
+            return;
+          }
+          listBody.append(
+            h(
+              'button',
+              { class: 'qt-online-btn', type: 'button', onclick: () => openMealBuilder() },
+              renderIcon('plus', { size: 16 }),
+              'Build a meal',
+            ),
+          );
+          if (!savedMeals.length) {
+            listBody.append(
+              emptyState('utensils', 'No saved meals yet', 'Put together a meal you eat often — your usual thali, a shake — and log it in one tap. The totals add up from its foods.'),
+            );
+            return;
+          }
+          const mine = savedMeals.filter((m) => m.mine);
+          const gyms = savedMeals.filter((m) => !m.mine);
+          const savedMealRow = (meal) => {
+            const node = row(libraryItem(meal));
+            if (meal.mine) {
+              node.insertBefore(
+                h(
+                  'button',
+                  { class: 'qt-fav', type: 'button', 'aria-label': `Edit ${meal.name}`, title: 'Edit', onclick: () => openMealBuilder(meal) },
+                  renderIcon('edit', { size: 16 }),
+                ),
+                node.lastChild,
+              );
+            }
+            return node;
+          };
+          if (mine.length) listBody.append(section('Your meals'), ...mine.map(savedMealRow));
+          if (gyms.length) listBody.append(section('From your gym'), ...gyms.map(savedMealRow));
+        }
+
+        /** Replaces (or adds) a saved meal everywhere the sheet keeps foods. */
+        function keepMeal(meal) {
+          savedMeals = [...savedMeals.filter((m) => m.id !== meal.id), meal].sort(
+            (a, b) => Number(b.mine) - Number(a.mine) || a.name.localeCompare(b.name),
+          );
+          foods = [...foods.filter((f) => f.id !== meal.id), meal];
+        }
+
+        const mealPane = h('div', { class: 'qt-pane hidden' });
+
+        /**
+         * The meal builder: a name, how many servings it makes, and its foods —
+         * each by one of its portions or by weight — with the totals live. The
+         * server recomputes everything from the library (src/foodRecipes.js).
+         */
+        function openMealBuilder(existing = null) {
+          const lines = (existing?.items ?? []).map((item) => ({
+            food: foods.find((f) => f.id === item.food_id) ?? {
+              id: item.food_id,
+              name: item.food_name,
+              serving_unit: item.serving_unit,
+              calories: item.quantity ? item.calories / item.quantity : 0,
+              protein_g: item.quantity ? item.protein_g / item.quantity : 0,
+              carbs_g: item.quantity ? item.carbs_g / item.quantity : 0,
+              fats_g: item.quantity ? item.fats_g / item.quantity : 0,
+              portions: [],
+            },
+            unitKey: 'quantity',
+            amount: item.quantity,
+          }));
+          const nameInput = h('input', { class: 'input', type: 'text', maxlength: '80', placeholder: 'e.g. My lunch thali', value: existing?.name?.replace(/ \(mine( \d+)?\)$/, '') ?? '' });
+          const servingsInput = h('input', { class: 'input', type: 'number', min: '0.5', max: '50', step: '0.5', value: String(existing?.servings ?? 1) });
+          const totals = h('div', { class: 'qt-meal-totals', role: 'status' });
+          const lineList = h('div', { class: 'qt-meal-lines' });
+          const results = h('div', { class: 'qt-meal-results' });
+          const findInput = h('input', { class: 'qt-search-input', type: 'search', placeholder: 'Add a food…', autocomplete: 'off', 'aria-label': 'Add a food to the meal' });
+
+          // How each line can be measured: the food's portions, its own serving
+          // or grams for a per-100 g food.
+          const choicesFor = (food) => {
+            const per100 = /^100\s?(g|ml)$/i.exec(food.serving_unit || '');
+            const list = (food.portions ?? []).map((p) => ({ key: `portion:${p.key}`, label: p.label, qty: p.qty, portion: p.key, step: 0.5 }));
+            if (per100) list.push({ key: 'grams', label: per100[1].toLowerCase(), qty: 0.01, step: 10, grams: true });
+            else if (!list.some((c) => Math.abs(c.qty - 1) < 0.001)) list.unshift({ key: 'quantity', label: food.serving_unit, qty: 1, step: 0.5 });
+            return list;
+          };
+          const qtyOf = (line) => {
+            if (line.unitKey === 'quantity') return line.amount;
+            const choice = choicesFor(line.food).find((c) => c.key === line.unitKey);
+            return choice ? choice.qty * line.amount : line.amount;
+          };
+
+          const paintTotals = () => {
+            const servings = Math.max(0.5, Number(servingsInput.value) || 1);
+            const sum = lines.reduce(
+              (acc, line) => {
+                const s = scaleFood(line.food, qtyOf(line) || 0);
+                return { calories: acc.calories + s.calories, protein_g: acc.protein_g + s.protein_g, carbs_g: acc.carbs_g + s.carbs_g, fats_g: acc.fats_g + s.fats_g };
+              },
+              { calories: 0, protein_g: 0, carbs_g: 0, fats_g: 0 },
+            );
+            clear(totals).append(
+              h('strong', {}, `${Math.round(sum.calories / servings)} kcal`),
+              ` per serving · P ${round1(sum.protein_g / servings)} g · C ${round1(sum.carbs_g / servings)} g · F ${round1(sum.fats_g / servings)} g`,
+              ...(servings !== 1 ? [h('small', {}, ` (whole meal ${Math.round(sum.calories)} kcal)`)] : []),
+            );
+          };
+
+          const paintLines = () => {
+            clear(lineList);
+            if (!lines.length) lineList.append(h('p', { class: 'qt-pane-note' }, 'Search below and tap a food to add it.'));
+            lines.forEach((line, index) => {
+              const choices = choicesFor(line.food);
+              if (line.unitKey !== 'quantity' && !choices.some((c) => c.key === line.unitKey)) line.unitKey = choices[0]?.key ?? 'quantity';
+              const amountInput = h('input', {
+                class: 'input qt-meal-amount',
+                type: 'number',
+                min: '0.1',
+                step: String(choices.find((c) => c.key === line.unitKey)?.step ?? 0.5),
+                value: String(line.amount),
+                'aria-label': `Amount of ${line.food.name}`,
+                oninput: (event) => {
+                  line.amount = Number(event.target.value) || 0;
+                  paintTotals();
+                },
+              });
+              const unitSelect = h(
+                'select',
+                {
+                  class: 'input qt-meal-unit',
+                  'aria-label': `Measure for ${line.food.name}`,
+                  onchange: (event) => {
+                    line.unitKey = event.target.value;
+                    line.amount = choices.find((c) => c.key === line.unitKey)?.grams ? 100 : 1;
+                    paintLines();
+                  },
+                },
+                ...(line.unitKey === 'quantity' && !choices.some((c) => c.key === 'quantity')
+                  ? [h('option', { value: 'quantity', selected: true }, `× ${line.food.serving_unit}`)]
+                  : []),
+                ...choices.map((c) => h('option', { value: c.key, selected: c.key === line.unitKey }, c.grams ? c.label : `× ${c.label}`)),
+              );
+              lineList.append(
+                h(
+                  'div',
+                  { class: 'qt-meal-line' },
+                  h('span', { class: 'qt-meal-line-name' }, line.food.name),
+                  amountInput,
+                  unitSelect,
+                  h(
+                    'button',
+                    {
+                      class: 'qt-step',
+                      type: 'button',
+                      'aria-label': `Remove ${line.food.name}`,
+                      onclick: () => {
+                        lines.splice(index, 1);
+                        paintLines();
+                      },
+                    },
+                    renderIcon('close', { size: 16 }),
+                  ),
+                ),
+              );
+            });
+            paintTotals();
+          };
+
+          const addLine = (food) => {
+            const [first] = choicesFor(food);
+            lines.push({ food, unitKey: first?.key ?? 'quantity', amount: first?.grams ? 100 : 1 });
+            findInput.value = '';
+            clear(results);
+            paintLines();
+          };
+
+          let findTimer = null;
+          let findSeq = 0;
+          findInput.addEventListener('input', () => {
+            clearTimeout(findTimer);
+            const asked = findInput.value.trim();
+            if (asked.length < 2) {
+              clear(results);
+              return;
+            }
+            findTimer = setTimeout(async () => {
+              const seq = ++findSeq;
+              try {
+                // The library only: a meal is built from foods already in it.
+                const res = await api.portal.foodSearch({ q: asked, external: 0, limit: 12 });
+                if (seq !== findSeq) return;
+                clear(results).append(
+                  ...res.items
+                    .filter((f) => f.source !== 'recipe' && f.id !== existing?.id)
+                    .map((food) =>
+                      h(
+                        'button',
+                        { class: 'qt-meal-result', type: 'button', onclick: () => addLine(food) },
+                        h('span', {}, food.name, food.verified ? verifiedTick({ size: 13 }) : null, prepPill(food)),
+                        h('small', {}, `${food.calories} kcal / ${food.serving_unit}`),
+                      ),
+                    ),
+                );
+                if (!results.childElementCount) results.append(h('p', { class: 'qt-pane-note' }, 'Nothing in the library by that name.'));
+              } catch {
+                /* the next keystroke tries again */
+              }
+            }, 250);
+          });
+          servingsInput.addEventListener('input', paintTotals);
+
+          const save = h('button', { class: 'btn primary block qt-cta', type: 'button' }, existing ? 'Save changes' : 'Save meal');
+          save.addEventListener('click', async () => {
+            const name = nameInput.value.trim();
+            if (name.length < 2) {
+              toast('Give the meal a name', 'error');
+              nameInput.focus();
+              return;
+            }
+            if (!lines.length) {
+              toast('Add at least one food', 'error');
+              return;
+            }
+            const items = lines.map((line) => {
+              const choice = choicesFor(line.food).find((c) => c.key === line.unitKey);
+              if (choice?.portion) return { food_id: line.food.id, portion: choice.portion, amount: line.amount };
+              return { food_id: line.food.id, quantity: Math.round(qtyOf(line) * 10000) / 10000 };
+            });
+            save.disabled = true;
+            try {
+              const meal = await api.portal.saveRecipe({ name, servings: Number(servingsInput.value) || 1, items }, existing?.id);
+              keepMeal(meal);
+              toast(existing ? 'Meal updated' : `Saved “${meal.name}”`);
+              tab = 'meals';
+              show('list');
+            } catch (err) {
+              toast(err.message || 'Could not save the meal', 'error');
+              save.disabled = false;
+            }
+          });
+
+          const remove = existing
+            ? h(
+                'button',
+                {
+                  class: 'btn ghost block',
+                  type: 'button',
+                  onclick: () =>
+                    confirmDialog({
+                      title: 'Delete this meal?',
+                      message: `“${existing.name}” goes from your meals. What you already logged stays in your diary.`,
+                      confirmLabel: 'Delete meal',
+                      danger: true,
+                      onConfirm: async () => {
+                        await api.portal.deleteRecipe(existing.id);
+                        savedMeals = savedMeals.filter((m) => m.id !== existing.id);
+                        foods = foods.filter((f) => f.id !== existing.id);
+                        toast('Meal deleted');
+                        show('list');
+                      },
+                    }),
+                },
+                'Delete meal',
+              )
+            : null;
+
+          clear(mealPane).append(
+            h(
+              'div',
+              { class: 'qt-subhead' },
+              h('button', { class: 'qt-back', type: 'button', 'aria-label': 'Back', onclick: () => show('list') }, renderIcon('arrowLeft', { size: 19 })),
+              h('span', { class: 'qt-subhead-title' }, existing ? 'Edit meal' : 'Build a meal'),
+            ),
+            h('label', { class: 'portal-nutri-field' }, h('span', {}, 'Name'), nameInput),
+            h('label', { class: 'portal-nutri-field' }, h('span', {}, 'Makes how many servings?'), servingsInput),
+            h('div', { class: 'qt-amount-label' }, 'Foods'),
+            lineList,
+            h('div', { class: 'qt-search' }, renderIcon('search', { size: 17 }), findInput),
+            results,
+            totals,
+            save,
+            ...(remove ? [remove] : []),
+          );
+          paintLines();
+          show('meal');
+          nameInput.focus();
+        }
+
+        /* ── "These numbers look wrong" ── */
+
+        const REPORT_REASON_LABELS = [
+          ['calories', 'Calories are wrong'],
+          ['macros', 'Protein, carbs or fat are wrong'],
+          ['serving', 'Serving size or portion is wrong'],
+          ['name', 'Name or spelling is wrong'],
+          ['duplicate', 'Same food listed twice'],
+          ['other', 'Something else'],
+        ];
+
+        /** A small form under a library food's details: the gym's staff see the
+         * report, and the platform team too for a catalogue food. */
+        function reportForm(food) {
+          const wrap = h('div', { class: 'qt-report' });
+          const openForm = () => {
+            const reason = h('select', { class: 'input', 'aria-label': 'What is wrong?' }, ...REPORT_REASON_LABELS.map(([v, l]) => h('option', { value: v }, l)));
+            const note = h('textarea', { class: 'input', rows: '2', maxlength: '500', placeholder: 'What should it be? e.g. "The pack says 120 kcal per 100 g"' });
+            const send = h('button', { class: 'btn primary', type: 'button' }, 'Send report');
+            send.addEventListener('click', async () => {
+              send.disabled = true;
+              try {
+                await api.portal.reportFood(food.id, { reason: reason.value, note: note.value.trim() || undefined });
+                clear(wrap).append(h('p', { class: 'qt-pane-note' }, 'Thanks — your gym will check this food.'));
+              } catch (err) {
+                toast(err.message || 'Could not send the report', 'error');
+                send.disabled = false;
+              }
+            });
+            clear(wrap).append(
+              h('div', { class: 'qt-amount-label' }, 'Report a problem'),
+              reason,
+              note,
+              h('div', { class: 'qt-report-actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => clear(wrap).append(link) }, 'Cancel'), send),
+            );
+            reason.focus();
+          };
+          const link = h('button', { class: 'qt-report-link', type: 'button', onclick: openForm }, renderIcon('alert', { size: 13 }), 'Numbers look wrong? Report it');
+          wrap.append(link);
+          return wrap;
+        }
+
         /* ── Views, and the running tally ── */
 
-        const panes = { list: listPane, detail: detailPane, scan: scanPane, custom: customPane };
+        const panes = { list: listPane, detail: detailPane, scan: scanPane, custom: customPane, meal: mealPane };
         let currentView = 'list';
         /** Off the list, the phone's back does what the view's own back arrow
          * does, rather than closing the whole sheet. */
@@ -5849,7 +6326,7 @@ function supplyLine(supply) {
           );
         }
 
-        const sheet = h('div', { class: 'qt-sheet' }, mealRow, listPane, detailPane, scanPane, customPane, trackedBar);
+        const sheet = h('div', { class: 'qt-sheet' }, mealRow, listPane, detailPane, scanPane, customPane, mealPane, trackedBar);
 
         openModal({
           title: 'Track food',
@@ -5885,6 +6362,7 @@ function supplyLine(supply) {
             foods = res.items;
             recent = res.recent ?? [];
             favorites = res.favorites ?? [];
+            savedMeals = res.meals ?? [];
             loaded = true;
             // Nothing tracked yet: open on the library instead of an empty tab.
             if (!recent.length && tab === 'recent') tab = favorites.length ? 'favorites' : 'all';
@@ -6080,6 +6558,7 @@ function supplyLine(supply) {
           try {
             await api.portal.logWeight({ weight_kg: toKg(value), log_date: dateIn.value || today() });
             closeModal();
+            sound.playSaved();
             toast('Weigh-in saved');
             await onSaved();
           } catch (err) {
@@ -7130,6 +7609,7 @@ function supplyLine(supply) {
           async function bookClass(c) {
             try {
               await api.portal.bookClass(c.id, { class_date: c.class_date });
+              sound.playSaved();
               toast(`Booked ${c.name}!`);
               await reload();
             } catch (err) {
@@ -9742,12 +10222,13 @@ function supplyLine(supply) {
          * routine): Cancel then asks first even before the member touches it.
          * `showDay` scrolls that day into view once the editor is up.
          */
-        function openPlanEditor(plan = null, { unsaved = false, showDay = null } = {}) {
+        function openPlanEditor(plan = null, { unsaved = false, showDay = null, restored = null } = {}) {
           stopTicking();
           // A screen it is opened from (a workout's detail) is left behind for good.
           dropScreen();
           const isNew = !plan?.id;
-          const draft = {
+          // `restored` is a draft from planDraftStore, already in editor shape.
+          const draft = restored ?? {
             name: plan?.name ?? '',
             description: plan?.description ?? '',
             days: plan?.days?.length
@@ -9755,9 +10236,48 @@ function supplyLine(supply) {
               : [{ day_name: 'Day 1', notes: null, exercises: [] }],
             activate: plan?.activate ?? true,
           };
-          const pristine = unsaved ? null : JSON.stringify(draft);
+          const pristine = unsaved || restored ? null : JSON.stringify(draft);
           const body = h('div', { class: 'portal-tab-body portal-pe' });
-          const leave = () => switchTab('workout');
+
+          /** Mirrors the draft to the phone after every change, so leaving the
+           * tab or closing the app keeps it. An untouched plan stores nothing. */
+          let persistTimer = null;
+          let finished = false;
+          // Only ever clear a draft this editor wrote (or was opened on).
+          let ownsStored = Boolean(restored);
+          const persistNow = () => {
+            clearTimeout(persistTimer);
+            persistTimer = null;
+            if (finished) return;
+            if (JSON.stringify(draft) === pristine) {
+              if (ownsStored) planDraftStore.clear();
+              ownsStored = false;
+            } else {
+              planDraftStore.write(plan?.id, draft);
+              ownsStored = true;
+            }
+          };
+          const persist = () => {
+            if (!persistTimer) persistTimer = setTimeout(persistNow, 300);
+          };
+          // The app can be killed straight from the background: write on the way out.
+          const flushOnHide = () => {
+            if (document.visibilityState === 'hidden') persistNow();
+          };
+          document.addEventListener('visibilitychange', flushOnHide);
+          window.addEventListener('pagehide', persistNow);
+          registerCleanup(() => {
+            persistNow();
+            document.removeEventListener('visibilitychange', flushOnHide);
+            window.removeEventListener('pagehide', persistNow);
+          });
+
+          const leave = () => {
+            finished = true;
+            clearTimeout(persistTimer);
+            if (ownsStored) planDraftStore.clear();
+            return switchTab('workout');
+          };
 
           const cancel = () => {
             if (JSON.stringify(draft) === pristine) return leave();
@@ -10033,6 +10553,7 @@ function supplyLine(supply) {
           }
 
           function paint() {
+            persist();
             append(clear(body), [
               h(
                 'div',
@@ -10132,16 +10653,20 @@ function supplyLine(supply) {
             ]);
           }
 
+          // Typing and the sets stepper change the draft in place without a
+          // repaint, so their events are what schedule the save.
+          for (const type of ['input', 'change', 'click']) body.addEventListener(type, persist);
           paint();
           // The coach button beside the body, not in it, as on the Workout and Diet
           // tabs: the body's entry animation would pin the fixed button to it, and
           // paint() never rebuilds it.
-          clear(content).append(
-            h('div', { class: 'portal-pe-wrap' }, body, coachFab('plan', openCoach)),
-          );
+          const wrap = h('div', { class: 'portal-pe-wrap' }, body, coachFab('plan', openCoach));
+          clear(content).append(wrap);
           content.scrollTop = 0;
           // scrollIntoView rather than scrollTop: on a phone the document scrolls, not `content`.
           if (showDay !== null) body.querySelectorAll('.portal-pe-day')[showDay]?.scrollIntoView({ block: 'start' });
+          // For the Workout tab's renderer, which reopens a stored draft.
+          return wrap;
         }
 
         /** Points the Workout tab at a plan: one of the member's own, or null for
@@ -10465,6 +10990,14 @@ function supplyLine(supply) {
               onFinish: () => switchTab('workout'),
               onDiscard: () => switchTab('workout'),
             });
+          }
+
+          // A plan left half-edited (another tab, a closed app) reopens as it was,
+          // until the member saves or discards it.
+          const planDraft = planDraftStore.read();
+          if (planDraft) {
+            toast('Picked up your unsaved plan');
+            return openPlanEditor(planDraft.plan_id ? { id: planDraft.plan_id } : null, { restored: planDraft.draft });
           }
 
           const [current, history, prs, routines, weekStats] = await Promise.all([
@@ -14430,33 +14963,138 @@ function supplyLine(supply) {
 
         function openEditProfileModal() {
           const m = me.member;
+          const name = [m.first_name, m.last_name].filter(Boolean).join(' ') || t('member');
+          const inputs = new Map();
+          const initial = {};
+
+          /* One input with a leading icon, its label above and its error below. */
+          const field = ({ name: key, label, icon, type = 'text', placeholder, autocomplete, inputmode, hint }) => {
+            const value = m[key] || '';
+            initial[key] = value;
+            const input = h('input', {
+              name: key, type, value, placeholder, autocomplete, inputmode,
+              id: `pep-${key}`, oninput: refresh,
+            });
+            const error = h('div', { class: 'field-error', style: 'display:none' });
+            input.errorNode = error;
+            inputs.set(key, input);
+            return h(
+              'div',
+              { class: 'pep-field' },
+              h('label', { for: input.id }, label),
+              h('div', { class: 'pep-input' }, h('span', { class: 'pep-input-icon' }, renderIcon(icon, { size: 18, stroke: 2 })), input),
+              hint ? h('p', { class: 'pep-hint' }, hint) : null,
+              error,
+            );
+          };
+
+          const save = h('button', { class: 'btn primary', type: 'submit', disabled: true }, renderIcon('check', { size: 18, stroke: 2.4 }), 'Save changes');
+          function refresh() {
+            save.disabled = [...inputs].every(([key, input]) => input.value.trim() === String(initial[key]).trim());
+          }
+
+          const identity = h(
+            'section',
+            { class: 'pep-identity' },
+            h(
+              'div',
+              { class: 'pep-avatar' },
+              m.photo_url ? h('img', { src: m.photo_url, alt: '' }) : h('span', {}, initials(m.first_name, m.last_name)),
+            ),
+            h(
+              'div',
+              { class: 'pep-who' },
+              h('div', { class: 'pep-name' }, name),
+              m.code ? h('div', { class: 'pep-code' }, m.code) : null,
+            ),
+            h(
+              'div',
+              { class: 'pep-locked' },
+              h('span', { class: 'pep-locked-icon' }, renderIcon(m.phone ? 'phone' : 'idCard', { size: 16, stroke: 2 })),
+              h(
+                'div',
+                { class: 'pep-locked-text' },
+                h('strong', {}, m.phone || m.code || 'Member ID'),
+                h('span', {}, m.phone ? 'Sign-in number' : 'Sign-in ID'),
+              ),
+              h('span', { class: 'pep-locked-tag' }, renderIcon('lock', { size: 12, stroke: 2.4 }), 'Front desk'),
+            ),
+            h('p', { class: 'pep-note' }, 'To change your name or phone number, ask the front desk.'),
+          );
+
+          const form = h(
+            'form',
+            {
+              class: 'pep-form',
+              novalidate: true,
+              onsubmit: async (event) => {
+                event.preventDefault();
+                for (const input of inputs.values()) {
+                  input.errorNode.style.display = 'none';
+                  input.parentElement.classList.remove('has-error');
+                }
+                const values = {};
+                for (const [key, input] of inputs) values[key] = input.value.trim();
+                save.disabled = true;
+                save.classList.add('is-busy');
+                try {
+                  me.member = await api.portal.updateMe(values);
+                  toast('Profile updated');
+                  closeModal();
+                  switchTab('profile');
+                } catch (err) {
+                  const unmapped = [];
+                  for (const [key, message] of Object.entries(err.details || {})) {
+                    const input = inputs.get(key);
+                    if (!input) {
+                      unmapped.push(message);
+                      continue;
+                    }
+                    input.errorNode.textContent = message;
+                    input.errorNode.style.display = 'block';
+                    input.parentElement.classList.add('has-error');
+                  }
+                  if (unmapped.length || !err.details) toast(err.message || 'Could not save', 'error');
+                  refresh();
+                } finally {
+                  save.classList.remove('is-busy');
+                }
+              },
+            },
+            h(
+              'section',
+              { class: 'pep-section' },
+              h('h3', { class: 'pep-section-title' }, renderIcon('mail', { size: 16, stroke: 2.2 }), 'Contact'),
+              field({
+                name: 'email', label: 'Email address', icon: 'mail', type: 'email', placeholder: 'you@example.com',
+                autocomplete: 'email', inputmode: 'email', hint: 'Receipts and plan reminders go here.',
+              }),
+            ),
+            h(
+              'section',
+              { class: 'pep-section' },
+              h('h3', { class: 'pep-section-title' }, renderIcon('heartPulse', { size: 16, stroke: 2.2 }), t('emergencyContact')),
+              h('p', { class: 'pep-hint pep-section-hint' }, 'Who the gym should call if something happens while you train.'),
+              field({ name: 'emergency_contact', label: 'Full name', icon: 'user', placeholder: 'e.g. Priya Sharma', autocomplete: 'off' }),
+              field({
+                name: 'emergency_phone', label: 'Phone number', icon: 'phone', type: 'tel', placeholder: '10-digit mobile number',
+                autocomplete: 'off', inputmode: 'tel',
+              }),
+            ),
+            h(
+              'div',
+              { class: 'pep-actions' },
+              h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'),
+              save,
+            ),
+          );
+
           openModal({
             title: 'Edit profile',
-            body: h(
-              'div',
-              { class: 'portal-edit-profile' },
-              h(
-                'p',
-                { class: 'muted' },
-                `Your name and phone number are kept by the front desk — ask them if either needs changing. You sign in with ${m.phone ? 'that phone number' : 'your member ID'}.`,
-              ),
-              buildForm(
-                [
-                  { name: 'email', label: 'Email', type: 'email', value: m.email || '', full: true },
-                  { name: 'emergency_contact', label: t('emergencyContact'), value: m.emergency_contact || '' },
-                  { name: 'emergency_phone', label: `${t('emergencyContact')} phone`, type: 'tel', value: m.emergency_phone || '' },
-                ],
-                {
-                  submitLabel: 'Save changes',
-                  onSubmit: async (values) => {
-                    me.member = await api.portal.updateMe(values);
-                    toast('Profile updated');
-                    closeModal();
-                    switchTab('profile');
-                  },
-                },
-              ),
-            ),
+            subtitle: 'Keep your contact details up to date',
+            className: 'portal-edit-sheet',
+            autofocus: false,
+            body: h('div', { class: 'portal-edit-profile' }, identity, form),
           });
         }
 

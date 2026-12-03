@@ -16010,10 +16010,269 @@ body[data-mode='light'] .dt-tile em {
   line-height: 1.45;
 }
 
-.portal-edit-profile>p {
-  margin: 0 0 14px;
-  font-size: var(--text-small);
+/* Edit profile sheet: identity card with the locked sign-in number, then
+   grouped fields with leading icons and a pinned action bar. */
+.portal-edit-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pep-identity {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px 14px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--border));
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 60%),
+    color-mix(in srgb, var(--brand) 5%, var(--surface));
+}
+
+.pep-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--surface);
+  box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.45);
+}
+
+.pep-avatar>img,
+.pep-avatar>span {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+}
+
+.pep-avatar>span {
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 70%, #fff), var(--brand));
+}
+
+.pep-who {
+  min-width: 0;
+}
+
+.pep-name {
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pep-code {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.pep-locked {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.pep-locked-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+
+.pep-locked-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.pep-locked-text strong {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pep-locked-text span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pep-locked-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+
+.pep-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12.5px;
   line-height: 1.45;
+  color: var(--muted);
+}
+
+.pep-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pep-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: var(--surface);
+}
+
+.pep-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pep-section-title svg {
+  color: var(--brand);
+}
+
+.pep-section-hint {
+  margin-top: -8px !important;
+}
+
+.pep-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pep-field>label {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.pep-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pep-input-icon {
+  position: absolute;
+  left: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  pointer-events: none;
+  transition: color 0.15s ease;
+}
+
+.pep-input>input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 14px 0 44px;
+  border-radius: 14px;
+  font-size: 16px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--muted) 7%, var(--surface));
+  border: 1.5px solid color-mix(in srgb, var(--border) 85%, transparent);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.pep-input>input::placeholder {
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.pep-input>input:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+
+.pep-input:focus-within .pep-input-icon {
+  color: var(--brand);
+}
+
+.pep-input.has-error>input {
+  border-color: var(--danger, #dc2626);
+}
+
+.pep-input.has-error .pep-input-icon {
+  color: var(--danger, #dc2626);
+}
+
+.pep-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pep-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 12px;
+  margin: 0 -2px;
+  padding: 12px 2px calc(4px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, var(--surface) 75%, transparent);
+}
+
+.pep-actions .btn {
+  min-height: 52px;
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pep-actions .btn.primary:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+.pep-actions .btn.is-busy {
+  opacity: 0.7;
+  pointer-events: none;
 }
 
 .portal-support-body p {
@@ -20183,8 +20442,21 @@ body:not([data-mode='light']) .portal-paywall-panel {
   margin-top: -7px;
 }
 
-.portal-set-row.completed {
-  background: color-mix(in srgb, var(--green) 14%, var(--surface));
+/* A ticked set: a lime "done" green, its own colour rather than the teal
+   --green, so a finished set reads at a glance (Hevy-style). */
+.portal-set-row {
+  --set-done: #5bc12a;
+  --set-done-row: color-mix(in srgb, var(--set-done) 30%, #000);
+}
+
+body[data-mode='light'] .portal-set-row {
+  --set-done: #3f9a14;
+  --set-done-row: color-mix(in srgb, var(--set-done) 20%, #fff);
+}
+
+.portal-set-row.completed,
+.portal-set-swipe>.portal-set-row.completed {
+  background: var(--set-done-row);
 }
 
 .portal-set-type {
@@ -20311,9 +20583,9 @@ button.portal-set-prev:hover {
 }
 
 .portal-set-check.done {
-  background: var(--green);
+  background: var(--set-done);
   color: #fff;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--green) 35%, transparent);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--set-done) 40%, transparent);
 }
 
 .portal-set-check.pop {
@@ -20369,12 +20641,12 @@ button.portal-set-prev:hover {
 }
 
 .portal-set-row.completed .portal-set-1rm {
-  background: color-mix(in srgb, var(--green) 16%, var(--surface));
-  color: color-mix(in srgb, var(--green) 70%, var(--text));
+  background: color-mix(in srgb, var(--set-done) 22%, var(--surface));
+  color: color-mix(in srgb, var(--set-done) 70%, var(--text));
 }
 
 .portal-set-row.completed .portal-set-1rm strong {
-  color: color-mix(in srgb, var(--green) 55%, var(--text));
+  color: color-mix(in srgb, var(--set-done) 55%, var(--text));
 }
 
 .portal-set-1rm.beats,
@@ -39495,6 +39767,48 @@ button.portal-pr-card:hover {
   color: var(--amber);
   font-weight: 600;
 }
+/* Reports gyms sent on catalogue foods */
+.fc-name .badge {
+  margin-left: 6px;
+}
+
+.fc-report-badge {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fc-reports {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.fc-report {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.fc-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fc-report-note {
+  margin: 0;
+}
+
+.fc-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 
 .fc-import,
 .fc-ai {
@@ -39816,6 +40130,155 @@ button.portal-pr-card:hover {
   border-color: var(--brand);
   background: var(--brand-soft);
 }
+/* Raw or cooked: 100 g of raw rice is about three times 100 g cooked. */
+.food-prep {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  vertical-align: 1px;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1.5;
+}
+
+.food-prep.raw {
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  color: var(--amber);
+}
+
+.food-prep.cooked {
+  background: color-mix(in srgb, var(--green, var(--brand)) 16%, transparent);
+  color: var(--green, var(--brand-ink));
+}
+
+/* "Not here? Search online" above the library's results. */
+.qt-online-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin: 4px 0 6px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: var(--text-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qt-online-chip:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* Meal builder */
+.qt-meal-lines {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.qt-meal-line {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.qt-meal-line-name {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  font-size: var(--text-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qt-meal-amount,
+.qt-meal-unit {
+  min-height: 40px;
+  padding: 6px 8px;
+  font-size: var(--text-small);
+}
+
+.qt-meal-results {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.qt-meal-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.qt-meal-result:hover {
+  background: var(--brand-soft);
+}
+
+.qt-meal-result small {
+  flex: none;
+  color: var(--muted);
+}
+
+.qt-meal-totals {
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2, var(--brand-soft));
+  font-size: var(--text-small);
+}
+
+/* Report a problem with a food */
+.qt-report {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.qt-report-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+
+.qt-report-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.qt-report-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 
 .qt-portions {
   display: flex;
@@ -50722,4 +51185,37 @@ body.ds-flow-open {
   display: flex;
   gap: 8px;
   margin-top: 4px;
+}
+
+/* Members' reports on the gym's foods (staff food library) */
+.fit-food-reports {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.fit-food-reports h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.fit-food-report {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.fit-food-report .badge {
+  margin-left: 8px;
+}
+
+.fit-food-report-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
 }

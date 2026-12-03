@@ -759,12 +759,17 @@ const round1 = (n) => Math.round(n * 10) / 10;
  * food, a half, one or two servings for anything else. */
 function portionChoices(food) {
   const per100 = /^100\s?(g|ml)$/i.exec(food.serving_unit || '');
+  // The food's own portions (katori, bowl, piece, tbsp — src/foodPortions.js),
+  // other than its plain serving.
+  const portions = (Array.isArray(food.portions) ? food.portions : [])
+    .filter((p) => p.qty > 0 && Math.abs(p.qty - 1) > 0.001)
+    .map((p) => ({ label: p.label, factor: p.qty }));
   if (!per100) {
-    return [0.5, 1, 2].map((n) => ({ label: `${n === 0.5 ? '½' : n} × ${food.serving_unit}`, factor: n }));
+    return [...[0.5, 1, 2].map((n) => ({ label: `${n === 0.5 ? '½' : n} × ${food.serving_unit}`, factor: n })), ...portions];
   }
   const measure = per100[1].toLowerCase();
-  const choices = [];
-  if (food.serving_size_g) {
+  const choices = [...portions];
+  if (food.serving_size_g && !portions.some((p) => Math.abs(p.factor * 100 - food.serving_size_g) < 0.5)) {
     choices.push({
       label: food.serving_label || `1 serving (${food.serving_size_g}${measure})`,
       factor: food.serving_size_g / 100,
@@ -1530,7 +1535,9 @@ function libraryTab({ items, columns, filters, searchPlaceholder, onAdd, addLabe
   function paint() {
     const needle = query.trim().toLowerCase();
     const rows = items.filter(
-      (item) => (!filter || item[filters.key] === filter) && (!needle || item.name.toLowerCase().includes(needle)),
+      (item) =>
+        (!filter || item[filters.key] === filter) &&
+        (!needle || `${item.name} ${item.aliases ?? ''}`.toLowerCase().includes(needle)),
     );
     clear(body).append(
       h('div', { class: 'muted fit-count' }, `${rows.length} of ${items.length}`),
@@ -1650,9 +1657,82 @@ async function renderExerciseLibrary(reload) {
   });
 }
 
+const FOOD_REPORT_REASONS = [
+  { value: 'calories', label: 'Calories are wrong' },
+  { value: 'macros', label: 'Protein, carbs or fat are wrong' },
+  { value: 'serving', label: 'Serving size or portion is wrong' },
+  { value: 'name', label: 'Name or spelling is wrong' },
+  { value: 'duplicate', label: 'Same food listed twice' },
+  { value: 'other', label: 'Something else' },
+];
+
+/** "These numbers look wrong" on a library food. A catalogue food's report
+ * goes on to the platform team, who keep that list. */
+function openReportFood(food) {
+  openModal({
+    title: `Report ${food.name}`,
+    body: buildForm(
+      [
+        { name: 'reason', label: 'What is wrong?', type: 'select', options: FOOD_REPORT_REASONS, full: true },
+        { name: 'note', label: 'What should it be?', type: 'textarea', full: true, placeholder: 'e.g. The pack says 120 kcal per 100 g' },
+      ],
+      {
+        submitLabel: 'Send report',
+        onSubmit: async (values) => {
+          await api.reportFood(food.id, { reason: values.reason, note: values.note?.trim() || undefined });
+          closeModal();
+          toast(food.catalog_id ? 'Reported to the platform team' : 'Report saved');
+        },
+      },
+    ),
+  });
+}
+
+/** Members' reports on the gym's foods, newest first, to fix or dismiss. */
+function foodReportsPanel(reports, reload) {
+  if (!reports.length) return null;
+  const close = (report, status) =>
+    clickAsync(async () => {
+      await api.resolveFoodReport(report.id, status);
+      toast(status === 'resolved' ? 'Marked fixed' : 'Dismissed');
+      await reload();
+    });
+  const who = (r) => r.member_name || 'Staff';
+  return h(
+    'div',
+    { class: 'card fit-food-reports' },
+    h('h3', {}, renderIcon('alert', { size: 16 }), `${reports.length} food report${reports.length === 1 ? '' : 's'} to check`),
+    h(
+      'p',
+      { class: 'muted' },
+      'Members flagged these as wrong. Fix your own foods by removing and re-adding them; platform foods were sent on to the platform team.',
+    ),
+    ...reports.map((r) =>
+      h(
+        'div',
+        { class: 'fit-food-report' },
+        h(
+          'div',
+          {},
+          h('strong', {}, r.food_name),
+          h('span', { class: 'badge grey' }, FOOD_REPORT_REASONS.find((x) => x.value === r.reason)?.label ?? r.reason),
+          h('div', { class: 'muted', style: 'font-size:12px' }, `${who(r)} · ${String(r.created_at).slice(0, 10)}${r.catalog_id ? ' · platform food' : ''}`),
+          r.note ? h('div', {}, `“${r.note}”`) : null,
+        ),
+        h(
+          'div',
+          { class: 'fit-food-report-actions' },
+          h('button', { class: 'btn sm ghost', type: 'button', onclick: close(r, 'dismissed') }, 'Dismiss'),
+          h('button', { class: 'btn sm', type: 'button', onclick: close(r, 'resolved') }, 'Mark fixed'),
+        ),
+      ),
+    ),
+  );
+}
+
 async function renderFoodLibrary(reload) {
-  const { items } = await api.foods();
-  return libraryTab({
+  const [{ items }, reports] = await Promise.all([api.foods(), api.foodReports().catch(() => ({ items: [] }))]);
+  const tab = libraryTab({
     items,
     intro: 'Calories and macros per serving. Members search this when logging their meals.',
     searchPlaceholder: 'Search foods…',
@@ -1672,11 +1752,19 @@ async function renderFoodLibrary(reload) {
             { name: 'fats_g', label: 'Fats (g)', type: 'number', min: 0, step: '0.1' },
             { name: 'fiber_g', label: 'Fibre (g)', type: 'number', min: 0, step: '0.1' },
             { name: 'sugar_g', label: 'Sugar (g)', type: 'number', min: 0, step: '0.1' },
+            {
+              name: 'portion_options',
+              label: 'Portions (optional)',
+              full: true,
+              placeholder: '1 katori=150; 1 piece=40',
+              hint: 'For 100g foods: grams of each everyday portion, separated by ";"',
+            },
+            { name: 'aliases', label: 'Also called (optional)', full: true, placeholder: 'e.g. besan ladoo, protein laddu' },
           ],
           {
             submitLabel: 'Add food',
             onSubmit: async (values) => {
-              await api.createFood({
+              const saved = await api.createFood({
                 ...values,
                 calories: Number(values.calories),
                 protein_g: Number(values.protein_g || 0),
@@ -1684,9 +1772,12 @@ async function renderFoodLibrary(reload) {
                 fats_g: Number(values.fats_g || 0),
                 fiber_g: Number(values.fiber_g || 0),
                 sugar_g: Number(values.sugar_g || 0),
+                portion_options: values.portion_options?.trim() || undefined,
+                aliases: values.aliases?.trim() || undefined,
               });
               closeModal();
-              toast('Food added');
+              // Saved, but the macros don't add up to the calories — worth a second look.
+              toast(saved.warning ? `Food added — ${saved.warning}` : 'Food added', saved.warning ? 'error' : undefined);
               await reload();
             },
           },
@@ -1752,10 +1843,12 @@ async function renderFoodLibrary(reload) {
                 },
                 'Remove',
               )
-            : null,
+            : h('button', { class: 'btn sm ghost', type: 'button', onclick: () => openReportFood(r) }, 'Report'),
       },
     ],
   });
+  const panel = foodReportsPanel(reports.items ?? [], reload);
+  return panel ? h('div', {}, panel, tab) : tab;
 }
 
 async function renderAddonSettings(reload) {

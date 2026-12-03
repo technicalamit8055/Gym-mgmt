@@ -64,7 +64,7 @@ const ADDBACK_HINT = {
   0: 'Your budget stays fixed. The calculator builds your usual training into it instead.',
 };
 const TRAINING_WORDS = ['Not training right now', 'Just getting started', 'Just getting started', 'Building a habit', 'Consistent', 'Dedicated', 'Dedicated', 'Every single day'];
-const FIELD_NAMES = { weight_kg: 'weight', height_cm: 'height', sex: 'sex', birth_date: 'date of birth' };
+const FIELD_NAMES = { weight_kg: 'weight', height_cm: 'height', sex: 'gender', birth_date: 'date of birth' };
 
 /* ── Small helpers ───────────────────────────────────────────────────── */
 
@@ -160,7 +160,7 @@ function choiceCards(options, value, onPick, { compact = false, columns = false 
         role: 'radio',
         class: 'ds-choice',
         onclick: () => {
-          sound.tapHaptic();
+          sound.playSelect();
           mark(o.value);
           onPick(o.value);
         },
@@ -197,6 +197,7 @@ function unitSwitch(options, current, onPick) {
             onclick: () => {
               if (v === value) return;
               sound.tapHaptic();
+              sound.playPickerTick({ major: true });
               paint(v);
               onPick(v);
             },
@@ -255,8 +256,11 @@ function ruler({ min, max, step, value, major, mid = 0, labelEvery = major, labe
   const pick = (i, { from = 'scroll' } = {}) => {
     i = Math.max(0, Math.min(count, i));
     if (i === index) return;
-    // A tick under the finger on each whole unit, not on every tenth.
-    if (Math.floor(i / major) !== Math.floor(index / major) || from === 'key') sound.tapHaptic();
+    // A buzz under the finger on each whole unit, not on every tenth; a soft
+    // click on every mark, a fuller one on the whole units.
+    const crossed = Math.floor(i / major) !== Math.floor(index / major);
+    if (crossed || from === 'key') sound.tapHaptic();
+    sound.playPickerTick({ major: crossed });
     index = i;
     scroller.setAttribute('aria-valuenow', String(valueAt(i)));
     onChange(valueAt(i));
@@ -477,11 +481,13 @@ function wheel(items, index, onChange, { label }) {
         current = i;
         mark();
         sound.tapHaptic();
+        sound.playPickerTick();
       }
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (current === reported) return;
         reported = current;
+        sound.playPickerTick({ major: true });
         onChange(current);
       }, 120);
     },
@@ -561,7 +567,7 @@ function trainingPicker(body, onChange) {
         class: 'ds-day',
         'aria-label': `${n} days a week`,
         onclick: () => {
-          sound.tapHaptic();
+          sound.playSelect();
           body.training_days = n;
           paint();
           onChange();
@@ -778,7 +784,7 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
   const steps = [
     first && { key: 'welcome', bare: true },
     { key: 'goal', title: 'What is your main goal?', sub: 'This sets whether we plan a deficit, a surplus or neither.', auto: true },
-    { key: 'sex', title: 'What is your sex?', sub: 'Men and women burn energy at different rates at rest.', auto: true, valid: () => Boolean(body.sex) },
+    { key: 'sex', title: 'What is your gender?', sub: 'Men and women burn energy at different rates at rest.', auto: true, valid: () => Boolean(body.sex) },
     { key: 'birthday', title: 'When were you born?', sub: 'Your metabolism slows a little each decade.', valid: () => { const a = ageOf(body.birth_date); return a >= 13 && a <= 100; } },
     { key: 'height', title: 'How tall are you?', sub: 'Drag the tape, or tap − and + for the last step.' },
     { key: 'weight', title: 'What do you weigh today?', sub: 'This becomes your first weigh-in. Morning weight is most accurate.' },
@@ -894,6 +900,13 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
     if (step.key === 'building') build();
   }
 
+  /** How far through the questions the member is, 0–1, for the pitch of
+   * the Continue sound. */
+  const progressAt = () => {
+    const qs = questions.filter((q) => !q.when || q.when());
+    return Math.max(0, qs.indexOf(visible()[at])) / Math.max(1, qs.length - 1);
+  };
+
   function questionBody(step) {
     const changed = () => refreshNext();
     const pickAndGo = (apply) => (value) => {
@@ -971,6 +984,8 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
 
   async function build() {
     const started = Date.now();
+    // One note per checklist line as its tick pops in (see buildingStep).
+    sound.playBuildingSteps(stage.querySelectorAll('.ds-building-list li').length);
     try {
       const payload = bodyPayload(body, null);
       payload.weight_kg = body.weight_kg;
@@ -980,7 +995,7 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
         if (!overlay.isConnected || visible()[at]?.key !== 'building') return;
         at += 1;
         render('fwd');
-        sound.playTargetReached?.();
+        sound.playPlanReady();
       }, wait);
     } catch (err) {
       toast(errorText(err, 'Could not work out your plan'), 'error');
@@ -1075,12 +1090,14 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
     const step = visible()[at];
     if (!valid()) return;
     if (step.key === 'result') return finish();
+    if (step.key !== 'training') sound.playStepForward(step.key === 'welcome' ? 0 : progressAt());
     // A goal changed to "maintain" drops two screens; changed back, the
     // screens reappear — `at` always indexes the current visible list.
     go(1);
   }
   function goBack() {
     const step = visible()[at];
+    sound.playStepBack();
     if (step.key === 'result') {
       // Back from the plan returns to the last question, not the spinner.
       at = visible().findIndex((s) => s.key === 'training');
@@ -1481,7 +1498,7 @@ export async function openNutritionSettings({ onSaved, gymName = '' } = {}) {
       value: () => (body.birth_date ? `${ageOf(body.birth_date)} years` : 'Not set'),
       editor: (changed) => birthdayPicker(body, changed),
     }),
-    aboutRow({ key: 'sex', icon: 'member', label: 'Sex', value: () => (body.sex ? optionTitle(SEXES, body.sex) : 'Not set'), editor: (changed) => choiceCards(SEXES, body.sex, (v) => {
+    aboutRow({ key: 'sex', icon: 'member', label: 'Gender', value: () => (body.sex ? optionTitle(SEXES, body.sex) : 'Not set'), editor: (changed) => choiceCards(SEXES, body.sex, (v) => {
       body.sex = v;
       changed();
     }, { compact: true }) }),

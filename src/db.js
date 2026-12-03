@@ -2115,6 +2115,78 @@ const MIGRATIONS = [
       db.exec(`UPDATE users SET perm_${perm} = 1 WHERE role IN ('admin', 'manager')`);
     }
   },
+
+  /* ------------------------------------------ Portions, meals & reports --- */
+  // More ways to count a food than its one serving — "1 katori=150" as JSON
+  // [{ label, grams }] (src/foodPortions.js) — and other names it is searched
+  // by. Both copied from the platform catalogue by its sync.
+  (db) => ensureColumn(db, 'food_library', 'portion_options', 'TEXT'),
+  (db) => ensureColumn(db, 'food_library', 'aliases', 'TEXT'),
+  // Saved meals (src/foodRecipes.js) are library rows with source 'recipe'.
+  // A member's own are theirs alone: owner_member_id hides them from everyone
+  // else. NULL is every library food, and the gym's own meals.
+  (db) => ensureColumn(db, 'food_library', 'owner_member_id', 'INTEGER REFERENCES members(id) ON DELETE CASCADE'),
+  (db) => ensureColumn(db, 'food_library', 'recipe_servings', 'REAL'),
+  (db) => db.exec('CREATE INDEX IF NOT EXISTS idx_food_library_owner ON food_library(owner_member_id) WHERE owner_member_id IS NOT NULL'),
+  // How an entry was counted, in words — "1.5 katori (225g)" — when it was
+  // logged by a portion rather than by weight or by the food's own serving.
+  (db) => ensureColumn(db, 'diet_log_entries', 'portion_label', 'TEXT'),
+  // A saved meal's ingredients. food_id has no FK on purpose: an ingredient
+  // leaving the library must not take the meal with it, so each row also
+  // keeps that ingredient's figures as last worked out.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS food_recipe_items (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipe_id     INTEGER NOT NULL REFERENCES food_library(id) ON DELETE CASCADE,
+        food_id       INTEGER,
+        food_name     TEXT NOT NULL,
+        quantity      REAL NOT NULL CHECK (quantity > 0),
+        serving_unit  TEXT NOT NULL,
+        portion_label TEXT,
+        grams         REAL,
+        calories      REAL NOT NULL DEFAULT 0,
+        protein_g     REAL NOT NULL DEFAULT 0,
+        carbs_g       REAL NOT NULL DEFAULT 0,
+        fats_g        REAL NOT NULL DEFAULT 0,
+        fiber_g       REAL NOT NULL DEFAULT 0,
+        sugar_g       REAL NOT NULL DEFAULT 0,
+        sort_order    INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_recipe_items_recipe ON food_recipe_items(recipe_id)');
+  },
+  // "These numbers look wrong" from a member or staff (src/foodReports.js).
+  // A report on a catalogue food is also passed to the platform operator;
+  // catalog_report_id is that copy's id. The food's name is kept, so the
+  // report still reads after the food is gone.
+  (db) => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS food_reports (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        food_id           INTEGER,
+        catalog_id        INTEGER,
+        food_name         TEXT NOT NULL,
+        member_id         INTEGER REFERENCES members(id) ON DELETE SET NULL,
+        user_id           INTEGER,
+        reason            TEXT NOT NULL CHECK (reason IN ('calories', 'macros', 'serving', 'name', 'duplicate', 'other')),
+        note              TEXT,
+        suggested         TEXT,
+        status            TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'dismissed')),
+        catalog_report_id INTEGER,
+        created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+        resolved_at       TEXT
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_food_reports_status ON food_reports(status, created_at)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_food_reports_food ON food_reports(food_id)');
+  },
+  // The phone's own name ("vivo Y21", "Galaxy S23") as the app reports it in
+  // X-Device-Name — Chrome's user-agent no longer carries the model, so the
+  // Devices screen would otherwise read "Chrome on Android" for every phone.
+  (db) => {
+    ensureColumn(db, 'member_sessions', 'device_name', 'TEXT');
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

@@ -14,7 +14,7 @@
 
 import { config } from './config.js';
 import { HttpError, tooManyRequests } from './errors.js';
-import { plausibleNutrition } from './foodBarcode.js';
+import { plausibleNutrition, untickIfInconsistent } from './foodBarcode.js';
 import { guessFoodCategory } from './foodCatalog.js';
 
 export const USDA_DATA_TYPES = ['Foundation', 'SR Legacy', 'Survey (FNDDS)'];
@@ -163,7 +163,7 @@ export function usdaToFood(food) {
     verified: VERIFIED_TYPES.has(food.dataType) ? 1 : 0,
     data_type: food.dataType ?? null,
   };
-  return plausibleNutrition(row) ? row : null;
+  return plausibleNutrition(row) ? untickIfInconsistent(row) : null;
 }
 
 /* ── Calls ────────────────────────────────────────────────────────────── */

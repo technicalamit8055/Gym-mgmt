@@ -18,7 +18,7 @@ const { closeRegistryDb, tenantDbPath } = await import('../src/tenants.js');
 let base;
 let server;
 
-const call = async (method, urlPath, body, { token, tenant = 'sessgym', ua } = {}) => {
+const call = async (method, urlPath, body, { token, tenant = 'sessgym', ua, device } = {}) => {
   const res = await fetch(`${base}${urlPath}`, {
     method,
     headers: {
@@ -26,6 +26,7 @@ const call = async (method, urlPath, body, { token, tenant = 'sessgym', ua } = {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(tenant ? { 'X-Tenant-Slug': tenant } : {}),
       ...(ua ? { 'User-Agent': ua } : {}),
+      ...(device ? { 'X-Device-Name': encodeURIComponent(device) } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -101,6 +102,15 @@ describe('member devices', () => {
     assert.equal(second.current, false);
     assert.equal(second.device, 'Edge on Windows');
     assert.equal(second.mobile, false);
+  });
+
+  it("names the phone itself when the app reports it, in the app and in a browser", async () => {
+    const APP = 'Mozilla/5.0 (Linux; Android 13; V2111 Build/TP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/129.0 Mobile Safari/537.36';
+    const inApp = (await call('POST', '/api/portal/login', { identifier: code, password: 'member-pass-123' }, { ua: APP, device: 'vivo Y21' })).body.token;
+    await call('POST', '/api/portal/login', { identifier: code, password: 'member-pass-123' }, { ua: PHONE, device: 'Pixel 8 <b>' });
+    const list = (await call('GET', '/api/portal/sessions', undefined, { token: inApp })).body.sessions;
+    assert.equal(list[0].device, 'vivo Y21');
+    assert.ok(list.some((s) => s.device === 'Pixel 8 b · Chrome'));
   });
 
   it("never shows or signs out another member's devices", async () => {

@@ -42,7 +42,9 @@ import {
   createCatalogFood,
   deleteCatalogFood,
   importFoodCatalog,
+  listCatalogReports,
   listFoodCatalog,
+  resolveCatalogReports,
   updateCatalogFood,
 } from '../foodCatalog.js';
 import { all, closeDb, get, tenantStorage } from '../db.js';
@@ -786,9 +788,26 @@ platformAdminRoutes.get('/catalog/foods', (req, res) => {
       q: req.query.q ? String(req.query.q).trim() : undefined,
       category: req.query.category,
       verified: req.query.verified,
+      flagged: req.query.flagged,
+      reported: req.query.reported,
     }),
     categories: FOOD_CATEGORIES,
   });
+});
+
+/** Reports gyms' members and staff filed on catalogue foods ("the calories
+ * look wrong"), newest first. ?status=open (default), resolved, dismissed, all. */
+platformAdminRoutes.get('/catalog/foods/reports', (req, res) => {
+  res.json({ items: listCatalogReports({ status: req.query.status ? String(req.query.status) : 'open' }) });
+});
+
+/** Close one report, or every open one on a food: { status, catalog_id }. */
+platformAdminRoutes.patch('/catalog/foods/reports/:id', (req, res) => {
+  res.json(resolveCatalogReports({ id: Number(req.params.id), status: String(req.body?.status ?? '') }));
+});
+
+platformAdminRoutes.post('/catalog/foods/:id/reports/resolve', (req, res) => {
+  res.json(resolveCatalogReports({ catalogId: Number(req.params.id), status: String(req.body?.status ?? 'resolved') }));
 });
 
 platformAdminRoutes.post('/catalog/foods', (req, res) => {

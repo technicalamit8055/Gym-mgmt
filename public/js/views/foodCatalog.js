@@ -27,7 +27,7 @@ const categoryLabel = (key) => CATEGORY_LABELS[key] ?? key;
 /** The columns, in the order the template, the export and the AI prompt use. */
 const COLUMNS = [
   'name', 'category', 'serving_unit', 'calories', 'protein_g', 'carbs_g', 'fats_g',
-  'fiber_g', 'sugar_g', 'serving_size_g', 'serving_label', 'brand',
+  'fiber_g', 'sugar_g', 'serving_size_g', 'serving_label', 'brand', 'portion_options', 'aliases',
 ];
 
 /** What other sheets and AI tools call the columns. */
@@ -44,6 +44,8 @@ const KEY_ALIASES = {
   serving_size: 'serving_size_g', portion_g: 'serving_size_g', portion_size_g: 'serving_size_g', serving_g: 'serving_size_g', serving_size_ml: 'serving_size_g',
   portion: 'serving_label', portion_label: 'serving_label', serving_description: 'serving_label',
   manufacturer: 'brand',
+  portions: 'portion_options', portion_sizes: 'portion_options', servings: 'portion_options', measures: 'portion_options',
+  other_names: 'aliases', synonyms: 'aliases', also_called: 'aliases', alias: 'aliases', search_terms: 'aliases',
   is_verified: 'verified', tick: 'verified',
 };
 const normaliseKey = (key) => {
@@ -112,6 +114,22 @@ function openFoodModal(food, categories, onSaved) {
       { name: 'serving_size_g', label: 'Typical portion (g or ml)', type: 'number', min: 0, value: food?.serving_size_g ?? '', hint: 'For 100g / 100ml foods: offered as "1 serving"' },
       { name: 'serving_label', label: 'Portion name', value: food?.serving_label ?? '', placeholder: 'e.g. 1 dosa (120g)' },
       {
+        name: 'portion_options',
+        label: 'More portions',
+        full: true,
+        value: food?.portions_text ?? '',
+        placeholder: '1 katori=150; 1 bowl=250; 1 tbsp=15',
+        hint: 'Grams (ml for liquids) of each, separated by ";". Members pick these when logging. Leave empty for the usual ones.',
+      },
+      {
+        name: 'aliases',
+        label: 'Also called',
+        full: true,
+        value: food?.aliases ?? '',
+        placeholder: 'e.g. chapati, phulka, fulka',
+        hint: 'Other names and spellings people search for, separated by commas',
+      },
+      {
         name: 'verified',
         label: 'Blue tick',
         type: 'select',
@@ -127,10 +145,12 @@ function openFoodModal(food, categories, onSaved) {
       onSubmit: async (values) => {
         const payload = { ...values, verified: values.verified === 'yes' };
         // Blank optional numbers are "none", not zero.
-        for (const key of ['serving_size_g']) if (payload[key] === '') payload[key] = null;
+        for (const key of ['serving_size_g', 'portion_options', 'aliases']) if (payload[key] === '') payload[key] = null;
         const saved = isNew ? await api.platformCreateFood(payload) : await api.platformUpdateFood(food.id, payload);
         closeModal();
-        toast(isNew ? `${saved.name} added` : `${saved.name} saved`);
+        // Saved, but the numbers disagree: say so (src/foodValidation.js).
+        if (saved.flag) toast(`${saved.name} saved — ${saved.flag}`, 'error');
+        else toast(isNew ? `${saved.name} added` : `${saved.name} saved`);
         await onSaved();
       },
     },
@@ -144,10 +164,14 @@ function openFoodModal(food, categories, onSaved) {
     const n = (name) => Number(field(name)?.value || 0);
     const kcal = n('calories');
     const fromMacros = Math.round(n('protein_g') * 4 + n('carbs_g') * 4 + n('fats_g') * 9);
-    const off = kcal && Math.abs(fromMacros - kcal) > Math.max(30, kcal * 0.25);
+    // The server's rule (src/foodValidation.js): within 25 kcal or 20%, with
+    // fibre allowed either way (counted in carbs at 2 kcal/g, or beside them).
+    const fibre = n('fiber_g');
+    const gap = Math.min(Math.abs(fromMacros - kcal), Math.abs(fromMacros - 2 * fibre - kcal), Math.abs(fromMacros + 2 * fibre - kcal));
+    const off = kcal && gap > Math.max(25, kcal * 0.2);
     check.classList.toggle('off', Boolean(off));
     check.textContent = kcal || fromMacros
-      ? `Protein × 4 + carbs × 4 + fat × 9 = ${fromMacros} kcal${off ? ` — far from the ${kcal} kcal entered` : ' ✓'}`
+      ? `Protein × 4 + carbs × 4 + fat × 9 = ${fromMacros} kcal${off ? ` — far from the ${kcal} kcal entered; it will be saved flagged and without a tick` : ' ✓'}`
       : '';
   };
   form.addEventListener('input', paintCheck);
@@ -206,6 +230,8 @@ export function buildAiPrompt({ topic, count, format, skipNames = [] }) {
     '- The numbers must agree: protein_g × 4 + carbs_g × 4 + fats_g × 9 should be within about 10% of calories.',
     '- Use standard reference values: USDA FoodData Central, IFCT 2017 for Indian foods, or the manufacturer\'s label for branded products. Leave out any food you are not confident about rather than guess.',
     '- brand is only for branded or packaged products; leave it empty otherwise.',
+    '- portion_options lists other everyday portions with their weight in grams (ml for liquids), separated by semicolons, e.g. "1 katori=150; 1 bowl=250" or "1 tbsp=16". Leave it empty if unsure.',
+    '- aliases lists other names and spellings people search for, separated by commas, e.g. "chapati, phulka" for Roti. Leave it empty if there are none.',
   ];
   if (fence === 'csv') lines.push('- Wrap any value that contains a comma in double quotes.');
   if (skipNames.length) {
@@ -444,12 +470,119 @@ function openImportModal({ onDone, onPrompt }) {
   });
 }
 
+/* ── Reports from gyms ─────────────────────────────────────────────────── */
+
+const REPORT_REASONS = {
+  calories: 'Calories wrong',
+  macros: 'Macros wrong',
+  serving: 'Serving / portion wrong',
+  name: 'Name wrong',
+  duplicate: 'Duplicate',
+  other: 'Other',
+};
+
+/** The inbox of "these numbers look wrong" reports members and staff sent
+ * from their gyms — all of them, or one food's (`catalogId`). */
+function openReportsModal({ catalogId = null, onChanged }) {
+  const list = h('div', { class: 'fc-reports' }, h('div', { class: 'empty' }, 'Loading reports…'));
+  const statusSelect = h(
+    'select',
+    { onchange: () => paint() },
+    h('option', { value: 'open' }, 'Open'),
+    h('option', { value: 'resolved' }, 'Resolved'),
+    h('option', { value: 'dismissed' }, 'Dismissed'),
+    h('option', { value: 'all' }, 'All'),
+  );
+  let changed = false;
+
+  async function paint() {
+    try {
+      const res = await api.platformFoodReports({ status: statusSelect.value });
+      const items = catalogId ? res.items.filter((r) => r.catalog_id === catalogId) : res.items;
+      clear(list);
+      if (!items.length) {
+        list.append(h('div', { class: 'empty' }, statusSelect.value === 'open' ? 'No open reports — nothing to check.' : 'No reports here.'));
+        return;
+      }
+      for (const report of items) {
+        const close = async (status) => {
+          try {
+            await api.resolvePlatformFoodReport(report.id, status);
+            changed = true;
+            toast(status === 'resolved' ? 'Marked fixed' : 'Dismissed');
+            await paint();
+          } catch (err) {
+            toast(err.message || 'Could not update the report', 'error');
+          }
+        };
+        const food = report.current_name
+          ? `Now: ${report.calories} kcal · P ${report.protein_g} · C ${report.carbs_g} · F ${report.fats_g} per ${report.serving_unit}`
+          : 'This food has since been deleted';
+        list.append(
+          h(
+            'div',
+            { class: 'fc-report' },
+            h(
+              'div',
+              { class: 'fc-report-head' },
+              h('strong', {}, report.current_name ?? report.food_name),
+              h('span', { class: 'badge grey' }, REPORT_REASONS[report.reason] ?? report.reason),
+              report.flag ? h('span', { class: 'badge amber', title: report.flag }, 'Check numbers') : null,
+              h('span', { class: 'fc-sub' }, `${report.tenant_slug ?? ''} · ${String(report.created_at).slice(0, 10)}`),
+            ),
+            report.note ? h('p', { class: 'fc-report-note' }, `“${report.note}”`) : null,
+            report.suggested ? h('p', { class: 'fc-sub' }, `Suggested: ${Object.entries(report.suggested).map(([k, v]) => `${k} ${v}`).join(' · ')}`) : null,
+            h('p', { class: 'fc-sub' }, food),
+            report.status === 'open'
+              ? h(
+                  'div',
+                  { class: 'fc-report-actions' },
+                  h('button', { class: 'btn sm ghost', type: 'button', onclick: () => close('dismissed') }, 'Dismiss'),
+                  h('button', { class: 'btn sm primary', type: 'button', onclick: () => close('resolved') }, 'Mark fixed'),
+                )
+              : h('span', { class: 'fc-sub' }, report.status === 'resolved' ? 'Fixed' : 'Dismissed'),
+          ),
+        );
+      }
+    } catch (err) {
+      clear(list).append(h('div', { class: 'empty' }, err.message || 'Could not load reports'));
+    }
+  }
+
+  openModal({
+    title: catalogId ? 'Reports on this food' : 'Reports from gyms',
+    wide: true,
+    body: h(
+      'div',
+      {},
+      h('p', { class: 'fc-intro' }, 'Members and trainers flag foods whose numbers look wrong. Fix the food (click its row), then mark the report fixed.'),
+      h('div', { class: 'toolbar' }, statusSelect),
+      list,
+    ),
+    footer: [
+      h(
+        'button',
+        {
+          class: 'btn ghost',
+          type: 'button',
+          onclick: async () => {
+            closeModal();
+            if (changed) await onChanged?.();
+          },
+        },
+        'Close',
+      ),
+    ],
+  });
+  paint();
+}
+
 /* ── The section ──────────────────────────────────────────────────────── */
 
 export function renderFoodCatalogSection({ onExpired } = {}) {
-  const state = { q: '', category: '', verified: '' };
+  const state = { q: '', category: '', verified: '', look: '' };
   let items = [];
-  let totals = { total: 0, verified_total: 0 };
+  let totals = { total: 0, verified_total: 0, flagged_total: 0, open_reports: 0 };
   let categories = Object.keys(CATEGORY_LABELS);
   const selected = new Set();
 
@@ -461,9 +594,15 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
 
   const load = async () => {
     try {
-      const res = await api.platformFoods({ q: state.q, category: state.category, verified: state.verified });
+      const res = await api.platformFoods({
+        q: state.q,
+        category: state.category,
+        verified: state.verified,
+        flagged: state.look === 'flagged' ? 'yes' : undefined,
+        reported: state.look === 'reported' ? 'yes' : undefined,
+      });
       items = res.items;
-      totals = { total: res.total, verified_total: res.verified_total };
+      totals = { total: res.total, verified_total: res.verified_total, flagged_total: res.flagged_total ?? 0, open_reports: res.open_reports ?? 0 };
       categories = res.categories;
       for (const id of [...selected]) if (!items.some((i) => i.id === id)) selected.delete(id);
       return res;
@@ -574,8 +713,29 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
       h(
         'td',
         {},
-        h('div', { class: 'fc-name' }, h('strong', {}, food.name), food.verified ? verifiedTick() : null),
-        h('div', { class: 'fc-sub' }, `${food.brand ? `${food.brand} · ` : ''}per ${food.serving_unit}${portion}`),
+        h(
+          'div',
+          { class: 'fc-name' },
+          h('strong', {}, food.name),
+          food.verified ? verifiedTick() : null,
+          food.flag ? h('span', { class: 'badge amber', title: food.flag }, 'Check numbers') : null,
+          food.open_reports
+            ? h(
+                'button',
+                {
+                  class: 'badge red fc-report-badge',
+                  type: 'button',
+                  title: 'Open reports from gyms',
+                  onclick: (e) => {
+                    e.stopPropagation();
+                    openReportsModal({ catalogId: food.id, onChanged: refresh });
+                  },
+                },
+                `${food.open_reports} report${food.open_reports === 1 ? '' : 's'}`,
+              )
+            : null,
+        ),
+        h('div', { class: 'fc-sub' }, `${food.brand ? `${food.brand} · ` : ''}per ${food.serving_unit}${portion}${food.aliases ? ` · also ${food.aliases}` : ''}`),
       ),
       h('td', {}, h('span', { class: 'badge grey' }, categoryLabel(food.category))),
       h('td', { class: 'num' }, h('strong', {}, String(food.calories))),
@@ -589,10 +749,17 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
   }
 
   function draw() {
-    const filtered = state.q || state.category || state.verified;
+    const filtered = state.q || state.category || state.verified || state.look;
     clear(summary).append(
       h('span', {}, `${totals.total} food${totals.total === 1 ? '' : 's'}`),
       h('span', { class: 'fc-summary-verified' }, verifiedTick({ size: 14 }), `${totals.verified_total} verified`),
+      ...(totals.flagged_total ? [h('span', {}, `· ${totals.flagged_total} with numbers to check`)] : []),
+      h(
+        'button',
+        { class: 'btn sm ghost', type: 'button', onclick: () => openReportsModal({ onChanged: refresh }) },
+        renderIcon('alert', { size: 14 }),
+        totals.open_reports ? `${totals.open_reports} open report${totals.open_reports === 1 ? '' : 's'}` : 'Reports',
+      ),
       ...(filtered ? [h('span', {}, `· ${items.length} shown`)] : []),
     );
     clear(tbody).append(...items.map(row));
@@ -633,13 +800,20 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
     h('option', { value: 'yes' }, 'Verified only'),
     h('option', { value: 'no' }, 'Not verified yet'),
   );
+  const lookSelect = h(
+    'select',
+    { onchange: (e) => { state.look = e.target.value; refresh(); } },
+    h('option', { value: '' }, 'Everything'),
+    h('option', { value: 'flagged' }, 'Numbers to check'),
+    h('option', { value: 'reported' }, 'Reported by gyms'),
+  );
 
   const openImport = () => openImportModal({ onDone: refresh, onPrompt: openPrompt });
   const openPrompt = async () => {
     // The whole catalogue's names, not just what the filters show, so the AI
     // is told about everything that already exists.
     let names = items.map((i) => i.name);
-    if (state.q || state.category || state.verified) {
+    if (state.q || state.category || state.verified || state.look) {
       try {
         names = (await api.platformFoods({})).items.map((i) => i.name);
       } catch {
@@ -655,6 +829,7 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
     search,
     categorySelect,
     verifiedSelect,
+    lookSelect,
     h('div', { class: 'spacer', style: 'flex:1' }),
     h('button', { class: 'btn sm', type: 'button', onclick: openPrompt }, renderIcon('sparkle', { size: 15 }), 'AI prompt'),
     h('button', { class: 'btn sm', type: 'button', onclick: openImport }, renderIcon('upload', { size: 15 }), 'Import'),
@@ -667,7 +842,7 @@ export function renderFoodCatalogSection({ onExpired } = {}) {
         onclick: () =>
           download(
             'food-catalogue.csv',
-            toCsv(items.map((i) => ({ ...i, verified: i.verified ? 'yes' : 'no' })), [...COLUMNS, 'verified']),
+            toCsv(items.map((i) => ({ ...i, portion_options: i.portions_text ?? '', verified: i.verified ? 'yes' : 'no' })), [...COLUMNS, 'verified']),
           ),
       },
       renderIcon('download', { size: 15 }),

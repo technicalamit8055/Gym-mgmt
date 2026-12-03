@@ -98,19 +98,19 @@ export const EXERCISES = [
 export const FOODS = [
   // protein
   ['Chicken Breast (grilled)', 'protein', '100g', 165, 31, 0, 3.6],
-  ['Chicken Thigh', 'protein', '100g', 209, 26, 0, 10.9],
+  ['Chicken Thigh (roasted, skinless)', 'protein', '100g', 209, 26, 0, 10.9],
   ['Whole Egg', 'protein', '1 egg (50g)', 78, 6.3, 0.6, 5.3],
   ['Egg White', 'protein', '1 white (33g)', 17, 3.6, 0.2, 0.1],
   ['Paneer', 'protein', '100g', 265, 18, 1.2, 20.8],
   ['Tofu', 'protein', '100g', 76, 8, 1.9, 4.8],
-  ['Salmon', 'protein', '100g', 208, 20, 0, 13],
+  ['Salmon (raw)', 'protein', '100g', 208, 20, 0, 13],
   ['Tuna (canned in water)', 'protein', '100g', 116, 25.5, 0, 0.8],
-  ['Rohu Fish', 'protein', '100g', 97, 16.6, 0, 1.4],
-  ['Prawns', 'protein', '100g', 99, 24, 0.2, 0.3],
-  ['Mutton (lean)', 'protein', '100g', 258, 25, 0, 17],
+  ['Rohu Fish (raw)', 'protein', '100g', 97, 16.6, 4.4, 1.4],
+  ['Prawns (cooked)', 'protein', '100g', 99, 24, 0.2, 0.3],
+  ['Mutton (lean, cooked)', 'protein', '100g', 143, 27.1, 0, 3],
   ['Soya Chunks (dry)', 'protein', '100g', 345, 52, 33, 0.5],
-  ['Greek Yogurt (plain)', 'protein', '100g', 59, 10, 3.6, 0.4],
-  ['Cottage Cheese (low fat)', 'protein', '100g', 98, 11, 3.4, 4.3],
+  ['Greek Yogurt (plain, non-fat)', 'protein', '100g', 59, 10.2, 3.6, 0.4],
+  ['Cottage Cheese (low fat)', 'protein', '100g', 81, 10.5, 4.8, 2.3],
   ['Chickpeas (boiled)', 'protein', '100g', 164, 8.9, 27, 2.6],
   ['Rajma (boiled)', 'protein', '100g', 127, 8.7, 23, 0.5],
   ['Toor Dal (cooked)', 'protein', '100g', 116, 7, 20, 0.4],
@@ -122,10 +122,10 @@ export const FOODS = [
   ['Roti / Chapati', 'carbs', '1 roti (40g)', 104, 3, 20, 1.7],
   ['Oats (dry)', 'carbs', '100g', 389, 16.9, 66, 6.9],
   ['Whole Wheat Bread', 'carbs', '1 slice (30g)', 82, 4, 14, 1.1],
-  ['Sweet Potato (boiled)', 'carbs', '100g', 90, 2, 21, 0.2],
+  ['Sweet Potato (boiled)', 'carbs', '100g', 76, 1.4, 17.7, 0.1],
   ['Potato (boiled)', 'carbs', '100g', 87, 2, 20, 0.1],
   ['Quinoa (cooked)', 'carbs', '100g', 120, 4.4, 21, 1.9],
-  ['Pasta (cooked)', 'carbs', '100g', 131, 5, 25, 1.1],
+  ['Pasta (cooked)', 'carbs', '100g', 158, 5.8, 30.9, 0.9],
   ['Poha (cooked)', 'carbs', '100g', 130, 2.4, 28, 0.5],
   ['Idli', 'carbs', '1 idli (60g)', 58, 2, 12, 0.4],
   ['Plain Dosa', 'carbs', '1 dosa (80g)', 133, 2.7, 24, 3.7],
@@ -134,7 +134,7 @@ export const FOODS = [
   ['Almonds', 'fats', '100g', 579, 21, 22, 50],
   ['Walnuts', 'fats', '100g', 654, 15, 14, 65],
   ['Cashews', 'fats', '100g', 553, 18, 30, 44],
-  ['Peanuts', 'fats', '100g', 567, 26, 16, 49],
+  ['Peanuts (raw)', 'fats', '100g', 567, 26, 16, 49],
   ['Peanut Butter', 'fats', '1 tbsp (16g)', 94, 4, 3, 8],
   ['Olive Oil', 'fats', '1 tbsp (14g)', 119, 0, 0, 13.5],
   ['Ghee', 'fats', '1 tsp (5g)', 45, 0, 0, 5],
@@ -153,8 +153,8 @@ export const FOODS = [
   ['Orange', 'fruits', '1 medium (140g)', 62, 1.2, 15, 0.2],
   ['Papaya', 'fruits', '100g', 43, 0.5, 11, 0.3],
   ['Watermelon', 'fruits', '100g', 30, 0.6, 7.6, 0.2],
-  ['Broccoli', 'fruits', '100g', 34, 2.8, 7, 0.4],
-  ['Spinach', 'fruits', '100g', 23, 2.9, 3.6, 0.4],
+  ['Broccoli (raw)', 'fruits', '100g', 34, 2.8, 7, 0.4],
+  ['Spinach (raw)', 'fruits', '100g', 23, 2.9, 3.6, 0.4],
   ['Cucumber', 'fruits', '100g', 15, 0.7, 3.6, 0.1],
   ['Mixed Vegetable Salad', 'fruits', '100g', 35, 1.5, 6, 0.3],
   // supplements
@@ -180,8 +180,8 @@ export const FOOD_FIBER_SUGAR = {
   Paneer: [0, 1.2],
   Tofu: [0.3, 0.6],
   'Soya Chunks (dry)': [13, 6],
-  'Greek Yogurt (plain)': [0, 3.2],
-  'Cottage Cheese (low fat)': [0, 2.7],
+  'Greek Yogurt (plain, non-fat)': [0, 3.2],
+  'Cottage Cheese (low fat)': [0, 4.1],
   'Chickpeas (boiled)': [7.6, 4.8],
   'Rajma (boiled)': [6.4, 0.3],
   'Toor Dal (cooked)': [5, 0.5],
@@ -203,7 +203,7 @@ export const FOOD_FIBER_SUGAR = {
   Almonds: [12.5, 4.4],
   Walnuts: [6.7, 2.6],
   Cashews: [3.3, 5.9],
-  Peanuts: [8.5, 4],
+  'Peanuts (raw)': [8.5, 4],
   'Peanut Butter': [0.9, 1.5],
   Avocado: [6.7, 0.7],
   'Chia Seeds': [34, 0],
@@ -217,8 +217,8 @@ export const FOOD_FIBER_SUGAR = {
   Orange: [3.1, 12],
   Papaya: [1.7, 7.8],
   Watermelon: [0.4, 6.2],
-  Broccoli: [2.6, 1.7],
-  Spinach: [2.2, 0.4],
+  'Broccoli (raw)': [2.6, 1.7],
+  'Spinach (raw)': [2.2, 0.4],
   Cucumber: [0.5, 1.7],
   'Mixed Vegetable Salad': [2, 3],
   'Whey Protein': [0, 2],
@@ -226,6 +226,38 @@ export const FOOD_FIBER_SUGAR = {
   'Coconut Water': [2.8, 6.5],
   'Orange Juice': [0.5, 21],
 };
+
+/**
+ * Starter foods renamed or corrected since gyms were first seeded with them —
+ * mostly to say whether the weight is raw or cooked, and a few whose numbers
+ * belonged to a different food. Keyed by the old name; `was` is the old
+ * [kcal, protein, carbs, fat], so only a row nobody has edited is changed (see
+ * correctStarterFoods() in foodCatalog.js). Gyms follow through the catalogue
+ * sync, which also retires a never-synced copy still under the old name.
+ */
+export const STARTER_CORRECTIONS = [
+  { name: 'Chicken Thigh', unit: '100g', was: [209, 26, 0, 10.9], now: { name: 'Chicken Thigh (roasted, skinless)' } },
+  { name: 'Salmon', unit: '100g', was: [208, 20, 0, 13], now: { name: 'Salmon (raw)' } },
+  // NIN's figures for rohu include carbohydrate (by difference): the energy
+  // never added up without it.
+  { name: 'Rohu Fish', unit: '100g', was: [97, 16.6, 0, 1.4], now: { name: 'Rohu Fish (raw)', carbs_g: 4.4 } },
+  { name: 'Prawns', unit: '100g', was: [99, 24, 0.2, 0.3], now: { name: 'Prawns (cooked)' } },
+  // "Lean" with 17 g of fat was lamb with its fat on; Indian mutton is goat.
+  { name: 'Mutton (lean)', unit: '100g', was: [258, 25, 0, 17], now: { name: 'Mutton (lean, cooked)', calories: 143, protein_g: 27.1, fats_g: 3 } },
+  { name: 'Greek Yogurt (plain)', unit: '100g', was: [59, 10, 3.6, 0.4], now: { name: 'Greek Yogurt (plain, non-fat)', protein_g: 10.2 } },
+  // Carried 4%-fat (creamed) figures under a low-fat name.
+  { name: 'Cottage Cheese (low fat)', unit: '100g', was: [98, 11, 3.4, 4.3], now: { calories: 81, protein_g: 10.5, carbs_g: 4.8, fats_g: 2.3, sugar_g: 4.1 } },
+  // Carried baked-in-skin figures under "boiled".
+  { name: 'Sweet Potato (boiled)', unit: '100g', was: [90, 2, 21, 0.2], now: { calories: 76, protein_g: 1.4, carbs_g: 17.7, fats_g: 0.1 } },
+  // Fresh-pasta figures; dried pasta, cooked, is what people weigh.
+  { name: 'Pasta (cooked)', unit: '100g', was: [131, 5, 25, 1.1], now: { calories: 158, protein_g: 5.8, carbs_g: 30.9, fats_g: 0.9 } },
+  { name: 'Peanuts', unit: '100g', was: [567, 26, 16, 49], now: { name: 'Peanuts (raw)' } },
+  { name: 'Broccoli', unit: '100g', was: [34, 2.8, 7, 0.4], now: { name: 'Broccoli (raw)' } },
+  { name: 'Spinach', unit: '100g', was: [23, 2.9, 3.6, 0.4], now: { name: 'Spinach (raw)' } },
+];
+
+/** The old names of renamed starter foods. */
+export const RETIRED_STARTER_NAMES = STARTER_CORRECTIONS.filter((c) => c.now.name).map((c) => c.name);
 
 /**
  * Fills fibre and sugar on the standard foods. Only rows still at 0/0 are

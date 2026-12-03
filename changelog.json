@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "b56b2cd20b7c",
+      "date": "2026-12-03T15:37:08+05:30",
+      "type": "new",
+      "products": [
+        "library"
+      ],
+      "title": "Add food library modules (aliases, portions, recipes, reports, validation), DeviceInfo plugin and related updates"
+    },
+    {
       "key": "dc679b2f8e5a",
       "date": "2026-12-02T22:42:06+05:30",
       "type": "new",

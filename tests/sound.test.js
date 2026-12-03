@@ -226,6 +226,12 @@ describe('sound trigger API integrity', () => {
       ['playCheckIn(goal)', () => sound.playCheckIn('goal'), 4],
       ['playCheckIn(milestone)', () => sound.playCheckIn('milestone'), 9],
       ['playCheckIn(return)', () => sound.playCheckIn('return'), 1],
+      ['playSelect', () => sound.playSelect(), 1],
+      ['playStepForward', () => sound.playStepForward(0.5), 2],
+      ['playStepBack', () => sound.playStepBack(), 1],
+      ['playBuildingSteps(5)', () => sound.playBuildingSteps(5), 5],
+      ['playPlanReady', () => sound.playPlanReady(), 7],
+      ['playSaved', () => sound.playSaved(), 2],
     ];
 
     for (const [label, fn, expected] of cases) {
@@ -270,7 +276,24 @@ describe('sound trigger API integrity', () => {
         'checkIn',
         'checkInGoal',
         'checkInMilestone',
+        'pickerTick',
+        'select',
+        'stepForward',
+        'planReady',
+        'saved',
       ]),
     );
+  });
+});
+
+describe('picker ticks', () => {
+  it('drops ticks that arrive faster than a soft ratchet, so a fling never buzzes', async () => {
+    // Clear of any tick an earlier test played within the gap.
+    await new Promise((r) => setTimeout(r, 60));
+    const ctx = globalThis.__mockAudioContext;
+    sound.setSoundEnabled(true);
+    const before = ctx.oscillatorsCreated;
+    for (let i = 0; i < 20; i += 1) sound.playPickerTick();
+    assert.equal(ctx.oscillatorsCreated - before, 1);
   });
 });
