@@ -10190,6 +10190,101 @@ body[data-mode='light'] .navbar-tab.active {
   display: none;
 }
 
+/* A workout running while the logger is tucked away (see paintLiveBar in
+   portal.js): a floating bar just above the tab bar, on every tab. */
+.portal-live-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--tabbar-h, 72px) + 10px);
+  z-index: var(--z-nav);
+  width: min(400px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.35);
+}
+
+/* Room under the last row so the bar never sits on it. */
+.portal-app:has(> .portal-live-bar:not([hidden])) .portal-content {
+  padding-bottom: calc(170px + var(--safe-bottom));
+}
+
+.portal-live-bar[hidden],
+.portal-frame:not(.is-wide) .portal-app.is-typing .portal-live-bar {
+  display: none;
+}
+
+.portal-live-bar-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.portal-live-bar-up,
+.portal-live-bar-discard {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+
+.portal-live-bar-discard {
+  color: var(--danger, #dc2626);
+  cursor: pointer;
+}
+
+.portal-live-bar-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-live-bar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-live-bar-sub {
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 900px) {
+  .portal-frame.is-wide .portal-live-bar {
+    left: auto;
+    right: 24px;
+    transform: none;
+    bottom: 24px;
+    width: 380px;
+  }
+}
+
 /* ------------------------------------------------------------------ store */
 
 /*
@@ -51218,4 +51313,84 @@ body.ds-flow-open {
   display: flex;
   flex: none;
   gap: 6px;
+}
+
+/* ------------------------------------------------ phone snackbar (toasts) */
+/* On a phone a toast is a native snackbar rather than a floating web card: a
+   compact, centred bar in the inverse surface colour (light on the dark theme,
+   dark on the light one), no border, sitting just above the bottom nav. */
+@media (max-width: 560px) {
+  .toasts {
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .toast:not(.toast-update) {
+    pointer-events: auto;
+    touch-action: pan-y;
+    user-select: none;
+    width: fit-content;
+    max-width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px 12px 14px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--text);
+    color: var(--bg);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.1px;
+    line-height: 1.35;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.2);
+    animation: snackbar-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+    transition: transform 0.2s var(--ease), opacity 0.2s ease;
+  }
+
+  .toast:not(.toast-update) .toast-icon {
+    width: auto;
+    height: auto;
+    background: none;
+  }
+
+  .toast.success:not(.toast-update) .toast-icon {
+    color: color-mix(in srgb, var(--green) 72%, var(--bg));
+  }
+
+  .toast.error:not(.toast-update) .toast-icon {
+    color: color-mix(in srgb, var(--red) 80%, var(--bg));
+  }
+
+  .toast.info:not(.toast-update) .toast-icon {
+    color: color-mix(in srgb, var(--blue) 75%, var(--bg));
+  }
+
+  .toast:not(.toast-update) .toast-text {
+    padding-top: 0;
+  }
+
+  .toast.leaving:not(.toast-update) {
+    animation: snackbar-out 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+}
+
+@keyframes snackbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+}
+
+@keyframes snackbar-out {
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast:not(.toast-update),
+  .toast.leaving:not(.toast-update) {
+    animation: none !important;
+  }
 }

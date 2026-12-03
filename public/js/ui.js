@@ -1204,6 +1204,43 @@ export const personCell = (person) =>
 
 const TOAST_ICON = { success: 'checkCircle', error: 'xCircle', info: 'info' };
 
+/* On a phone a toast is a native-style snackbar: one at a time (a new one
+   replaces the last, as Android does), and tap or a sideways swipe dismisses it. */
+const phoneToasts = () => window.matchMedia('(max-width: 560px)').matches;
+
+function swipeToDismiss(node) {
+  let startX = null;
+  let dx = 0;
+  node.addEventListener('pointerdown', (event) => {
+    startX = event.clientX;
+    dx = 0;
+    node.style.transition = 'none';
+  });
+  node.addEventListener('pointermove', (event) => {
+    if (startX === null) return;
+    dx = event.clientX - startX;
+    node.style.transform = `translateX(${dx}px)`;
+    node.style.opacity = String(Math.max(0, 1 - Math.abs(dx) / 220));
+  });
+  const end = () => {
+    if (startX === null) return;
+    startX = null;
+    node.style.transition = '';
+    if (Math.abs(dx) > 80) {
+      node.style.transform = `translateX(${dx > 0 ? 120 : -120}%)`;
+      node.style.opacity = '0';
+      setTimeout(() => node.remove(), 200);
+    } else if (Math.abs(dx) < 6) {
+      removeAnimated(node, 'leaving', 300);
+    } else {
+      node.style.transform = '';
+      node.style.opacity = '';
+    }
+  };
+  node.addEventListener('pointerup', end);
+  node.addEventListener('pointercancel', end);
+}
+
 export function toast(message, kind = 'success') {
   const node = h(
     'div',
@@ -1211,7 +1248,12 @@ export function toast(message, kind = 'success') {
     h('span', { class: 'toast-icon' }, renderIcon(TOAST_ICON[kind] || 'info', { size: 14, stroke: 2.4 })),
     h('span', { class: 'toast-text' }, message),
   );
-  document.getElementById('toasts').append(node);
+  const stack = document.getElementById('toasts');
+  if (phoneToasts()) {
+    stack.querySelectorAll('.toast:not(.toast-update)').forEach((old) => old.remove());
+    swipeToDismiss(node);
+  }
+  stack.append(node);
   setTimeout(() => removeAnimated(node, 'leaving', 300), kind === 'error' ? 6000 : 3200);
 }
 

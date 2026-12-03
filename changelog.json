@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "2b78ec211454",
+      "date": "2026-12-03T16:35:41+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add floating live-workout bar and phone snackbar toasts"
+    },
+    {
       "key": "b56b2cd20b7c",
       "date": "2026-12-03T15:37:08+05:30",
       "type": "new",

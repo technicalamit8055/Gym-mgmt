@@ -6797,10 +6797,115 @@ function supplyLine(supply) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
           }
+          // Leaving the logger through the tab bar tucks it away, as Hevy does: the
+          // Workout tab then opens on its overview, with the floating bar to resume.
+          if (loggerShowing()) workoutMinimized = true;
           switchTab(tabDef.key);
         }
 
         const tabbar = navBar({ tabs: TABS, label: 'Main', class: 'portal-tabbar', onSelect: onTabTap });
+
+        /* ── Minimised workout ─────────────────────────────────────────────────
+         * A running session doesn't have to own the Workout tab. Back, the
+         * logger's chevron or another tab tuck it away: the Workout tab then shows
+         * its overview (plans, routines, history) and a floating bar above the tab
+         * bar — on every tab — keeps the clock in view and brings the logger back
+         * with one tap. */
+        let workoutMinimized = false;
+        const loggerShowing = () => active === 'workout' && !screenOpen && !workoutMinimized && Boolean(activeSession.read());
+
+        function minimizeWorkout() {
+          workoutMinimized = true;
+          switchTab('workout');
+        }
+        function resumeWorkout() {
+          workoutMinimized = false;
+          switchTab('workout');
+        }
+
+        const liveBarTitle = h('span', { class: 'portal-live-bar-clock' });
+        const liveBarSub = h('span', { class: 'portal-live-bar-sub' });
+        const liveBarDot = h('span', { class: 'portal-live-dot' });
+        const liveBar = h(
+          'div',
+          { class: 'portal-live-bar', hidden: true },
+          h(
+            'button',
+            { class: 'portal-live-bar-main', type: 'button', 'aria-label': 'Resume workout', onclick: resumeWorkout },
+            h('span', { class: 'portal-live-bar-up' }, renderIcon('chevronUp', { size: 22, stroke: 2.2 })),
+            h('span', { class: 'portal-live-bar-text' }, h('span', { class: 'portal-live-bar-title' }, liveBarDot, liveBarTitle), liveBarSub),
+          ),
+          h(
+            'button',
+            {
+              class: 'portal-live-bar-discard',
+              type: 'button',
+              title: 'Discard workout',
+              'aria-label': 'Discard workout',
+              onclick: () =>
+                confirmDialog({
+                  title: 'Discard this workout?',
+                  message: 'Everything logged in this session is thrown away. This cannot be undone.',
+                  confirmLabel: 'Discard',
+                  danger: true,
+                  onConfirm: () => {
+                    activeSession.clear();
+                    restAlarm.disarm();
+                    reportWorkoutEnded();
+                    workoutMinimized = false;
+                    paintLiveBar();
+                    if (active === 'workout' || active === 'home') refreshTab(active);
+                  },
+                }),
+            },
+            renderIcon('trash', { size: 20, stroke: 2 }),
+          ),
+        );
+        let liveBarInterval = null;
+        function paintLiveBarClock() {
+          const state = activeSession.read();
+          if (!state) return paintLiveBar();
+          const total = Math.max(0, Math.floor(sessionSeconds(state)));
+          const hours = Math.floor(total / 3600);
+          const mins = Math.floor((total % 3600) / 60);
+          const secs = total % 60;
+          liveBarTitle.textContent = `${state.paused_at ? 'Paused' : 'Workout'} ${hours ? `${hours}h ` : ''}${hours || mins ? `${mins}min ` : ''}${secs}s`;
+          liveBarDot.hidden = Boolean(state.paused_at);
+          const current = currentSetOf(state);
+          liveBarSub.textContent = current
+            ? current.exercise.exercise_name
+            : state.exercises.length
+              ? 'All sets done — tap to finish'
+              : state.workout_name || 'Add an exercise';
+        }
+        /** Shows the bar while a session runs and the logger isn't on screen. */
+        function paintLiveBar() {
+          const state = activeSession.read();
+          if (!state) workoutMinimized = false;
+          const show = Boolean(state) && !loggerShowing();
+          liveBar.hidden = !show;
+          if (show) {
+            paintLiveBarClock();
+            liveBarInterval ??= setInterval(() => {
+              // A portal replaced by a re-render (or a sign-out) stops its own clock.
+              if (liveBar.dataset.mounted && !liveBar.isConnected) {
+                clearInterval(liveBarInterval);
+                liveBarInterval = null;
+                return;
+              }
+              if (liveBar.isConnected) liveBar.dataset.mounted = '1';
+              paintLiveBarClock();
+            }, 1000);
+          } else if (liveBarInterval) {
+            clearInterval(liveBarInterval);
+            liveBarInterval = null;
+          }
+        }
+        // The bar sits just above the tab bar, whose height changes with the
+        // safe-area inset and the label size.
+        if ('ResizeObserver' in window) {
+          new ResizeObserver(() => liveBar.style.setProperty('--tabbar-h', `${tabbar.node.offsetHeight}px`)).observe(tabbar.node);
+        }
 
         function paintTabbar() {
           const open = TABS.find((tabDef) => tabDef.key === active);
@@ -6945,6 +7050,7 @@ function supplyLine(supply) {
           syncTabLayer();
           lastTab.set(key);
           paintTabbar();
+          paintLiveBar();
           topbarSub.textContent = TOPBAR_SUBTITLES[key] ?? '';
           // The Store draws its own header (delivery address, search, cart), so the
           // app's topbar steps aside while it is open.
@@ -6966,6 +7072,8 @@ function supplyLine(supply) {
             clear(content).append(node);
             content.scrollTop = 0;
             keepHeader();
+            // The tab may have just finished, discarded or picked up a session.
+            paintLiveBar();
           } catch (err) {
             if (active !== key) return;
             clear(content).append(
@@ -6993,6 +7101,7 @@ function supplyLine(supply) {
             clear(content).append(node);
             content.scrollTop = scroll;
             keepHeader();
+            paintLiveBar();
           } catch (err) {
             toast(err.message || 'Could not refresh this page', 'error');
           }
@@ -7004,7 +7113,31 @@ function supplyLine(supply) {
          * workout" button can fire the exact same 1-tap flow the Workout tab uses
          * instead of routing the member through an extra tap into that tab first.
          */
-        function startWorkoutSession({ name, day, planId, previous, lastSession, loggedWeights }) {
+        function startWorkoutSession(args) {
+          // The overview stays usable with a session tucked away, so a plan's
+          // Start can be tapped while one runs: never overwrite it silently.
+          if (activeSession.read()) {
+            confirmDialog({
+              title: 'Workout in progress',
+              message: 'You already have a workout running. Resume it, or discard it and start this one.',
+              confirmLabel: 'Discard & start new',
+              danger: true,
+              secondaryLabel: 'Resume',
+              onSecondary: () => {
+                closeModal();
+                resumeWorkout();
+              },
+              onConfirm: () => {
+                activeSession.clear();
+                restAlarm.disarm();
+                reportWorkoutEnded();
+                startWorkoutSession(args);
+              },
+            });
+            return;
+          }
+          const { name, day, planId, previous, lastSession, loggedWeights } = args;
+          workoutMinimized = false;
           const state = {
             workout_name: name,
             plan_id: planId ?? null,
@@ -7092,7 +7225,7 @@ function supplyLine(supply) {
           state.exercises.push({ ...entry, sets: [{ set_type: 'normal', weight_display: '', weight_kg: 0, reps: '', completed: false }] });
           activeSession.write(state);
           toast(`${exercise.name} added to your workout`);
-          switchTab('workout');
+          resumeWorkout();
         }
 
         const scanMachine = () => openMachineScanner({ onMachine: openMachine });
@@ -7120,6 +7253,8 @@ function supplyLine(supply) {
           const tab = target === 'diet' || target === 'food' ? 'diet' : 'workout';
           // Neither tab exists in a study-hall portal; the widgets ask to unlock there.
           if (!TABS.some((tabDef) => tabDef.key === tab)) return switchTab('home');
+          // A widget tap on Workout mid-session means the logger, not the overview.
+          if (tab === 'workout') workoutMinimized = false;
           await switchTab(tab);
           if (target === 'food' && active === 'diet' && !screenOpen) {
             openFoodSearch({ logDate: today(), onAdded: () => refreshTab('diet') });
@@ -7203,7 +7338,7 @@ function supplyLine(supply) {
                 : null,
             h(
               'button',
-              { class: 'btn primary portal-start-btn', type: 'button', onclick: () => switchTab('workout') },
+              { class: 'btn primary portal-start-btn', type: 'button', onclick: resumeWorkout },
               renderIcon('play', { size: 14 }),
               ' Resume workout',
             ),
@@ -7228,7 +7363,7 @@ function supplyLine(supply) {
             return h(
               'div',
               { class: 'portal-section' },
-              sectionHead("Today's focus", 'Resume', () => switchTab('workout')),
+              sectionHead("Today's focus", 'Resume', resumeWorkout),
               h('div', { class: 'portal-focus-grid' }, runningWorkoutCard(running)),
             );
           }
@@ -7303,7 +7438,7 @@ function supplyLine(supply) {
           return h(
             'div',
             { class: 'portal-section' },
-            sectionHead("Today's focus", running ? 'Resume' : 'View plan', () => switchTab('workout')),
+            sectionHead("Today's focus", running ? 'Resume' : 'View plan', running ? resumeWorkout : () => switchTab('workout')),
             h('div', { class: 'portal-focus-grid' }, ...cards),
           );
         }
@@ -8179,7 +8314,16 @@ function supplyLine(supply) {
           // detach, not stop: leaving for the Diet tab mid-rest keeps the rest in
           // the session so it is still counting on the way back, and the shell's
           // alarm rings its end if the member is still away.
+          // The phone's back (or gesture) tucks the session away to the Workout
+          // overview instead of leaving the tab for Home.
+          let minimizeLayer = pushBackLayer(() => {
+            minimizeLayer = null;
+            if (!content.isConnected) return false;
+            minimizeWorkout();
+          });
           const teardown = () => {
+            removeBackLayer(minimizeLayer);
+            minimizeLayer = null;
             loggerControls = null;
             rest.detach();
             restAlarm.arm();
@@ -10120,7 +10264,7 @@ function supplyLine(supply) {
                       type: 'button',
                       title: 'Minimise workout',
                       'aria-label': 'Minimise workout',
-                      onclick: () => switchTab('home'),
+                      onclick: minimizeWorkout,
                     },
                     renderIcon('chevronDown', { size: 26, stroke: 2.2 }),
                   ),
@@ -10981,8 +11125,10 @@ function supplyLine(supply) {
 
           // A session interrupted by a locked phone, a closed tab or a switch to
           // another device resumes exactly where it was.
+          // Unless the member tucked it away: then the tab shows its overview and
+          // the floating bar (paintLiveBar) brings the logger back.
           const resumed = activeSession.read();
-          if (resumed) {
+          if (resumed && !workoutMinimized) {
             // Re-reported on resume: the start may never have reached the server
             // (offline gym floor), and the same started_at does not re-arm a nudge.
             reportWorkoutStarted(resumed);
@@ -15478,7 +15624,7 @@ function supplyLine(supply) {
           if (!mounting && !content.isConnected) return;
           if (event.type === 'open') {
             if (mounting) openRequested = true;
-            else if (active !== 'workout' || screenOpen) switchTab('workout');
+            else if (active !== 'workout' || screenOpen || workoutMinimized) resumeWorkout();
           } else {
             applyNotificationAction(event.id, { repaint: !mounting });
           }
@@ -15557,7 +15703,7 @@ function supplyLine(supply) {
         // A student opening the institute on a laptop (to watch lectures, sit a
         // test) gets a full-screen layout with a sidebar instead of the phone
         // frame; see .portal-frame.is-wide in app.css.
-        const app = h('div', { class: 'portal-app' }, topbar, content, tabbar.node);
+        const app = h('div', { class: 'portal-app' }, topbar, content, liveBar, tabbar.node);
         // A native app's tab bar stays behind the keyboard; in the WebView the page
         // resizes and the bar rides up over what the member is typing into (the
         // logger's KG / REPS boxes). While a typing field has focus, the bar goes.
