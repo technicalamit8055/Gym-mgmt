@@ -298,6 +298,11 @@ workoutRoutes.post('/assign', (req, res) => {
     // it takes over from any plan the member had switched to. Their own plans
     // are kept, and switching back is one tap in the portal.
     run('UPDATE members SET own_workout_plan_id = NULL WHERE id = ?', [body.member_id]);
+    // A trainer programming someone nobody looks after takes them on as a
+    // client (the trainer app's list); an existing trainer is left alone.
+    if (req.user.role === 'trainer') {
+      run('UPDATE members SET trainer_id = ? WHERE id = ? AND trainer_id IS NULL', [req.user.id, body.member_id]);
+    }
     return run(
       `INSERT INTO member_workout_assignments (member_id, plan_id, assigned_by, start_date, end_date, notes)
        VALUES (?, ?, ?, ?, ?, ?)`,

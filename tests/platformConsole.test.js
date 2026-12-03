@@ -497,3 +497,46 @@ describe('member app after a gym lapses', () => {
     assert.equal((await call('POST', '/api/platform/admin/tenants/no-such-gym/member-app', { allowed: true }, { token: ops })).status, 404);
   });
 });
+
+describe('per-gym AI switch', () => {
+  const setAi = (enabled, slug = 'ironworks', token = ops) =>
+    call('POST', `/api/platform/admin/tenants/${slug}/ai`, { enabled }, { token });
+
+  it('is on for every gym by default', async () => {
+    const list = await call('GET', '/api/platform/admin/tenants', null, { token: ops });
+    assert.ok(list.body.items.every((t) => t.ai_enabled === true));
+  });
+
+  it('turns AI off for one gym only, and blocks every model call there', async () => {
+    const { aiAllowedForGym, getClient, setAiClientForTests } = await import('../src/aiCoach.js');
+    const { tenantStorage } = await import('../src/db.js');
+    setAiClientForTests({ models: {} });
+    try {
+      const res = await setAi(false);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.tenant.ai_enabled, 0);
+      assert.equal(res.body.tenant.logo_bytes, undefined);
+
+      const list = await call('GET', '/api/platform/admin/tenants', null, { token: ops });
+      assert.equal(list.body.items.find((t) => t.slug === 'ironworks').ai_enabled, false);
+      assert.equal(list.body.items.find((t) => t.slug === 'lapsed-gym').ai_enabled, true);
+
+      const inGym = (slug, fn) => tenantStorage.run({ slug }, fn);
+      assert.equal(inGym('ironworks', aiAllowedForGym), false);
+      assert.equal(inGym('lapsed-gym', aiAllowedForGym), true);
+      await assert.rejects(inGym('ironworks', getClient), (err) => err.status === 403);
+      assert.ok(await inGym('lapsed-gym', getClient));
+
+      assert.equal((await setAi(true)).status, 200);
+      assert.equal(inGym('ironworks', aiAllowedForGym), true);
+    } finally {
+      setAiClientForTests(null);
+    }
+  });
+
+  it('requires an operator and an explicit choice', async () => {
+    assert.equal((await call('POST', '/api/platform/admin/tenants/ironworks/ai', {}, { token: ops })).status, 400);
+    assert.equal((await setAi(true, 'no-such-gym')).status, 404);
+    assert.equal((await setAi(false, 'ironworks', await loginGym('ironworks'))).status, 403);
+  });
+});

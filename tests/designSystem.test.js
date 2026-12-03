@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
-const FILES = ['public/css/app.css', 'public/css/coaching.css', 'public/css/site.css'];
+const FILES = ['public/css/app.css', 'public/css/coaching.css', 'public/css/site.css', 'public/css/trainer.css'];
 const css = Object.fromEntries(FILES.map((f) => [f, read(f)]));
 
 /** Innermost rules as { sel, body, line }; comments blanked so offsets hold. */
@@ -204,6 +204,8 @@ describe('design system: ratchets (lower these as debt is paid; never raise them
     'public/css/app.css': { literalColour: 1083, pxFont: 755, important: 39 },
     'public/css/coaching.css': { literalColour: 142, pxFont: 53, important: 0 },
     'public/css/site.css': { literalColour: 144, pxFont: 37, important: 16 },
+    // The search field's four !important resets beat app.css's global input chrome.
+    'public/css/trainer.css': { literalColour: 0, pxFont: 0, important: 4 },
   };
   for (const f of FILES) {
     it(`${f}: literal colours outside token definitions`, () => assert.ok(count(f, literalColour) <= BASELINE[f].literalColour, `${count(f, literalColour)} > ${BASELINE[f].literalColour}: use a token (design-decisions.md)`));

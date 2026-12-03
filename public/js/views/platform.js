@@ -274,6 +274,58 @@ function memberAppCard(tenant, revenue, onChange) {
   );
 }
 
+/** The detail page and the list both carry the flag; a gym from before the
+ * column existed reads as on. */
+const aiOn = (tenant) => tenant.ai_enabled !== false && tenant.ai_enabled !== 0;
+
+/**
+ * Turns every AI feature on or off for one gym. Asked as a confirm: switching
+ * it off takes Ask Coach, plan building, voice admin and the WhatsApp
+ * assistant away from the gym and its members on their next request.
+ */
+function openAiToggle(tenant, onSaved) {
+  const enable = !aiOn(tenant);
+  confirmDialog({
+    title: enable ? `Turn AI on for ${tenant.gym_name}?` : `Turn AI off for ${tenant.gym_name}?`,
+    message: enable
+      ? 'Ask Coach, AI plan building and review, voice admin and the WhatsApp assistant come back for this gym and its members. The owner’s own Ask Coach switch still applies.'
+      : 'Ask Coach, AI plan building and review, voice admin and the WhatsApp assistant stop for this gym and its members straight away. Nothing they have saved is lost.',
+    confirmLabel: enable ? 'Turn AI on' : 'Turn AI off',
+    danger: !enable,
+    onConfirm: async () => {
+      await api.platformSetAi(tenant.slug, enable);
+      toast(enable ? `AI is on for ${tenant.gym_name}` : `AI is off for ${tenant.gym_name}`);
+      await onSaved();
+    },
+  });
+}
+
+/** The gym's AI switch on its detail page. */
+function aiCard(tenant, onChange) {
+  const on = aiOn(tenant);
+  return h(
+    'div',
+    { class: 'card' },
+    h('div', { class: 'card-head' }, cardTitle('sparkle', 'AI features', 'purple')),
+    h(
+      'dl',
+      { class: 'kv' },
+      ...kv('AI', h('span', { class: `badge ${on ? 'green' : 'red'}` }, on ? 'On' : 'Off — turned off by operator')),
+    ),
+    h(
+      'p',
+      { class: 'muted', style: 'font-size:12px;margin:10px 0' },
+      'Covers Ask Coach, AI plan building and review, voice admin, the WhatsApp assistant and, for coaching institutes, the admissions assistant and paper generator. Overrides the owner’s own Ask Coach setting.',
+    ),
+    h(
+      'button',
+      { class: `btn sm ${on ? 'danger' : 'primary'}`, type: 'button', onclick: () => openAiToggle(tenant, onChange) },
+      renderIcon(on ? 'ban' : 'sparkle', { size: 15 }),
+      on ? 'Turn AI off' : 'Turn AI on',
+    ),
+  );
+}
+
 /** Edits a gym's identity on its owner's behalf — the support case where a
  * name was typed wrong at signup or a timezone was never set. */
 function openEditModal(tenant, onSaved) {
@@ -818,6 +870,7 @@ async function drawDetail(row, bodyNode, { onChanged, refresh }) {
       ),
 
       memberAppCard(tenant, platformRevenue, refresh),
+      aiCard(tenant, refresh),
 
       h(
         'div',
@@ -1615,6 +1668,7 @@ export async function renderPlatformConsole({ context, rerender }) {
               'Member app kept',
             )
             : null,
+          aiOn(row) ? null : h('span', { class: 'badge red', title: 'The operator has turned AI off for this gym' }, 'AI off'),
         ),
     },
     {
@@ -1660,6 +1714,9 @@ export async function renderPlatformConsole({ context, rerender }) {
             row.member_app_after_lapse ? 'lock' : 'smartphone',
             row.member_app_after_lapse ? 'Close the member app if this gym lapses' : 'Keep the member app open if this gym lapses',
             () => openMemberAppToggle(row, rerender),
+          ),
+          rowAction(aiOn(row) ? 'ban' : 'sparkle', aiOn(row) ? 'Turn AI off for this gym' : 'Turn AI on for this gym', () =>
+            openAiToggle(row, rerender),
           ),
           renderIcon('chevronRight', { size: 16, class: 'op-row-chevron' }),
         ),

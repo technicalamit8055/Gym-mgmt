@@ -137,6 +137,12 @@ const MIGRATIONS = [
   // is also how every gym behaved before this column. Staff stay locked out
   // either way; see requireActiveSubscription in tenant.js.
   (db) => ensureColumn(db, 'tenants', 'member_app_after_lapse', 'INTEGER NOT NULL DEFAULT 0'),
+  // Operator kill switch for every AI feature at this gym — Ask Coach, the plan
+  // builder and reviewer, voice admin, the WhatsApp receptionist and CoachBook's
+  // admissions assistant and paper generator. On by default (how every gym
+  // behaved before this column); enforced in coachConfigured()/getClient() in
+  // src/aiCoach.js, so it overrides the owner's own Ask Coach switch.
+  (db) => ensureColumn(db, 'tenants', 'ai_enabled', 'INTEGER NOT NULL DEFAULT 1'),
   // Requests from the public /delete-account page (src/memberDeletion.js), for
   // members who can no longer sign in to delete their account in the app. The
   // operator verifies each one with the gym before anything is deleted.
@@ -490,6 +496,21 @@ export function setTenantStatus(slug, status, reason) {
 export function setTenantMemberAppAfterLapse(slug, allowed) {
   getRegistryDb().prepare('UPDATE tenants SET member_app_after_lapse = ? WHERE slug = ?').run(allowed ? 1 : 0, slug);
   return findTenantBySlug(slug);
+}
+
+/** Turns every AI feature on or off for one gym. Set from the operator console
+ * only — never the gym's own. */
+export function setTenantAiEnabled(slug, enabled) {
+  getRegistryDb().prepare('UPDATE tenants SET ai_enabled = ? WHERE slug = ?').run(enabled ? 1 : 0, slug);
+  return findTenantBySlug(slug);
+}
+
+/** Whether the operator lets this gym use AI. A slug the registry does not know
+ * (the dev/single-tenant database) is never switched off. */
+export function tenantAiEnabled(slug) {
+  if (!slug) return true;
+  const row = getRegistryDb().prepare('SELECT ai_enabled FROM tenants WHERE slug = ?').get(slug);
+  return !row || row.ai_enabled !== 0;
 }
 
 /** Moves a trial's end date — the operator console's way of granting an

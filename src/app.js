@@ -49,6 +49,7 @@ import { subscriptionRoutes } from './routes/subscriptions.js';
 import { trialRoutes } from './routes/trials.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
 import { workoutRoutes } from './routes/workouts.js';
+import { trainerRoutes } from './routes/trainer.js';
 import { biometricRoutes } from './routes/biometric.js';
 import { handleRazorpayWebhook } from './routes/billing.js';
 import { deviceAttendanceRoutes } from './routes/deviceAttendance.js';
@@ -238,6 +239,8 @@ export function createApp() {
   app.use('/api/member-documents', memberDocumentRoutes);
   app.use('/api/workouts', workoutRoutes);
   app.use('/api/diets', dietRoutes);
+  // The trainer app's own reads: one trainer's clients and their day.
+  app.use('/api/trainer', trainerRoutes);
   app.use('/api/fitness-addons', fitnessAddonRoutes);
   app.use('/api/leaderboard', leaderboardAdminRoutes);
   app.use('/api/store-hub', storeHubRoutes);

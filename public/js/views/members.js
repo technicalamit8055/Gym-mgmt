@@ -1085,6 +1085,104 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
     active: member.last_portal_login ? `Active · last sign-in ${date(member.last_portal_login)}` : 'Active',
   };
 
+  /*
+   * The trainer who looks after this member (the trainer app's "My clients").
+   * Only a gym has trainers. An owner or manager picks anyone, or nobody; a
+   * trainer can take the member on, or let go of their own client — the API
+   * (src/routes/trainer.js) refuses them anything more.
+   */
+  const hasTrainers = !isCoaching() && !isLibrary();
+  const isMine = member.trainer_id === session.user?.id;
+
+  async function setTrainer(trainerId) {
+    if (trainerId) await api.trainerAddClient(member.id, trainerId);
+    else await api.trainerRemoveClient(member.id);
+  }
+
+  async function openTrainerForm() {
+    let staff;
+    try {
+      ({ items: staff } = await api.staff({ active: 'true' }));
+    } catch (err) {
+      toast(err.message || 'Could not load staff', 'error');
+      return;
+    }
+    // Trainers first; an owner or manager who coaches can be picked too.
+    const rank = (s) => (s.role === 'trainer' ? 0 : 1);
+    staff.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+    openModal({
+      title: `Trainer · ${fullName(member)}`,
+      body: buildForm(
+        [
+          {
+            name: 'trainer_id',
+            label: 'Looked after by',
+            type: 'select',
+            full: true,
+            value: member.trainer_id ? String(member.trainer_id) : '',
+            options: [
+              { value: '', label: 'No trainer' },
+              ...staff.map((s) => ({ value: String(s.id), label: s.role === 'trainer' ? s.name : `${s.name} (${s.role === 'admin' ? 'owner' : s.role})` })),
+            ],
+            hint: `${member.first_name} appears in this trainer’s app, with their visits, workouts and food.`,
+          },
+        ],
+        {
+          submitLabel: 'Save',
+          onSubmit: async (values) => {
+            const next = values.trainer_id ? Number(values.trainer_id) : null;
+            if (next !== (member.trainer_id ?? null)) await setTrainer(next);
+            closeModal();
+            toast(next ? `${member.first_name} assigned to ${staff.find((s) => s.id === next)?.name}` : 'Trainer removed');
+            await reload();
+          },
+        },
+      ),
+    });
+  }
+
+  function trainerButton() {
+    if (!hasTrainers) return null;
+    if (session.managesBilling) {
+      return h('button', { class: 'btn sm', onclick: openTrainerForm }, renderIcon('dumbbell', { size: 15 }), member.trainer_id ? 'Change trainer' : 'Assign trainer');
+    }
+    // A trainer (or front desk) acts only for themselves.
+    if (session.user?.role !== 'trainer') return null;
+    return h(
+      'button',
+      {
+        class: 'btn sm',
+        onclick: () =>
+          isMine
+            ? confirmDialog({
+                title: `Let ${member.first_name} go?`,
+                message: `${fullName(member)} will leave your client list. Their plans and history stay as they are.`,
+                confirmLabel: 'Remove from my clients',
+                danger: true,
+                onConfirm: async () => {
+                  await setTrainer(null);
+                  toast(`${member.first_name} removed from your clients`);
+                  await reload();
+                },
+              })
+            : confirmDialog({
+                title: `Take on ${member.first_name}?`,
+                message: member.trainer_id
+                  ? `${fullName(member)} is ${member.trainer_name}’s client now. They will move to your list.`
+                  : `${fullName(member)} will join your client list.`,
+                confirmLabel: 'Add to my clients',
+                onConfirm: async () => {
+                  await setTrainer(session.user.id);
+                  toast(`${member.first_name} is now your client`);
+                  await reload();
+                },
+              }),
+      },
+      renderIcon(isMine ? 'close' : 'userPlus', { size: 15 }),
+      isMine ? 'Remove from my clients' : 'Add to my clients',
+    );
+  }
+
   const detailRow = (icon, label, value) => [
     h('dt', {}, renderIcon(icon, { size: 15, stroke: 1.9 }), label),
     h('dd', {}, value),
@@ -1131,6 +1229,15 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
             ...detailRow('target', 'Target exam', member.exam_target || '—'),
           ]
         : []),
+      ...(hasTrainers
+        ? detailRow(
+            'dumbbell',
+            'Trainer',
+            member.trainer_id
+              ? h('a', { href: `#/trainer/clients/${member.id}` }, member.trainer_id === session.user?.id ? `${member.trainer_name} (you)` : member.trainer_name)
+              : muted('No trainer'),
+          )
+        : []),
       ...detailRow('heartPulse', isCoaching() ? 'Notes' : 'Health notes', member.health_notes || '—'),
       ...detailRow('key', 'Device PIN', member.device_pin ?? muted('Not enrolled')),
       ...detailRow('lock', 'App login', appLoginStatus[member.portal_access]),
@@ -1166,6 +1273,7 @@ export async function renderMemberDetail({ params, setTitle, setActions, reload,
           )
         : null,
       h('button', { class: 'btn sm', onclick: openPhotoForm }, renderIcon('camera', { size: 15 }), 'Photo'),
+      trainerButton(),
       session.managesBilling
         ? h('button', { class: 'btn sm', onclick: openAppLoginForm }, renderIcon('key', { size: 15 }), 'App login')
         : null,

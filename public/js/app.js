@@ -74,6 +74,7 @@ import { renderExpenses } from './views/expenses.js';
 import { renderFitnessPlans } from './views/fitnessPlans.js';
 import { renderPortal } from './views/portal.js';
 import { renderFindGym } from './views/findGym.js';
+import { renderTrainerClient, renderTrainerClients, renderTrainerToday } from './views/trainer.js';
 import { coachingNav, coachingRoutes, coachingTabs } from './views/coaching/routes.js';
 import { renderPublicChangelog, renderWhatsNew, showWhatsNewPopup, unseenChanges } from './views/changelog.js';
 
@@ -120,6 +121,9 @@ function buildNav() {
   return [
     { section: 'Daily' },
     { path: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
+    // The trainer app (views/trainer.js) — a trainer's home, and there for an
+    // owner or manager who coaches clients of their own.
+    { path: '/trainer', label: 'My clients', icon: 'users' },
     { path: '/check-in', label: 'Check-in desk', icon: 'checkin' },
     { path: '/members', label: 'Members', icon: 'members' },
     // Leads and free trial passes; the WhatsApp front desk books into it.
@@ -241,6 +245,9 @@ function buildRoutes() {
       view: renderClasses,
     },
     { pattern: /^\/fitness-plans$/, title: 'Workout & Diet plans', view: renderFitnessPlans },
+    { pattern: /^\/trainer$/, title: 'Today', view: renderTrainerToday },
+    { pattern: /^\/trainer\/clients(?:\?.*)?$/, title: 'My clients', view: renderTrainerClients },
+    { pattern: /^\/trainer\/clients\/(\d+)$/, title: 'Client', view: renderTrainerClient },
     // /equipment/issues is where a broken-machine alert lands; /floor is the demand report.
     { pattern: /^\/equipment(?:\/(issues|floor))?$/, title: 'Equipment', view: renderEquipment },
   ];
@@ -562,6 +569,13 @@ function setControlIcon(button, name, label) {
   if (label) button.append(label);
 }
 
+/** Whether this account opens on the trainer app rather than the dashboard:
+ * a trainer, at a gym (a library has no trainers, an institute its own app). */
+const isTrainerHome = () => session.user?.role === 'trainer' && !isCoaching() && !isLibrary();
+
+/** Where "#/" and an unknown address lead for whoever is signed in. */
+const homePath = () => (isTrainerHome() ? '/trainer' : '/dashboard');
+
 /**
  * The four screens used all day, which the phone tab bar puts under a thumb.
  * Labels are the short ones: a tab is ~70px wide, so "Memberships & billing"
@@ -569,6 +583,17 @@ function setControlIcon(button, name, label) {
  */
 function buildTabs() {
   if (isCoaching()) return coachingTabs();
+  // A trainer's day is their clients and their classes, not the till: the
+  // trainer app's screens take the tab bar. `exact` keeps Today from lighting
+  // up under Clients, whose path it prefixes.
+  if (isTrainerHome()) {
+    return [
+      { path: '/trainer', label: 'Today', icon: 'home', exact: true },
+      { path: '/trainer/clients', label: 'Clients', icon: 'users' },
+      { path: '/check-in', label: 'Check-in', icon: 'checkin' },
+      { path: '/classes', label: 'Classes', icon: 'calendar' },
+    ];
+  }
   return [
     { path: '/dashboard', label: 'Home', icon: 'home' },
     { path: '/check-in', label: isLibrary() ? 'Attendance' : 'Check-in', icon: 'checkin' },
@@ -735,7 +760,7 @@ function renderShell() {
     ...buildTabs().map((tab) =>
       h(
         'a',
-        { class: 'tab', href: `#${tab.path}`, dataset: { path: tab.path } },
+        { class: 'tab', href: `#${tab.path}`, dataset: { path: tab.path, exact: tab.exact ? '1' : '' } },
         renderIcon(tab.icon, { size: 21 }),
         h('span', {}, tab.label),
       ),
@@ -860,18 +885,18 @@ async function renderPublicRoute(publicRoute) {
 let lastRenderedPath = null;
 
 async function renderRoute() {
-  const path = currentPath() || '/dashboard';
+  const path = currentPath() || homePath();
   const match = ROUTES.map((route) => ({ route, params: path.match(route.pattern) })).find((r) => r.params);
 
   if (!match) {
-    navigate('/dashboard');
+    navigate(homePath());
     return;
   }
   // A screen the owner has not given this account (Reports, Expenses): the
   // menu hides it, and a typed or bookmarked address lands on the dashboard.
   const gate = NAV.find((item) => item.perm && item.path && path.startsWith(item.path));
   if (gate && !session.has(gate.perm)) {
-    navigate('/dashboard');
+    navigate(homePath());
     return;
   }
 
@@ -886,7 +911,7 @@ async function renderRoute() {
   // isn't one of its four, so the bar always says where you are.
   let onTab = false;
   for (const tab of shell.tabbar.querySelectorAll('.tab[data-path]')) {
-    const active = path.startsWith(tab.dataset.path);
+    const active = tab.dataset.exact ? path === tab.dataset.path : path.startsWith(tab.dataset.path);
     onTab ||= active;
     tab.classList.toggle('active', active);
     if (active) tab.setAttribute('aria-current', 'page');
@@ -992,7 +1017,7 @@ async function dispatch() {
   // "#/" on its own domain. Signed out, it falls through to renderLogin()
   // below; signed in, it goes on to the app; the root domain has no sign-in.
   if (path === '/login' && (session.token || !platform.tenant)) {
-    navigate(session.token ? '/dashboard' : '/');
+    navigate(session.token ? homePath() : '/');
     return;
   }
 

@@ -501,7 +501,15 @@ describe('AI workout generator', () => {
 
   it('builds a draft from the gym’s library, cut to the member’s equipment', async () => {
     fake.reply = goodPlan();
-    const res = await ask({ goal: 'muscle_gain', level: 'beginner', days_per_week: 2, minutes: 45, equipment: 'dumbbells', notes: 'Bad left knee' });
+    const res = await ask({
+      goal: 'muscle_gain',
+      level: 'beginner',
+      days_per_week: 2,
+      minutes: 45,
+      equipment: 'dumbbells',
+      split: 'custom',
+      notes: 'My split — Day 1: Upper; Day 2: Lower. Bad left knee',
+    });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.plans_remaining_today, 1);
     assert.deepEqual(res.body.dropped, ['Laser Cannon Press']);
@@ -519,7 +527,8 @@ describe('AI workout generator', () => {
 
     // What Gemini was shown: the request, the member, and dumbbell kit only.
     const prompt = fake.calls[0].contents[0].parts[0].text;
-    assert.match(prompt, /"notes":"Bad left knee"/);
+    assert.match(prompt, /"split":"custom"/);
+    assert.match(prompt, /"notes":"My split — Day 1: Upper; Day 2: Lower. Bad left knee"/);
     assert.match(prompt, /"first_name":"Vikram"/);
     assert.match(prompt, /Dumbbell Bench Press \| chest \| dumbbell/);
     assert.doesNotMatch(prompt, /\| barbell/);
@@ -540,6 +549,9 @@ describe('AI workout generator', () => {
     const bad = await ask({ goal: 'get_huge', level: 'beginner', days_per_week: 3 });
     assert.equal(bad.status, 400);
     assert.ok(bad.body.details.goal);
+    const badSplit = await ask({ goal: 'strength', level: 'beginner', days_per_week: 3, split: 'random' });
+    assert.equal(badSplit.status, 400);
+    assert.ok(badSplit.body.details.split);
     assert.equal(fake.calls.length, 0);
 
     // Two plans made above; a third is over the cap of 2.

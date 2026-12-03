@@ -2187,6 +2187,26 @@ const MIGRATIONS = [
   (db) => {
     ensureColumn(db, 'member_sessions', 'device_name', 'TEXT');
   },
+  // The trainer who looks after a member — the "My clients" list in the
+  // trainer app (src/routes/trainer.js). Seeded from whoever already wrote the
+  // member's live routine, when that was a trainer, so a gym upgrading to this
+  // does not open to an empty list for every trainer who has been programming.
+  // Every migration runs on every open, so the backfill only happens the once,
+  // with the column: afterwards NULL means a trainer let the member go.
+  (db) => {
+    const cols = db.prepare('PRAGMA table_info(members)').all().map((c) => c.name);
+    if (cols.includes('trainer_id')) return;
+    db.exec('ALTER TABLE members ADD COLUMN trainer_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_members_trainer ON members(trainer_id) WHERE trainer_id IS NOT NULL');
+    db.exec(`
+      UPDATE members SET trainer_id = (
+        SELECT a.assigned_by FROM member_workout_assignments a
+        JOIN users u ON u.id = a.assigned_by AND u.role = 'trainer'
+        WHERE a.member_id = members.id AND a.status = 'active'
+      )
+      WHERE trainer_id IS NULL
+    `);
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

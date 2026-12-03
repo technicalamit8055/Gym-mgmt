@@ -13,6 +13,7 @@ import {
   PLAN_FOCUS,
   PLAN_GOALS,
   PLAN_LEVELS,
+  PLAN_SPLITS,
   askCoach,
   buildCoachContext,
   cleanMealPlan,
@@ -2074,8 +2075,10 @@ const PLAN_REQUEST_FIELDS = {
   days_per_week: { type: 'int', min: 1, max: 7, required: true },
   minutes: { type: 'int', min: 20, max: 150, default: 60 },
   equipment: { type: 'enum', values: Object.keys(PLAN_EQUIPMENT), default: 'full_gym' },
+  split: { type: 'enum', values: PLAN_SPLITS, default: 'auto' },
   focus: { type: 'enum', values: PLAN_FOCUS, default: 'balanced' },
-  notes: { type: 'string', max: 300 },
+  // Room for a day-by-day split as well as injuries and free text.
+  notes: { type: 'string', max: 600 },
 };
 
 /**

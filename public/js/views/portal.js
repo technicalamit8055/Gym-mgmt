@@ -7590,8 +7590,9 @@ function supplyLine(supply) {
             heroCard,
             pushPrimerSlot(),
             installPrimerSlot(),
-            coachHomeCard(),
+            // The tiles a member taps at the door come first; the coach follows.
             quickActions,
+            coachHomeCard(),
             consistencyCard(consistency, () => openConsistencySheet(me.consistency, { onChange: updateConsistency })),
             todaysFocus,
             activityCard,
@@ -13709,8 +13710,6 @@ function supplyLine(supply) {
             .coachBrief()
             .then(({ brief }) => {
               const insight = brief.insights[0];
-              const { done, goal } = brief.week;
-              const weekPct = goal > 0 ? Math.min(100, Math.round((done / goal) * 100)) : 0;
               slot.replaceChildren(
                 h(
                   'section',
@@ -13732,20 +13731,9 @@ function supplyLine(supply) {
                     h(
                       'div',
                       { class: 'coach-home-text' },
-                      h(
-                        'div',
-                        { class: 'coach-home-name' },
-                        h('strong', {}, 'AI Coach'),
-                        h('span', { class: 'coach-home-tag' }, renderIcon('sparkle', { size: 11, stroke: 2.4 }), 'Personal'),
-                      ),
+                      // The week's count lives in the streak card just below, so not here too.
+                      h('div', { class: 'coach-home-name' }, h('strong', {}, 'AI Coach')),
                       h('p', {}, brief.headline),
-                    ),
-                    // This week as a ring: workouts done against the member's own number.
-                    h(
-                      'div',
-                      { class: 'coach-home-week', style: `--p: ${weekPct}`, role: 'img', 'aria-label': `${done} of ${goal} workouts this week` },
-                      h('strong', {}, `${done}/${goal}`),
-                      h('small', {}, 'week'),
                     ),
                   ),
                   insight

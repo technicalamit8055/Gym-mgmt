@@ -1,13 +1,13 @@
 /**
  * Drives the real GymBook app for agents: a throwaway server with seeded
- * data, then API calls and headless-Edge screenshots as any of the four roles.
+ * data, then API calls and headless-Edge screenshots as any of the roles.
  *
  *   node .claude/skills/run-gymbook/driver.mjs serve            # keep running (background it)
  *   node .claude/skills/run-gymbook/driver.mjs shot <role> <route> <out.png> [--wait <text|css>] [--mobile] [--full]
  *   node .claude/skills/run-gymbook/driver.mjs api <role> <METHOD> <url> [json]
  *   node .claude/skills/run-gymbook/driver.mjs stop
  *
- * Roles: owner (gym staff admin), member (Asha, member app), seller
+ * Roles: owner (gym staff admin), trainer (Dinesh, trainer app), member (Asha, member app), seller
  * (QuickFit dark store), operator (platform admin), anon (no session).
  * Everything lives in <os tmp>/gymbook-run: databases, session.json, server.log.
  * Run from the repo root.
@@ -175,6 +175,37 @@ async function serve() {
     }
   }
 
+  // A trainer (Dinesh) with four clients, for the trainer app (#/trainer):
+  // memberships for three, Asha and Dev checked in, Asha mid-workout, a
+  // logged session with PRs, weigh-ins, a class today with bookings, and
+  // Esha left without a plan or membership so "Needs attention" has rows.
+  await call('POST', '/api/staff', { name: 'Dinesh Rao', email: 'dinesh@iron.test', password: 'trainerpass123', role: 'trainer' }, { token: staff });
+  const trainerLogin = (await call('POST', '/api/auth/login', { email: 'dinesh@iron.test', password: 'trainerpass123' })).body;
+  const trainer = trainerLogin.token;
+  const monthly = (await call('POST', '/api/plans', { name: 'Monthly Unlimited', price: 1500, duration_days: 30 }, { token: staff })).body;
+  const ids = [];
+  for (const m of members) ids.push((await call('GET', `/api/members?q=${m.code}`, null, { token: staff })).body.items[0].id);
+  for (const id of [ids[0], ids[2], ids[3]]) await call('POST', '/api/subscriptions', { member_id: id, plan_id: monthly.id }, { token: staff });
+  await call('POST', '/api/subscriptions', { member_id: ids[1], plan_id: monthly.id, start_date: daysAgo(26) }, { token: staff });
+  const routine = (await call('GET', '/api/workouts/templates', null, { token: trainer })).body.items[0];
+  for (const id of [ids[0], ids[2], ids[3]]) await call('POST', '/api/workouts/assign', { member_id: id, plan_id: routine.id, customise: true }, { token: trainer });
+  await call('POST', `/api/trainer/clients/${ids[4]}`, {}, { token: trainer });
+  await call('PATCH', `/api/members/${ids[0]}`, { health_notes: 'Mild lower-back pain — no heavy conventional deadlifts. Uses an inhaler (asthma).', date_of_birth: '1996-05-14', gender: 'female' }, { token: staff });
+  for (const id of [ids[0], ids[3], ids[1]]) await call('POST', '/api/attendance/check-in', { member_id: id }, { token: staff });
+  const asAsha = (meth, u, b) => call(meth, `/api/portal${u}`, b, { token: members[0].token });
+  await asAsha('POST', '/workouts/logs', {
+    workout_name: 'Push Day', duration_seconds: 3120,
+    sets: [
+      ...[40, 45, 47.5].map((w) => ({ exercise_name: 'Bench Press', muscle_group: 'chest', weight_kg: w, reps: 8 })),
+      ...[20, 22.5, 22.5].map((w) => ({ exercise_name: 'Overhead Press', muscle_group: 'shoulders', weight_kg: w, reps: 10 })),
+      ...[12, 12, 14].map((w) => ({ exercise_name: 'Incline Dumbbell Press', muscle_group: 'chest', weight_kg: w, reps: 12 })),
+    ],
+  });
+  for (const [d, kg] of [[27, 62.4], [20, 61.9], [13, 61.5], [6, 61.0], [0, 60.6]]) await asAsha('POST', '/weight', { weight_kg: kg, log_date: daysAgo(d) });
+  await asAsha('PUT', '/notifications/active-workout', { workout_name: 'Leg Day', started_at: Date.now() - 18 * 60000 });
+  const spin = (await call('POST', '/api/classes', { name: 'Morning HIIT', weekday: new Date().getDay(), start_time: '07:00', duration_min: 45, capacity: 12, room: 'Studio A', trainer_id: trainerLogin.user.id }, { token: staff })).body;
+  for (const id of ids.slice(0, 4)) await call('POST', '/api/bookings', { class_id: spin.id, member_id: id, class_date: daysAgo(0) }, { token: staff });
+
   const created = (await opsCall('POST', '/sellers', {
     name: 'QuickFit Dark Store', owner_name: 'Ravi', email: 'ravi@quickfit.test', phone: '9820011111', city: 'Mumbai', area: 'Bandra',
     owned: true, express_enabled: true, express_eta_minutes: 10, express_fee: 20, express_pincodes: '400050', gyms: ['ironworks'],
@@ -203,6 +234,7 @@ async function serve() {
     },
     roles: {
       owner: { token: staff, tenant: 'ironworks', storage: { 'gymbook.token.ironworks': staff, 'gymbook.user.ironworks': JSON.stringify(staffLogin.user) } },
+      trainer: { token: trainer, tenant: 'ironworks', storage: { 'gymbook.token.ironworks': trainer, 'gymbook.user.ironworks': JSON.stringify(trainerLogin.user) } },
       member: { token: members[0].token, tenant: 'ironworks', storage: { 'gymbook.member.token.ironworks': members[0].token, 'gymbook.member.user.ironworks': JSON.stringify(members[0].member) } },
       fresh: { token: members[1].token, tenant: 'ironworks', storage: { 'gymbook.member.token.ironworks': members[1].token, 'gymbook.member.user.ironworks': JSON.stringify(members[1].member) } },
       seller: { token: shop, tenant: null, storage: { 'gymbook.seller.token': shop } },

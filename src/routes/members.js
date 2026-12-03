@@ -245,6 +245,8 @@ memberRoutes.get('/:id', (req, res) => {
   const row = get(`${MEMBER_SELECT} WHERE m.id = ?`, [id]);
   if (!row) throw notFound('Member not found');
   const member = publicMember(row);
+  // Who looks after them in the trainer app (src/routes/trainer.js).
+  member.trainer_name = member.trainer_id ? (get('SELECT name FROM users WHERE id = ?', [member.trainer_id])?.name ?? null) : null;
 
   member.subscriptions = all(
     `SELECT s.*, p.name AS plan_name, p.duration_days

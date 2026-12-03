@@ -615,6 +615,8 @@ export const api = {
     request('POST', `/platform/admin/tenants/${slug}/status`, payload, { token: platformSession.token }),
   platformSetMemberApp: (slug, allowed) =>
     request('POST', `/platform/admin/tenants/${slug}/member-app`, { allowed }, { token: platformSession.token }),
+  platformSetAi: (slug, enabled) =>
+    request('POST', `/platform/admin/tenants/${slug}/ai`, { enabled }, { token: platformSession.token }),
   platformSetBusinessType: (slug, payload) =>
     request('POST', `/platform/admin/tenants/${slug}/business-type`, payload, { token: platformSession.token }),
   platformUpdateTenant: (slug, payload) =>
@@ -1004,6 +1006,13 @@ export const api = {
   unassignWorkoutPlan: (memberId) => request('POST', `/workouts/unassign/${memberId}`),
   memberWorkouts: (memberId, params) => request('GET', `/workouts/members/${memberId}${query(params)}`),
   workoutLog: (id) => request('GET', `/workouts/logs/${id}`),
+  // The trainer app (views/trainer.js): one trainer's clients and their day.
+  trainerToday: () => request('GET', '/trainer/today'),
+  trainerClients: (params) => request('GET', `/trainer/clients${query(params)}`),
+  trainerClient: (id) => request('GET', `/trainer/clients/${id}`),
+  trainerMemberSearch: (q) => request('GET', `/trainer/members${query({ q })}`),
+  trainerAddClient: (id, trainerId) => request('POST', `/trainer/clients/${id}`, trainerId ? { trainer_id: trainerId } : {}),
+  trainerRemoveClient: (id) => request('DELETE', `/trainer/clients/${id}`),
   exercises: (params) => request('GET', `/workouts/exercises${query(params)}`),
   // The AI coach in the template builder (src/routes/workouts.js).
   workoutCoachStatus: () => request('GET', '/workouts/coach/status'),

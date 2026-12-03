@@ -24200,23 +24200,50 @@ body:not([data-mode='light']) .ccard-bar {
   color: var(--muted);
 }
 
-/* Home's coach: a deep-navy card with a soft blue/violet glow in both themes,
-   so the AI reads as its own premium surface rather than another tile. */
+/* Home's coach. In the light theme a white card with a soft indigo tint, so it
+   sits with the other Home cards instead of outweighing them; in the dark theme
+   a deep-navy card with a blue/violet glow. Colours are set as variables here
+   and swapped once for dark below. */
 .coach-home {
-  --ch-text: #f8fafc;
-  --ch-muted: rgba(226, 232, 240, 0.7);
-  --ch-line: rgba(255, 255, 255, 0.1);
-  --ch-glass: rgba(255, 255, 255, 0.06);
+  --ch-text: #0f172a;
+  --ch-muted: #475569;
+  --ch-line: rgba(99, 102, 241, 0.16);
+  --ch-glass: rgba(255, 255, 255, 0.75);
+  --ch-glass-hover: #fff;
+  --ch-dots: rgba(99, 102, 241, 0.16);
+  --ch-ring: #fff;
+  --ch-chip: rgba(255, 255, 255, 0.85);
+  --ch-chip-text: #1e293b;
+  --ch-chip-ico: #6366f1;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 16px 16px;
+  padding: 16px;
   border-radius: 24px;
   color: var(--ch-text);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--ch-line);
+  background:
+    radial-gradient(90% 80% at 100% 0%, rgba(129, 140, 248, 0.16), transparent 60%),
+    radial-gradient(80% 70% at 0% 100%, rgba(96, 165, 250, 0.1), transparent 62%),
+    linear-gradient(160deg, #ffffff 0%, #f6f7ff 100%);
+  box-shadow: 0 10px 28px -18px rgba(30, 41, 59, 0.28);
+}
+
+body:not([data-mode='light']) .coach-home {
+  --ch-text: #f8fafc;
+  --ch-muted: rgba(226, 232, 240, 0.7);
+  --ch-line: rgba(255, 255, 255, 0.1);
+  --ch-glass: rgba(255, 255, 255, 0.06);
+  --ch-glass-hover: rgba(255, 255, 255, 0.1);
+  --ch-dots: rgba(255, 255, 255, 0.16);
+  --ch-ring: #0d1630;
+  --ch-chip: rgba(255, 255, 255, 0.07);
+  --ch-chip-text: #e2e8f0;
+  --ch-chip-ico: #93c5fd;
+  border-color: rgba(148, 163, 184, 0.18);
   background:
     radial-gradient(110% 85% at 100% 0%, rgba(99, 102, 241, 0.42), transparent 58%),
     radial-gradient(90% 80% at 0% 100%, rgba(37, 99, 235, 0.32), transparent 62%),
@@ -24234,7 +24261,7 @@ body:not([data-mode='light']) .ccard-bar {
   width: 60%;
   height: 70%;
   pointer-events: none;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1.2px);
+  background-image: radial-gradient(var(--ch-dots) 1px, transparent 1.2px);
   background-size: 14px 14px;
   -webkit-mask-image: radial-gradient(80% 80% at 100% 0%, #000, transparent 70%);
   mask-image: radial-gradient(80% 80% at 100% 0%, #000, transparent 70%);
@@ -24253,12 +24280,12 @@ body:not([data-mode='light']) .ccard-bar {
 .coach-home-face {
   position: relative;
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   padding: 2px;
   border-radius: 50%;
   background: conic-gradient(from 200deg, #60a5fa, #a78bfa, #22d3ee, #60a5fa);
-  box-shadow: 0 0 22px -4px rgba(129, 140, 248, 0.7);
+  box-shadow: 0 0 18px -6px rgba(129, 140, 248, 0.7);
 }
 
 .coach-home-face-in {
@@ -24269,9 +24296,14 @@ body:not([data-mode='light']) .ccard-bar {
   height: 100%;
   border-radius: 50%;
   overflow: hidden;
+  background: #eef2ff;
+  color: #6366f1;
+  border: 2px solid var(--ch-ring);
+}
+
+body:not([data-mode='light']) .coach-home-face-in {
   background: #1e293b;
   color: #93c5fd;
-  border: 2px solid #0d1630;
 }
 
 .coach-home-face-in img {
@@ -24284,13 +24316,13 @@ body:not([data-mode='light']) .ccard-bar {
 
 .coach-home-live {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
+  right: 0;
+  bottom: 0;
   width: 13px;
   height: 13px;
   border-radius: 50%;
   background: #22c55e;
-  border: 2.5px solid #0d1630;
+  border: 2.5px solid var(--ch-ring);
 }
 
 .coach-home-live::after {
@@ -24333,25 +24365,8 @@ body:not([data-mode='light']) .ccard-bar {
   white-space: nowrap;
 }
 
-.coach-home-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: #c7d2fe;
-  background: rgba(129, 140, 248, 0.18);
-  border: 1px solid rgba(129, 140, 248, 0.32);
-}
-
 .coach-home-text p {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   font-size: 13.5px;
   line-height: 1.4;
   color: var(--ch-muted);
@@ -24359,47 +24374,6 @@ body:not([data-mode='light']) .ccard-bar {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* The week ring: a conic arc masked to a band, so it sits on any glow. */
-.coach-home-week {
-  --p: 0;
-  position: relative;
-  flex: none;
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.coach-home-week::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(#34d399 calc(var(--p) * 1%), rgba(255, 255, 255, 0.13) 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
-}
-
-.coach-home-week strong {
-  font-size: 14.5px;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-
-.coach-home-week small {
-  margin-top: 3px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ch-muted);
 }
 
 .coach-home .coach-insight {
@@ -24412,8 +24386,8 @@ body:not([data-mode='light']) .ccard-bar {
 }
 
 .coach-home .coach-insight:hover {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(147, 197, 253, 0.35);
+  background: var(--ch-glass-hover);
+  border-color: rgba(99, 102, 241, 0.35);
 }
 
 .coach-home .coach-insight:active {
@@ -24431,10 +24405,10 @@ body:not([data-mode='light']) .ccard-bar {
 }
 
 .coach-home .coach-insight>svg {
-  color: rgba(226, 232, 240, 0.5);
+  color: var(--ch-muted);
 }
 
-/* Ask: one white pill on the navy, the card's clear call to action. */
+/* Ask: one white pill, the card's clear call to action. */
 .coach-home-ask {
   display: flex;
   align-items: center;
@@ -24442,6 +24416,12 @@ body:not([data-mode='light']) .ccard-bar {
   padding-right: 6px;
   border-radius: 999px;
   background: #fff;
+  border: 1px solid var(--ch-line);
+  box-shadow: 0 6px 16px -12px rgba(30, 41, 59, 0.35);
+}
+
+body:not([data-mode='light']) .coach-home-ask {
+  border-color: transparent;
   box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.7);
 }
 
@@ -24506,24 +24486,18 @@ body:not([data-mode='light']) .ccard-bar {
   padding: 0 13px;
   font-size: 12.5px;
   font-weight: 600;
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.07);
-  color: #e2e8f0;
+  border-color: var(--ch-line);
+  background: var(--ch-chip);
+  color: var(--ch-chip-text);
 }
 
 .coach-home .coach-chips .coach-chip svg {
-  color: #93c5fd;
+  color: var(--ch-chip-ico);
 }
 
 .coach-home .coach-chips .coach-chip:hover {
-  border-color: rgba(147, 197, 253, 0.4);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-@media (max-width: 340px) {
-  .coach-home-tag {
-    display: none;
-  }
+  border-color: rgba(99, 102, 241, 0.4);
+  background: var(--ch-glass-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -24986,45 +24960,413 @@ body:not([data-mode='light']) .ccard-bar {
   color: var(--on-brand);
 }
 
-/* The AI plan generator sheet (openPlanGenerator in public/js/coach.js). */
+/* The AI plan generator sheet (openPlanGenerator in public/js/coach.js).
+   Numbered steps of tappable cards and segments, a live summary over a
+   glowing button, and a "building your plan" screen while the AI works.
+   .gen-chips / .gen-chip are shared with the plan coach (planCoach.js). */
 .gen-sheet {
   display: flex;
   flex-direction: column;
-  gap: 14px;
 }
 
-.gen-field {
+.gen-form {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: var(--space-xl);
 }
 
-.gen-label {
+.gen-form[hidden],
+.gen-building[hidden],
+.gen-dayplan[hidden],
+.gen-dayplan-row[hidden] {
+  display: none;
+}
+
+/* The header tile breathes, so the sheet reads as alive, not a form. */
+.gen-modal .modal-head-icon {
+  animation: gen-breathe 3.2s ease-in-out infinite;
+}
+
+@keyframes gen-breathe {
+  50% {
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 45%, transparent),
+      inset 0 -6px 12px color-mix(in srgb, black 18%, transparent),
+      0 14px 34px -6px var(--brand),
+      0 0 0 10px color-mix(in srgb, var(--brand) 10%, transparent);
+  }
+}
+
+/* A step: number badge, title, the current pick on the right. */
+.gen-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.gen-step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gen-step-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: var(--text-caption);
+  font-weight: 800;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+.gen-step-title {
+  margin: 0;
+  font-size: var(--text-lead);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.gen-step-value {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-small);
+  font-weight: 650;
+  color: var(--brand-ink);
+}
+
+.gen-hint {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.gen-sub-label {
+  margin-top: var(--space-xs);
   font-size: var(--text-label);
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--muted);
 }
 
-.gen-chips {
+/* Cards: goal and equipment. Two columns; an odd last card spans both. */
+.gen-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gen-cards.is-goal .gen-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.gen-card {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 104px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1.5px solid color-mix(in srgb, var(--text) 9%, var(--border));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-2));
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s var(--ease), box-shadow 0.2s ease;
+}
+
+.gen-cards.is-goal .gen-card:last-child:nth-child(odd) {
+  flex-direction: row;
+  align-items: center;
+  min-height: 0;
+}
+
+.gen-card:active {
+  transform: scale(0.97);
+}
+
+.gen-card-ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.gen-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gen-card-text strong {
+  font-size: var(--text-body-lg);
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.gen-card-text small {
+  font-size: var(--text-label);
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.gen-card-tick {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--on-brand);
+  background: var(--brand);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.gen-card.on {
+  border-color: var(--brand);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--brand) 18%, transparent), transparent 70%),
+    var(--surface-2);
+  box-shadow: 0 10px 26px -14px var(--brand), inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+.gen-card.on .gen-card-ico {
+  color: var(--on-brand);
+  background: var(--brand);
+}
+
+.gen-card.on .gen-card-tick {
+  opacity: 1;
+  transform: none;
+}
+
+/* Segmented controls: experience and session length. */
+.gen-seg {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-xs);
+  padding: var(--space-xs);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 5%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 8%, var(--border));
+}
+
+.gen-seg-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 52px;
+  padding: var(--space-sm) var(--space-xs);
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.gen-seg-btn strong {
+  font-size: var(--text-title-sm);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text);
+}
+
+.gen-seg-btn strong small {
+  font-size: var(--text-caption);
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.gen-seg-sub {
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.gen-seg-btn.on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 6px 18px -10px var(--brand), inset 0 0 0 1.5px var(--brand);
+}
+
+.gen-seg-btn.on .gen-seg-sub,
+.gen-seg-btn.on strong small {
+  color: var(--brand-ink);
+}
+
+/* Signal bars: one, two or three lit for the level. */
+.gen-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
+}
+
+.gen-bars i {
+  width: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  transition: background 0.2s ease;
+}
+
+.gen-bars i:nth-child(1) {
+  height: 6px;
+}
+
+.gen-bars i:nth-child(2) {
+  height: 10px;
+}
+
+.gen-bars i:nth-child(3) {
+  height: 14px;
+}
+
+.gen-seg-btn.on .gen-bars i:nth-child(1),
+.gen-seg-btn.on .gen-bars[data-bars='2'] i:nth-child(2),
+.gen-seg-btn.on .gen-bars[data-bars='3'] i {
+  background: var(--brand);
+}
+
+/* Days a week: big round numbers, then the week they make. */
+.gen-days {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gen-day {
+  height: 52px;
+  border-radius: var(--radius-lg);
+  border: 1.5px solid color-mix(in srgb, var(--text) 9%, var(--border));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-2));
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-title);
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s var(--ease), box-shadow 0.2s ease;
+}
+
+.gen-day:active {
+  transform: scale(0.94);
+}
+
+.gen-day.on {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: 0 10px 24px -12px var(--brand);
+}
+
+.gen-week {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
+  border: 1px dashed color-mix(in srgb, var(--text) 12%, var(--border));
+}
+
+.gen-week-cells {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
+.gen-week-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.gen-week-cell b {
+  font-size: var(--text-caption);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.gen-week-cell i {
+  width: 100%;
+  max-width: 30px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.gen-week-cell.on b {
+  color: var(--text);
+}
+
+.gen-week-cell.on i {
+  background: var(--brand);
+  box-shadow: 0 0 12px -2px var(--brand);
+}
+
+.gen-week-note {
+  text-align: center;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Chips: split and focus (and the plan coach's quick picks). */
+.gen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
 .gen-chip {
-  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
   padding: 0 14px;
   border-radius: 999px;
   cursor: pointer;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
+  border: 1.5px solid color-mix(in srgb, var(--text) 9%, var(--border));
+  background: color-mix(in srgb, var(--text) 3%, var(--surface-2));
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  font-size: var(--text-small);
+  font-weight: 650;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gen-chip .svg-icon {
+  color: var(--muted);
 }
 
 .gen-chip:hover {
@@ -25037,32 +25379,195 @@ body:not([data-mode='light']) .ccard-bar {
   color: var(--on-brand);
 }
 
-.gen-notes {
-  width: 100%;
-  min-height: 64px;
-  font-size: var(--text-body);
+.gen-chip.on .svg-icon {
+  color: inherit;
 }
 
+/* "My own days": one line per training day. */
+.gen-dayplan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--brand) 6%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+  animation: gen-reveal 0.28s var(--ease);
+}
+
+.gen-dayplan-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.gen-dayplan-num {
+  flex: none;
+  width: 52px;
+  font-size: var(--text-label);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--brand-ink);
+}
+
+.gen-dayplan .gen-dayplan-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: var(--text-body-lg);
+}
+
+@keyframes gen-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Notes: one-tap tags, then free text with a readable placeholder. */
+.gen-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.gen-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px dashed color-mix(in srgb, var(--text) 16%, var(--border));
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gen-tag .svg-icon {
+  color: var(--muted);
+}
+
+.gen-tag.on {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--brand) 55%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.gen-tag.on .svg-icon {
+  color: inherit;
+}
+
+.gen-notes-wrap {
+  position: relative;
+}
+
+.gen-notes-wrap .gen-notes {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  font-size: var(--text-body-lg);
+  line-height: 1.45;
+}
+
+.gen-notes::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.gen-count {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Footer: the plan in one line, the button, the allowance. */
 .gen-foot {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   width: 100%;
+}
+
+/* One line: the parts are dot-separated and the last one gives way. */
+.gen-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: var(--text-small);
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.gen-summary span {
+  color: var(--text);
+}
+
+.gen-summary span + span::before {
+  content: ' · ';
+  color: var(--muted);
+}
+
+.is-building .gen-summary {
+  display: none;
 }
 
 /* flex: none — the phone rule for footer buttons (flex: 1 1 130px) would
    make this 130px tall in a column. */
 .gen-foot .gen-go {
+  position: relative;
+  overflow: hidden;
   flex: none;
   width: 100%;
   justify-content: center;
   gap: var(--space-sm);
-  height: 46px;
-  font-size: var(--text-body-lg);
+  height: 54px;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-lead);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 14px 30px -12px var(--brand), inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
+}
+
+/* A slow sheen across the button: the one thing on the sheet that moves. */
+.gen-foot .gen-go::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, white 34%, transparent) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: gen-sheen 3.6s ease-in-out 1s infinite;
+  pointer-events: none;
+}
+
+.gen-foot .gen-go:disabled::after {
+  display: none;
+}
+
+@keyframes gen-sheen {
+  55%,
+  100% {
+    transform: translateX(120%);
+  }
 }
 
 .gen-go.is-busy {
-  opacity: 0.8;
+  opacity: 0.85;
   cursor: progress;
 }
 
@@ -25076,9 +25581,201 @@ body:not([data-mode='light']) .ccard-bar {
   }
 }
 
+.gen-remaining {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.gen-remaining .svg-icon {
+  color: var(--brand-ink);
+}
+
+.gen-remaining.is-out {
+  color: var(--amber);
+}
+
+/* Building: an orb, a progress bar and steps that tick off. */
+.gen-building {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-lg) 0 var(--space-sm);
+  text-align: center;
+  animation: gen-reveal 0.3s var(--ease);
+}
+
+.gen-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  margin-bottom: var(--space-sm);
+}
+
+.gen-orb-core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  color: var(--on-brand);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--brand) 70%, white), var(--brand) 60%);
+  box-shadow: 0 0 40px -4px var(--brand), 0 0 0 8px color-mix(in srgb, var(--brand) 14%, transparent);
+  animation: gen-pulse 1.8s ease-in-out infinite;
+}
+
+.gen-orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--brand);
+  border-right-color: color-mix(in srgb, var(--brand) 40%, transparent);
+  animation: gen-spin 1.6s linear infinite;
+}
+
+.gen-orb-ring.is-2 {
+  inset: 10px;
+  border-top-color: color-mix(in srgb, var(--brand) 55%, transparent);
+  border-right-color: transparent;
+  border-left-color: color-mix(in srgb, var(--brand) 30%, transparent);
+  animation-duration: 2.4s;
+  animation-direction: reverse;
+}
+
+@keyframes gen-pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.gen-building.is-done .gen-orb-ring {
+  animation: none;
+  border-color: var(--brand);
+}
+
+.gen-building.is-done .gen-orb-core {
+  animation: none;
+  transform: scale(1.08);
+}
+
+.gen-build-title {
+  margin: 0;
+  font-size: var(--text-headline);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.gen-build-sub {
+  max-width: 300px;
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.gen-build-bar {
+  width: 100%;
+  max-width: 320px;
+  height: 6px;
+  margin: var(--space-xs) 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.gen-build-bar-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 55%, transparent), var(--brand));
+  box-shadow: 0 0 12px var(--brand);
+  transition: width 2.8s var(--ease);
+}
+
+.gen-build-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.gen-build-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--muted);
+  opacity: 0.5;
+  transition: opacity 0.3s ease, color 0.3s ease;
+}
+
+.gen-build-dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text) 18%, transparent);
+  color: transparent;
+  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+.gen-build-step.now {
+  opacity: 1;
+  color: var(--text);
+}
+
+.gen-build-step.now .gen-build-dot {
+  border-color: var(--brand);
+  border-right-color: transparent;
+  animation: gen-spin 0.9s linear infinite;
+}
+
+.gen-build-step.done {
+  opacity: 1;
+  color: var(--text);
+}
+
+.gen-build-step.done .gen-build-dot {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .gen-go.is-busy svg {
+  .gen-modal .modal-head-icon,
+  .gen-foot .gen-go::after,
+  .gen-go.is-busy svg,
+  .gen-orb-core,
+  .gen-orb-ring,
+  .gen-build-step.now .gen-build-dot,
+  .gen-dayplan,
+  .gen-building {
     animation: none;
+  }
+
+  .gen-card,
+  .gen-day,
+  .gen-build-bar-fill {
+    transition: none;
   }
 }
 

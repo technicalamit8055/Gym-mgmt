@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { gymOffsetMinutes } from './clock.js';
+import { coachConfigured } from './aiCoach.js';
 import { checkinMembers, checkinMessage } from './coachBrief.js';
 import { config, DEFAULT_TENANT_SLUG } from './config.js';
 import { all, get, run, tenantStorage, tx } from './db.js';
@@ -761,7 +762,7 @@ function workoutNudges(settings, now) {
  * time each of them picked. Their own switch decides, so it does not also
  * depend on the workout reminders' one. */
 function coachCheckins(clock) {
-  if (!config.aiCoach.project || fitnessSettings().ai_coach_enabled === 0) return [];
+  if (!coachConfigured() || fitnessSettings().ai_coach_enabled === 0) return [];
   const time = `${String(Math.floor(clock.minutes / 60)).padStart(2, '0')}:${String(clock.minutes % 60).padStart(2, '0')}`;
   const jobs = [];
   for (const { member_id: memberId, checkin_time: slot } of checkinMembers()) {

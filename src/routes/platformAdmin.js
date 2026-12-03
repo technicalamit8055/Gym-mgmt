@@ -130,6 +130,7 @@ import {
   listDevicesForTenant,
   listTenants,
   setTenantBusinessType,
+  setTenantAiEnabled,
   setTenantMemberAppAfterLapse,
   setTenantStatus,
   setTenantTrialEnd,
@@ -325,6 +326,7 @@ platformAdminRoutes.get('/tenants', (req, res) => {
       suspended_reason: tenant.suspended_reason ?? null,
       razorpay_subscription_id: tenant.razorpay_subscription_id ?? null,
       member_app_after_lapse: Boolean(tenant.member_app_after_lapse),
+      ai_enabled: tenant.ai_enabled !== 0,
       platform_revenue: revenueBySlug.get(tenant.slug) ?? emptyPlatformRevenue(),
       custom_domains: domainsBySlug.get(tenant.slug) ?? [],
       stats: withStats ? tenantStats(tenant) : undefined,
@@ -594,6 +596,24 @@ platformAdminRoutes.post('/tenants/:slug/member-app', (req, res) => {
   console.warn(
     `[platform] member app after lapse ${body.allowed ? 'allowed' : 'restricted'} for gym "${tenant.slug}" by ${req.platformAdmin.email}`,
   );
+  res.json({ tenant: withoutLogoBytes(updated) });
+});
+
+/**
+ * Turns every AI feature on or off for one gym — Ask Coach, the plan builder
+ * and reviewer, voice admin, the WhatsApp receptionist, CoachBook's admissions
+ * assistant and paper generator. For a gym abusing the model, one that has not
+ * paid for it, or one that asked for it off. Overrides the owner's own Ask
+ * Coach switch; takes effect on the gym's next request.
+ */
+platformAdminRoutes.post('/tenants/:slug/ai', (req, res) => {
+  const tenant = findTenantBySlug(req.params.slug);
+  if (!tenant) throw notFound('No gym with that address');
+
+  const body = parse(req.body, { enabled: { type: 'boolean', required: true } });
+
+  const updated = setTenantAiEnabled(tenant.slug, body.enabled);
+  console.warn(`[platform] AI ${body.enabled ? 'enabled' : 'disabled'} for gym "${tenant.slug}" by ${req.platformAdmin.email}`);
   res.json({ tenant: withoutLogoBytes(updated) });
 });
 

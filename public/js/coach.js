@@ -2313,141 +2313,514 @@ function mentionText(text, mentions) {
 
 /* ── AI workout generator ─────────────────────────────────────────────── */
 
+/** Each choice as [value, label, icon?, hint?]. Values are the server's keys. */
 const PLAN_CHOICES = {
   goal: [
-    ['muscle_gain', 'Build muscle'],
-    ['fat_loss', 'Lose fat'],
-    ['strength', 'Get stronger'],
-    ['endurance', 'Endurance'],
-    ['general_fitness', 'General fitness'],
+    ['muscle_gain', 'Build muscle', 'bicep', '8–12 reps, more size'],
+    ['fat_loss', 'Lose fat', 'flame', 'Higher reps + cardio'],
+    ['strength', 'Get stronger', 'barbell', 'Heavy 3–6 rep sets'],
+    ['endurance', 'Endurance', 'heartPulse', 'Light, fast, high reps'],
+    ['general_fitness', 'General fitness', 'activity', 'A bit of everything, done well'],
   ],
   level: [
-    ['beginner', 'Beginner'],
-    ['intermediate', 'Intermediate'],
-    ['advanced', 'Advanced'],
+    ['beginner', 'Beginner', 1, 'New, or under 6 months of steady training. Simpler moves, more machines.'],
+    ['intermediate', 'Intermediate', 2, '6 months to 2 years in. Comfortable with the main lifts.'],
+    ['advanced', 'Advanced', 3, '2+ years of serious training. More volume, harder sets.'],
   ],
   days_per_week: [2, 3, 4, 5, 6].map((n) => [n, String(n)]),
-  minutes: [30, 45, 60, 90].map((n) => [n, `${n} min`]),
+  // The exercise counts are the ones the server's prompt asks the model for.
+  minutes: [
+    [30, '30', '~4 moves'],
+    [45, '45', '5–6 moves'],
+    [60, '60', '5–6 moves'],
+    [90, '90', '6–8 moves'],
+  ],
   equipment: [
-    ['full_gym', 'Full gym'],
-    ['machines', 'Machines & cables'],
-    ['dumbbells', 'Dumbbells'],
-    ['bodyweight', 'Bodyweight'],
+    ['full_gym', 'Full gym', 'barbell', 'Everything on the floor'],
+    ['machines', 'Machines & cables', 'equipment', 'Guided, joint-friendly'],
+    ['dumbbells', 'Dumbbells', 'weight', 'Free weights only'],
+    ['bodyweight', 'Bodyweight', 'yoga', 'No kit needed'],
+  ],
+  split: [
+    ['auto', 'Smart pick', 'sparkle'],
+    ['full_body', 'Full body'],
+    ['upper_lower', 'Upper / Lower'],
+    ['ppl', 'Push / Pull / Legs'],
+    ['body_part', 'Body part'],
+    ['custom', 'My own days', 'edit'],
   ],
   focus: [
-    ['balanced', 'Balanced'],
-    ['upper_body', 'Upper body'],
-    ['lower_body', 'Lower body'],
-    ['chest_back', 'Chest & back'],
-    ['arms_shoulders', 'Arms & shoulders'],
-    ['glutes_legs', 'Glutes & legs'],
-    ['core', 'Core'],
+    ['balanced', 'Balanced', 'target'],
+    ['upper_body', 'Upper body', 'muscleShoulders'],
+    ['lower_body', 'Lower body', 'muscleLeg'],
+    ['chest_back', 'Chest & back', 'muscleBack'],
+    ['arms_shoulders', 'Arms & shoulders', 'muscleArm'],
+    ['glutes_legs', 'Glutes & legs', 'muscleLeg'],
+    ['core', 'Core', 'muscleCore'],
   ],
 };
 
+const SPLIT_NAMES = {
+  full_body: 'Full body',
+  upper_lower: 'Upper / Lower',
+  ppl: 'Push / Pull / Legs',
+  body_part: 'Body part',
+  custom: 'Your own days',
+};
+
+/** The split the server's prompt picks when the member leaves it to the AI. */
+const autoSplit = (days) => (days <= 3 ? 'full_body' : days === 4 ? 'upper_lower' : 'ppl');
+
+/** Which weekdays light up on the week strip (Mon = 0): a resting rhythm,
+ * only a picture — the member trains whichever days they like. */
+const WEEK_RHYTHM = {
+  2: [0, 3],
+  3: [0, 2, 4],
+  4: [0, 1, 3, 4],
+  5: [0, 1, 2, 4, 5],
+  6: [0, 1, 2, 3, 4, 5],
+};
+
+/** Placeholders for "My own days", so the boxes show what to write. */
+const DAY_EXAMPLES = ['Chest & triceps', 'Back & biceps', 'Legs', 'Shoulders & forearms', 'Arms & abs', 'Full body'];
+
+/** One-tap notes. Each becomes a line in the notes the coach reads. */
+const PLAN_TAGS = [
+  ['Knee pain', 'knee pain — go easy on knees'],
+  ['Lower-back pain', 'lower-back pain — no heavy spinal loading'],
+  ['Shoulder injury', 'shoulder injury — avoid painful pressing'],
+  ['No barbell lifts', 'no barbell lifts'],
+  ['Add cardio', 'add a short cardio finisher'],
+  ['Abs every session', 'include an ab exercise every session'],
+];
+
+const PLAN_NOTES_MAX = 600;
+const PLAN_CHOICE_KEY = 'gymbook.aiPlanChoice.v1';
+
+function readPlanChoice() {
+  try {
+    return JSON.parse(localStorage.getItem(PLAN_CHOICE_KEY) || 'null') || {};
+  } catch {
+    return {};
+  }
+}
+
+function savePlanChoice(value) {
+  try {
+    localStorage.setItem(PLAN_CHOICE_KEY, JSON.stringify(value));
+  } catch {
+    // Private mode or full storage: next time starts from the defaults.
+  }
+}
+
+/** A saved value only if it is still one of the choices. */
+const validChoice = (key, value) => PLAN_CHOICES[key].some(([v]) => v === value);
+
 /**
- * The "Create with AI" sheet: a handful of taps (goal, experience, days,
- * time, kit, focus) and an optional note about injuries. The server builds a
- * week from the gym's own exercise library and `onPlan(plan)` gets the draft —
- * the Workout tab opens it in the plan builder, so nothing is saved until the
- * member has looked it over and tapped Save.
+ * The "Create with AI" sheet: a few taps (goal, experience, week, session
+ * length, kit, split, focus) and optional notes or one-tap tags about
+ * injuries. The server builds a week from the gym's own exercise library and
+ * `onPlan(plan)` gets the draft — the Workout tab opens it in the plan
+ * builder, so nothing is saved until the member has looked it over and
+ * tapped Save. The last choices come back next time.
  */
 export function openPlanGenerator({ onPlan }) {
   const defaults = status?.plan_defaults ?? {};
+  const saved = readPlanChoice();
+  const pick = (key, fallback) => (validChoice(key, saved[key]) ? saved[key] : fallback);
   const choice = {
-    goal: defaults.goal ?? 'muscle_gain',
-    level: 'beginner',
-    days_per_week: defaults.days_per_week ?? 3,
-    minutes: 60,
-    equipment: 'full_gym',
-    focus: 'balanced',
+    goal: pick('goal', validChoice('goal', defaults.goal) ? defaults.goal : 'muscle_gain'),
+    level: pick('level', 'beginner'),
+    days_per_week: pick('days_per_week', validChoice('days_per_week', defaults.days_per_week) ? defaults.days_per_week : 3),
+    minutes: pick('minutes', 60),
+    equipment: pick('equipment', 'full_gym'),
+    split: pick('split', 'auto'),
+    focus: pick('focus', 'balanced'),
+  };
+  const dayTexts = Array.from({ length: 6 }, (_, i) => String(saved.days?.[i] ?? '').slice(0, 40));
+  const tags = new Set((saved.tags ?? []).filter((tag) => PLAN_TAGS.some(([label]) => label === tag)));
+
+  const repaints = [];
+  const set = (key, value) => {
+    choice[key] = value;
+    for (const paint of repaints) paint();
   };
 
-  const group = (key, label) => {
-    const row = h('div', { class: 'gen-chips', role: 'radiogroup', 'aria-label': label });
-    const paint = () =>
-      row.replaceChildren(
-        ...PLAN_CHOICES[key].map(([value, text]) =>
-          h(
-            'button',
-            {
-              class: `gen-chip${choice[key] === value ? ' on' : ''}`,
-              type: 'button',
-              role: 'radio',
-              'aria-checked': choice[key] === value ? 'true' : 'false',
-              onclick: () => {
-                choice[key] = value;
-                paint();
-              },
-            },
-            text,
-          ),
-        ),
+  /** A numbered step: a title, the live pick on the right, then its control. */
+  const step = (n, title, valueOf, ...body) => {
+    const value = h('span', { class: 'gen-step-value' });
+    if (valueOf) repaints.push(() => (value.textContent = valueOf()));
+    return h(
+      'section',
+      { class: 'gen-step' },
+      h(
+        'div',
+        { class: 'gen-step-head' },
+        h('span', { class: 'gen-step-num', 'aria-hidden': 'true' }, String(n)),
+        h('h3', { class: 'gen-step-title' }, title),
+        value,
+      ),
+      ...body,
+    );
+  };
+
+  /** A radiogroup whose options repaint on every change. */
+  const radios = (key, label, className, option) => {
+    const row = h('div', { class: className, role: 'radiogroup', 'aria-label': label });
+    const items = PLAN_CHOICES[key].map((entry) => {
+      const btn = option(entry);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.addEventListener('click', () => set(key, entry[0]));
+      return { btn, value: entry[0] };
+    });
+    row.append(...items.map((item) => item.btn));
+    // Arrow keys move along the group, as in a native radio group.
+    row.addEventListener('keydown', (event) => {
+      const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!delta) return;
+      const at = items.findIndex((item) => item.value === choice[key]);
+      const next = items[(at + delta + items.length) % items.length];
+      event.preventDefault();
+      set(key, next.value);
+      next.btn.focus();
+    });
+    repaints.push(() => {
+      for (const { btn, value } of items) {
+        const on = choice[key] === value;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-checked', on ? 'true' : 'false');
+        btn.tabIndex = on ? 0 : -1;
+      }
+    });
+    return row;
+  };
+
+  const labelOf = (key, value = choice[key]) => PLAN_CHOICES[key].find(([v]) => v === value)?.[1] ?? '';
+  const splitFor = () => (choice.split === 'auto' ? autoSplit(choice.days_per_week) : choice.split);
+
+  // 1 · Goal: big cards, the one the whole plan is built around.
+  const goal = radios('goal', 'Goal', 'gen-cards is-goal', ([, text, icon, hint]) =>
+    h(
+      'button',
+      { class: 'gen-card' },
+      h('span', { class: 'gen-card-ico' }, renderIcon(icon, { size: 22, stroke: 2 })),
+      h('span', { class: 'gen-card-text' }, h('strong', {}, text), h('small', {}, hint)),
+      h('span', { class: 'gen-card-tick', 'aria-hidden': 'true' }, renderIcon('check', { size: 12, stroke: 3 })),
+    ),
+  );
+
+  // 2 · Experience: a segmented control with signal bars, and what it means.
+  const level = radios('level', 'Experience', 'gen-seg is-level', ([, text, bars]) =>
+    h(
+      'button',
+      { class: 'gen-seg-btn' },
+      h('span', { class: 'gen-bars', 'aria-hidden': 'true', dataset: { bars: String(bars) } }, h('i'), h('i'), h('i')),
+      h('span', {}, text),
+    ),
+  );
+  const levelHint = h('p', { class: 'gen-hint' });
+  repaints.push(() => (levelHint.textContent = PLAN_CHOICES.level.find(([v]) => v === choice.level)[3]));
+
+  // 3 · Your week: days a week, a picture of the week, and session length.
+  const days = radios('days_per_week', 'Days a week', 'gen-days', ([, text]) =>
+    h('button', { class: 'gen-day', 'aria-label': `${text} days a week` }, text),
+  );
+  const weekCells = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('span', { class: 'gen-week-cell' }, h('b', {}, d), h('i')));
+  const weekNote = h('span', { class: 'gen-week-note' });
+  const week = h('div', { class: 'gen-week', 'aria-hidden': 'true' }, h('div', { class: 'gen-week-cells' }, ...weekCells), weekNote);
+  repaints.push(() => {
+    const lit = WEEK_RHYTHM[choice.days_per_week] ?? [];
+    weekCells.forEach((cell, i) => cell.classList.toggle('on', lit.includes(i)));
+    const rest = 7 - choice.days_per_week;
+    weekNote.textContent = `${choice.days_per_week} training · ${rest} rest day${rest === 1 ? '' : 's'}`;
+  });
+  const minutes = radios('minutes', 'Time per workout', 'gen-seg is-time', ([, text, hint]) =>
+    h('button', { class: 'gen-seg-btn' }, h('strong', {}, text, h('small', {}, ' min')), h('span', { class: 'gen-seg-sub' }, hint)),
+  );
+
+  // 4 · Equipment: what this member can actually reach.
+  const equipment = radios('equipment', 'Equipment', 'gen-cards is-kit', ([, text, icon, hint]) =>
+    h(
+      'button',
+      { class: 'gen-card' },
+      h('span', { class: 'gen-card-ico' }, renderIcon(icon, { size: 20, stroke: 2 })),
+      h('span', { class: 'gen-card-text' }, h('strong', {}, text), h('small', {}, hint)),
+      h('span', { class: 'gen-card-tick', 'aria-hidden': 'true' }, renderIcon('check', { size: 12, stroke: 3 })),
+    ),
+  );
+
+  // 5 · Split: left to the AI, a classic one, or the member's own days.
+  const split = radios('split', 'Training split', 'gen-chips', ([, text, icon]) =>
+    h('button', { class: 'gen-chip' }, icon ? renderIcon(icon, { size: 14, stroke: 2.2 }) : null, h('span', {}, text)),
+  );
+  const splitHint = h('p', { class: 'gen-hint' });
+  const dayInputs = dayTexts.map((text, i) =>
+    h('input', {
+      class: 'gen-dayplan-input',
+      type: 'text',
+      maxlength: 40,
+      value: text,
+      placeholder: `e.g. ${DAY_EXAMPLES[i]}`,
+      'aria-label': `What day ${i + 1} trains`,
+      enterkeyhint: 'next',
+      oninput: (event) => (dayTexts[i] = event.target.value),
+      onkeydown: (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const next = dayInputs[i + 1];
+        if (next && i + 1 < choice.days_per_week) next.focus();
+        else event.target.blur();
+      },
+    }),
+  );
+  const dayRows = dayInputs.map((input, i) =>
+    h('label', { class: 'gen-dayplan-row' }, h('span', { class: 'gen-dayplan-num' }, `Day ${i + 1}`), input),
+  );
+  const dayPlan = h('div', { class: 'gen-dayplan' }, ...dayRows);
+  repaints.push(() => {
+    const custom = choice.split === 'custom';
+    dayPlan.hidden = !custom;
+    dayRows.forEach((row, i) => (row.hidden = i >= choice.days_per_week));
+    splitHint.textContent =
+      choice.split === 'auto'
+        ? `For ${choice.days_per_week} days the AI will run ${SPLIT_NAMES[autoSplit(choice.days_per_week)]}.`
+        : custom
+          ? 'Say what each day trains — the AI fills in the exercises, sets and reps.'
+          : `Every week is laid out as ${SPLIT_NAMES[choice.split]}.`;
+  });
+
+  // 6 · Focus: which muscles get the extra volume.
+  const focus = radios('focus', 'Focus', 'gen-chips', ([, text, icon]) =>
+    h('button', { class: 'gen-chip' }, renderIcon(icon, { size: 15, stroke: 2 }), h('span', {}, text)),
+  );
+
+  // 7 · Notes: one-tap tags plus free text.
+  const tagRow = h(
+    'div',
+    { class: 'gen-tags' },
+    ...PLAN_TAGS.map(([label]) => {
+      const btn = h(
+        'button',
+        {
+          class: `gen-tag${tags.has(label) ? ' on' : ''}`,
+          type: 'button',
+          'aria-pressed': tags.has(label) ? 'true' : 'false',
+        },
+        renderIcon(tags.has(label) ? 'check' : 'plus', { size: 13, stroke: 2.6 }),
+        h('span', {}, label),
       );
-    paint();
-    return h('div', { class: 'gen-field' }, h('div', { class: 'gen-label' }, label), row);
-  };
-
+      btn.addEventListener('click', () => {
+        if (tags.has(label)) tags.delete(label);
+        else tags.add(label);
+        const on = tags.has(label);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.firstChild.replaceWith(renderIcon(on ? 'check' : 'plus', { size: 13, stroke: 2.6 }));
+      });
+      return btn;
+    }),
+  );
   const notes = h('textarea', {
-    class: 'coach-input gen-notes',
-    rows: 2,
+    class: 'gen-notes',
+    rows: 3,
     maxlength: 300,
-    placeholder: 'Optional: injuries, exercises to avoid, anything else (e.g. “bad left knee, no deadlifts”)',
+    placeholder: 'Anything else? e.g. “bad left knee, no deadlifts”, “I train at home on Sundays”',
     'aria-label': 'Anything the coach should know',
   });
+  const notesCount = h('span', { class: 'gen-count' });
+  const paintCount = () => {
+    const n = notes.value.length;
+    notesCount.textContent = n ? `${n}/300` : '';
+  };
+  notes.addEventListener('input', paintCount);
+
+  // Footer: a one-line summary of the plan, the button, the daily allowance.
+  const summary = h('div', { class: 'gen-summary', 'aria-live': 'polite' });
+  repaints.push(() => {
+    summary.replaceChildren(
+      ...[
+        labelOf('goal'),
+        `${choice.days_per_week}× a week`,
+        `${choice.minutes} min`,
+        SPLIT_NAMES[splitFor()],
+      ].map((text) => h('span', {}, text)),
+    );
+  });
+
   const left = status?.plans_remaining_today;
+  const outOfPlans = left != null && left <= 0;
   const remaining = h(
     'div',
-    { class: 'coach-remaining' },
-    left == null ? '' : left > 0 ? `${left} AI plan${left === 1 ? '' : 's'} left today` : 'No AI plans left today',
+    { class: `gen-remaining${outOfPlans ? ' is-out' : ''}` },
+    left == null
+      ? ''
+      : outOfPlans
+        ? 'You’ve used today’s AI plans — new ones tomorrow'
+        : [renderIcon('zap', { size: 12, stroke: 2.4 }), ` ${left} AI plan${left === 1 ? '' : 's'} left today`],
   );
-
+  const goLabel = h('span', {}, 'Create my plan');
   const go = h(
     'button',
-    { class: 'btn primary gen-go', type: 'button' },
-    renderIcon('sparkle', { size: 16 }),
-    h('span', {}, 'Create my plan'),
+    { class: 'btn primary gen-go', type: 'button', disabled: outOfPlans },
+    renderIcon('sparkle', { size: 18, stroke: 2.2 }),
+    goLabel,
   );
+
+  const form = h(
+    'div',
+    { class: 'gen-form' },
+    step(1, 'Your goal', null, goal),
+    step(2, 'Experience', () => labelOf('level'), level, levelHint),
+    step(3, 'Your week', () => `${choice.days_per_week} days · ${choice.minutes} min`, days, week, h('div', { class: 'gen-sub-label' }, 'Time per workout'), minutes),
+    step(4, 'Equipment', null, equipment),
+    step(5, 'Training split', () => SPLIT_NAMES[splitFor()], split, splitHint, dayPlan),
+    step(6, 'Extra focus', () => labelOf('focus'), focus),
+    step(
+      7,
+      'Anything we should know?',
+      null,
+      tagRow,
+      h('div', { class: 'gen-notes-wrap' }, notes, notesCount),
+    ),
+  );
+  const building = h('div', { class: 'gen-building', hidden: true, role: 'status', 'aria-live': 'polite' });
+  const sheet = h('div', { class: 'gen-sheet' }, form, building);
+  for (const paint of repaints) paint();
+
+  /** What the member asked for, as the notes the server's model reads. */
+  const composeNotes = () => {
+    const lines = [];
+    if (choice.split === 'custom') {
+      const week = dayTexts
+        .slice(0, choice.days_per_week)
+        .map((text, i) => `Day ${i + 1}: ${text.trim()}`)
+        .join('; ');
+      lines.push(`My split — ${week}`);
+    }
+    for (const [label, line] of PLAN_TAGS) if (tags.has(label)) lines.push(line);
+    const free = notes.value.trim();
+    if (free) lines.push(free);
+    return lines.join('\n').slice(0, PLAN_NOTES_MAX) || undefined;
+  };
+
+  /** The "building your plan" screen: steps that tick off while the AI works. */
+  let ticker = null;
+  const showBuilding = () => {
+    const stepsText = [
+      'Reading your profile and recent training',
+      'Picking exercises from this gym’s library',
+      choice.split === 'custom'
+        ? `Laying out your ${choice.days_per_week} days as you wrote them`
+        : `Laying out ${choice.days_per_week} days of ${SPLIT_NAMES[splitFor()]}`,
+      `Setting sets, reps and rest to ${labelOf('goal').toLowerCase()}`,
+      tags.size || notes.value.trim() ? 'Working around your notes' : 'Balancing muscles and recovery',
+      'Final check',
+    ];
+    const rows = stepsText.map((text) =>
+      h(
+        'li',
+        { class: 'gen-build-step' },
+        h('span', { class: 'gen-build-dot' }, renderIcon('check', { size: 12, stroke: 3 })),
+        h('span', {}, text),
+      ),
+    );
+    const bar = h('span', { class: 'gen-build-bar-fill' });
+    building.replaceChildren(
+      h(
+        'div',
+        { class: 'gen-orb', 'aria-hidden': 'true' },
+        h('span', { class: 'gen-orb-ring' }),
+        h('span', { class: 'gen-orb-ring is-2' }),
+        h('span', { class: 'gen-orb-core' }, renderIcon('sparkle', { size: 34, stroke: 2 })),
+      ),
+      h('h3', { class: 'gen-build-title' }, 'Building your plan'),
+      h('p', { class: 'gen-build-sub' }, 'Your AI coach is designing every day around you. Usually 15–30 seconds.'),
+      h('div', { class: 'gen-build-bar' }, bar),
+      h('ol', { class: 'gen-build-steps' }, ...rows),
+    );
+    form.hidden = true;
+    building.hidden = false;
+    backdrop.classList.add('is-building');
+    sheet.closest('.modal-body')?.scrollTo?.({ top: 0 });
+    let at = 0;
+    const advance = () => {
+      rows.forEach((row, i) => {
+        row.classList.toggle('done', i < at);
+        row.classList.toggle('now', i === at);
+      });
+      // Eases toward 92%: the last stretch waits for the real answer.
+      bar.style.width = `${Math.min(92, 8 + at * 16)}%`;
+      if (at < rows.length - 1) at++;
+    };
+    advance();
+    ticker = setInterval(advance, 3200);
+    return {
+      finish() {
+        clearInterval(ticker);
+        rows.forEach((row) => {
+          row.classList.add('done');
+          row.classList.remove('now');
+        });
+        bar.style.width = '100%';
+        building.classList.add('is-done');
+        building.querySelector('.gen-build-title').textContent = 'Your plan is ready';
+        building.querySelector('.gen-build-sub').textContent = 'Opening it so you can look it over and save.';
+      },
+      cancel() {
+        clearInterval(ticker);
+        building.hidden = true;
+        building.classList.remove('is-done');
+        backdrop.classList.remove('is-building');
+        form.hidden = false;
+      },
+    };
+  };
+
   go.addEventListener('click', async () => {
     if (!navigator.onLine) {
       toast('Creating a plan needs a connection', 'error');
       return;
     }
+    if (choice.split === 'custom') {
+      const blank = dayInputs.slice(0, choice.days_per_week).findIndex((input) => !input.value.trim());
+      if (blank !== -1) {
+        toast(`Say what day ${blank + 1} trains, or pick another split`, 'error');
+        dayInputs[blank].focus();
+        return;
+      }
+    }
+    savePlanChoice({ ...choice, days: dayTexts, tags: [...tags] });
     go.disabled = true;
     go.classList.add('is-busy');
-    go.querySelector('span').textContent = 'Building your plan…';
+    goLabel.textContent = 'Building your plan…';
+    const screen = showBuilding();
     try {
-      const res = await api.portal.coachPlan({ ...choice, notes: notes.value.trim() || undefined });
+      const res = await api.portal.coachPlan({ ...choice, notes: composeNotes() });
       if (status) status.plans_remaining_today = res.plans_remaining_today;
-      closeModal();
+      screen.finish();
+      // A beat on "ready" so the finish registers, unless motion is off.
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      await new Promise((resolve) => setTimeout(resolve, reduce ? 0 : 700));
+      if (backdrop.isConnected) closeModal();
       onPlan(res.plan, res);
     } catch (err) {
+      screen.cancel();
       toast(err instanceof ApiError && err.message ? err.message : 'Could not build a plan just now — try again', 'error');
       go.disabled = false;
       go.classList.remove('is-busy');
-      go.querySelector('span').textContent = 'Create my plan';
+      goLabel.textContent = 'Create my plan';
     }
   });
 
-  openModal({
-    title: 'Create a plan with AI',
-    subtitle: 'Built from your gym’s exercises, around you',
+  const backdrop = openModal({
+    title: 'Build my plan with AI',
+    subtitle: 'A full week from your gym’s own exercises',
     icon: 'sparkle',
     className: 'coach-modal gen-modal',
-    body: h(
-      'div',
-      { class: 'gen-sheet' },
-      group('goal', 'Goal'),
-      group('level', 'Experience'),
-      group('days_per_week', 'Days a week'),
-      group('minutes', 'Time per workout'),
-      group('equipment', 'Equipment'),
-      group('focus', 'Focus'),
-      h('div', { class: 'gen-field' }, h('div', { class: 'gen-label' }, 'Anything else?'), notes),
-    ),
-    footer: [h('div', { class: 'gen-foot' }, go, remaining)],
+    autofocus: false,
+    body: sheet,
+    footer: [h('div', { class: 'gen-foot' }, summary, go, remaining)],
+    onClose: () => clearInterval(ticker),
   });
-  // openModal focuses the first field — the notes box here, which would pop
-  // the keyboard over the choices on a phone.
-  notes.blur();
 }

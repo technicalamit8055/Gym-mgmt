@@ -1,5 +1,7 @@
 import { config } from './config.js';
-import { all, get } from './db.js';
+import { all, get, tenantStorage } from './db.js';
+import { forbidden } from './errors.js';
+import { tenantAiEnabled } from './tenants.js';
 import { MEAL_TYPES, MUSCLE_GROUPS, exerciseHistory } from './fitness.js';
 import { ageOn, effectiveDietTargets, exerciseForDay, nutritionProfile, weightOn } from './nutrition.js';
 import { addDays, today } from './validate.js';
@@ -34,7 +36,15 @@ const MAX_MEAL_ITEMS = 8;
  * equipment and angle without paying for the whole library on every question. */
 const MAX_SWAP_OPTIONS = 20;
 
-export const coachConfigured = () => Boolean(config.aiCoach.project);
+/** The operator console's per-gym AI switch (tenants.ai_enabled), for the gym
+ * whose request or job is running. Outside any gym's context — tests, the dev
+ * database — AI is never switched off here. */
+export const aiAllowedForGym = () => tenantAiEnabled(tenantStorage.getStore()?.slug);
+
+/** Whether AI can answer for the current gym: the server has Vertex set up and
+ * the operator has not switched AI off for this gym. Every AI feature checks
+ * this before showing itself, so the operator switch turns them all off. */
+export const coachConfigured = () => Boolean(config.aiCoach.project) && aiAllowedForGym();
 
 let client = null;
 let testClient = null;
@@ -48,6 +58,9 @@ export function setAiClientForTests(fake) {
 /** The shared Vertex client — also CoachBook's admissions assistant's
  * (src/coaching/receptionistAi.js), so one stub covers both in tests. */
 export async function getClient() {
+  // Backstop for any caller that skipped coachConfigured(): no model call is
+  // ever made for a gym the operator has switched AI off for.
+  if (!aiAllowedForGym()) throw forbidden('AI features are turned off for this gym');
   if (testClient) return testClient;
   if (!client) {
     // Loaded on first use, so a server without the coach configured never
@@ -924,6 +937,9 @@ export function cleanSwap(swap, { session, library }) {
 export const PLAN_GOALS = ['muscle_gain', 'fat_loss', 'strength', 'endurance', 'general_fitness'];
 export const PLAN_LEVELS = ['beginner', 'intermediate', 'advanced'];
 export const PLAN_FOCUS = ['balanced', 'upper_body', 'lower_body', 'chest_back', 'arms_shoulders', 'glutes_legs', 'core'];
+/** How the week is split. auto leaves it to the model; custom means the
+ * member wrote what each day trains in the notes ("My split — Day 1: …"). */
+export const PLAN_SPLITS = ['auto', 'full_body', 'upper_lower', 'ppl', 'body_part', 'custom'];
 /** Which of the library's equipment each setting allows. Cardio is in all of
  * them: a treadmill finisher fits any gym that has this app. */
 export const PLAN_EQUIPMENT = {
@@ -946,11 +962,12 @@ export function plansToday(memberId) {
 
 const PLAN_INSTRUCTION = `You design weekly gym workout plans for one member of a gym, using ONLY exercises from that gym's EXERCISE LIBRARY.
 
-You get the member's REQUEST (goal, experience, days per week, minutes per session, equipment, focus, notes), their CONTEXT (sex, age, bodyweight, goal, injuries or limitations, the last week of training) and the EXERCISE LIBRARY, one per line as "name | muscle group | equipment".
+You get the member's REQUEST (goal, experience, days per week, minutes per session, equipment, split, focus, notes), their CONTEXT (sex, age, bodyweight, goal, injuries or limitations, the last week of training) and the EXERCISE LIBRARY, one per line as "name | muscle group | equipment".
 
 Rules:
 - Every exercise_name must be copied exactly, character for character, from the library. Never invent or rename an exercise.
 - Exactly the requested number of days. Name each day for what it trains ("Push", "Pull", "Legs", "Upper A", "Full Body B"), not "Day 1". Pick a split that suits the days: 2-3 days full body; 4 days upper/lower; 5-6 days push/pull/legs or a body-part split.
+- When REQUEST.split is not "auto", use that split instead: full_body = every day trains the whole body; upper_lower = alternate Upper and Lower days; ppl = Push, Pull, Legs in that order, repeating; body_part = one or two muscle groups per day. custom = the notes say what each day trains ("My split — Day 1: …"): follow that layout day by day, in order, and name each day after it. Even with split "auto", if the notes lay out what each day trains, follow them.
 - Fit each day into the session length: about 4 exercises for 30 minutes, 5-6 for 45-60, 6-8 for 75-90. Compound lifts first, isolation after.
 - Sets and reps by goal: strength 3-5 sets of 3-6 reps with 150-240 s rest on compounds; muscle_gain 3-4 sets of 8-12 (isolation 10-15) with 60-120 s rest; fat_loss and endurance 2-4 sets of 12-20 with 30-60 s rest and a short cardio finisher; general_fitness 3 sets of 8-12 with 60-90 s rest. target_reps is a range like "8-12" or a single number.
 - Beginners: fewer exercises, more machines and dumbbells, no advanced barbell technique, target_rpe 7. Intermediate 8, advanced 8-9.
