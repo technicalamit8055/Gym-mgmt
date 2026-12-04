@@ -57,7 +57,7 @@ import { machinePage, openMachineScanner } from './portalMachine.js';
 import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
 import { openDietSetup, openNutritionSettings } from './portalNutrition.js';
 import { buildNutritionInsights } from './portalInsights.js';
-import { celebrateRankUp, openRanksGuide, rankProgressBlock, ranksCard, ranksScreen } from './portalRanks.js';
+import { celebrateRankUp, openRanksGuide, rankLine, rankMap, rankProgressBlock, ranksScreen } from './portalRanks.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
 import * as push from '../push.js';
 import * as sound from '../sound.js';
@@ -69,12 +69,13 @@ import { getAppMode, isCoaching, isEducation as isLibrary, t, toggleAppMode } fr
 import { COACHING_PORTAL_TABS, coachingPortalTabs } from './portalCoaching.js';
 import {
   historyList,
+  linkRow,
   musclesCard,
   planCard,
   plansRail,
   progressCard,
-  quickActions,
   recordsRail,
+  secondaryActions,
   weekCard,
   workoutHeader,
   workoutSection,
@@ -6689,6 +6690,9 @@ function supplyLine(supply) {
         const TABS = buildTabs(initialMe.monetization?.store_status, initialMe.nav_badges);
         let me = initialMe;
         let active = 'home';
+        // The Workout tab's view (Today, Progress, History), kept while the app is
+        // open so coming back to the tab lands where the member left it.
+        let workoutView = 'today';
         let tickInterval = null;
         let unsubscribeInstall;
         // Teardown callbacks a tab registers for anything it starts and must stop —
@@ -10971,23 +10975,19 @@ function supplyLine(supply) {
 
         /** The "Switch" sheet on the routine card: every plan the member can follow,
          * a tick on the live one, and a way to start a new one. */
-        function openPlanSwitcher(routines) {
-          const { trainer, items } = routines;
-          actionSheet('Switch plan', [
-            trainer && {
-              icon: isActivePlan(routines, 'trainer') ? 'check' : 'crown',
-              label: `${trainer.plan_name} · trainer`,
-              disabled: isActivePlan(routines, 'trainer'),
-              onClick: () => useWorkoutPlan(null, trainer.plan_name),
+        /** Every plan the member can train with, in one screen off the Workout
+         * tab's Today view: plans gym-mates sent, the trainer's and their own
+         * (switch, edit, share, delete), a new one, or one made with AI. Read fresh,
+         * so a plan saved a moment ago is already here. */
+        function openPlansScreen() {
+          openScreen({
+            title: 'Plans',
+            subtitle: 'Choose what you train with',
+            render: async () => {
+              const routines = await api.portal.routines();
+              return h('div', { class: 'wo wo-screen' }, sharedPlansSection(routines), myPlansSection(routines, { grid: true }));
             },
-            ...items.map((plan) => ({
-              icon: isActivePlan(routines, 'own', plan.id) ? 'check' : 'weight',
-              label: plan.name,
-              disabled: isActivePlan(routines, 'own', plan.id),
-              onClick: () => useWorkoutPlan(plan.id, plan.name),
-            })),
-            { icon: 'plus', label: 'Create a new plan', onClick: () => openPlanEditor() },
-          ]);
+          });
         }
 
         /** Sends one of the member's own plans to a gym-mate, named by the phone
@@ -11154,7 +11154,7 @@ function supplyLine(supply) {
           });
         }
 
-        function myPlansSection(routines) {
+        function myPlansSection(routines, { grid = false } = {}) {
           const { trainer, items } = routines;
 
           const plans = [];
@@ -11230,7 +11230,7 @@ function supplyLine(supply) {
 
           // The live plan leads the rail, where it is in view without scrolling.
           plans.sort((a, b) => Number(b.active) - Number(a.active));
-          return plansRail({ plans, onCreate: () => openPlanEditor(), footer: aiSlot });
+          return plansRail({ plans, onCreate: () => openPlanEditor(), footer: aiSlot, grid });
         }
 
         /**
@@ -11262,13 +11262,7 @@ function supplyLine(supply) {
           const body = h(
             'div',
             { class: 'portal-tab-body wo' },
-            workoutHeader({
-              unit: weightUnit.get(),
-              onUnit: (unit) => {
-                weightUnit.set(unit);
-                refreshTab('workout');
-              },
-            }),
+            workoutHeader(),
             h(
               'div',
               { class: 'portal-offline-note', role: 'status' },
@@ -11369,17 +11363,15 @@ function supplyLine(supply) {
             return openPlanEditor(planDraft.plan_id ? { id: planDraft.plan_id } : null, { restored: planDraft.draft });
           }
 
-          let current, history, prs, routines, weekStats, ranks;
+          // The body map's statistics and the ranks are fetched only when the
+          // Progress view first opens (progressView below).
+          let current, history, prs, routines;
           try {
-            [current, history, prs, routines, weekStats, ranks] = await Promise.all([
+            [current, history, prs, routines] = await Promise.all([
               api.portal.currentWorkout(),
               api.portal.workoutLogs({ limit: 200 }),
               api.portal.personalRecords(),
               api.portal.routines(),
-              // Only feeds the muscle map, so the tab still opens without it.
-              api.portal.workoutStats('week').catch(() => null),
-              // Only feeds the ranks card, likewise.
-              api.portal.workoutRanks().catch(() => null),
             ]);
           } catch (err) {
             // The signal went between the status check and here.
@@ -11440,90 +11432,111 @@ function supplyLine(supply) {
               ),
             });
 
-          const body = h(
-            'div',
-            { class: 'portal-tab-body wo' },
-            workoutHeader({
-              unit: weightUnit.get(),
-              onUnit: (unit) => {
-                weightUnit.set(unit);
-                refreshTab('workout');
-              },
-            }),
-          );
-          if (plan || logs.length) body.append(weekCard({ logs, goal: plan?.days.length ?? 0, onOpenDay: openDay, streak: me.consistency?.streak_weeks }));
+          // Three views behind one switch, so each answers one question: what to
+          // train today, how training is going, what was logged. Until the first
+          // workout is logged there is only Today, and no switch.
+          const VIEWS = [
+            { key: 'today', label: 'Today' },
+            { key: 'progress', label: 'Progress' },
+            { key: 'history', label: 'History' },
+          ];
+          const multiView = logs.length > 0;
+          // A session tucked away mid-workout comes back to today's plan.
+          if (!multiView || activeSession.read()) workoutView = 'today';
+          leaderboardsOn = prs.leaderboard_enabled !== false;
+          const hasPlans = Boolean(routines.trainer || routines.items.length);
 
-          if (current.today_day) {
-            body.append(
-              planCard({
-                plan,
-                sourceLabel: current.source === 'own' ? 'Your own plan' : "Your trainer's plan",
-                todayId: current.today_day.id,
-                logs,
-                accent: `rgb(${statsBrandRgb().join(',')})`,
-                thumb: exerciseThumb,
-                lastSet: (exercise) => {
-                  const previous = current.previous[exercise.exercise_name];
-                  const summary = previous ? setSummary(previous) : '—';
-                  return summary === '—' ? null : summary;
-                },
-                onStart: (day) => startSession(day.day_name, day),
-                onSwitch: () => openPlanSwitcher(routines),
-                onExercise: openExerciseDemo,
-              }),
-            );
-          } else {
-            body.append(
-              h(
-                'div',
-                { class: 'portal-noroutine' },
-                h('img', { class: 'portal-noroutine-art', src: '/images/workout/no-routine-mascot.webp', alt: '', width: 542, height: 808 }),
-                h('span', { class: 'portal-noroutine-burst', 'aria-hidden': 'true' }, h('i'), h('i')),
-                h('h2', { class: 'portal-noroutine-title' }, 'No routine ', h('span', {}, 'yet')),
-                h(
-                  'p',
-                  { class: 'portal-noroutine-note' },
-                  'Build your own plan, ask a trainer to put you on one — or start a freestyle session and log whatever you do today.',
-                ),
-                h(
-                  'div',
-                  { class: 'portal-noroutine-actions' },
-                  h(
-                    'button',
-                    { class: 'btn primary block portal-start-btn portal-routine-start', type: 'button', onclick: freestyle },
-                    renderIcon('play', { size: 18 }),
-                    h('span', {}, 'Start a freestyle workout'),
-                    renderIcon('arrowRight', { size: 18 }),
-                  ),
-                  h(
-                    'button',
-                    { class: 'btn block portal-noroutine-create', type: 'button', onclick: () => openPlanEditor() },
-                    renderIcon('plus', { size: 20, stroke: 2.6 }),
-                    h('span', {}, 'Create your own plan'),
-                  ),
-                ),
-              ),
-            );
+          /** One line for plans gym-mates sent: the plan itself when there is
+           * one, else the Plans screen, where each can be previewed. */
+          function sharedNotice() {
+            const shared = routines.shared ?? [];
+            if (!shared.length) return null;
+            const [first] = shared;
+            return shared.length === 1
+              ? linkRow({ icon: 'gift', title: first.plan_name, sub: `Shared by ${first.sender_name} · tap to preview`, onClick: () => openSharedPlan(first) })
+              : linkRow({ icon: 'gift', title: `${shared.length} plans shared with you`, sub: 'Preview, save or dismiss them', onClick: openPlansScreen });
           }
 
-          leaderboardsOn = prs.leaderboard_enabled !== false;
-          body.append(
-            quickActions([
-              current.today_day && { icon: 'zap', label: 'Freestyle', onClick: freestyle },
-              { icon: 'barChart', label: 'Statistics', onClick: openStatistics },
-              leaderboardsOn && { icon: 'trophy', label: 'Leaderboard', onClick: openLeaderboardHub },
-              { icon: 'dumbbell', label: 'Exercises', onClick: openMainExercises },
-            ]),
-          );
+          /** Today: the week so far, today's plan with Start, the quieter ways in. */
+          function todayView() {
+            const nodes = [];
+            if (plan || logs.length) nodes.push(weekCard({ logs, goal: plan?.days.length ?? 0, onOpenDay: openDay, streak: me.consistency?.streak_weeks }));
+            if (current.today_day) {
+              nodes.push(
+                planCard({
+                  plan,
+                  sourceLabel: current.source === 'own' ? 'Your own plan' : "Your trainer's plan",
+                  todayId: current.today_day.id,
+                  logs,
+                  accent: `rgb(${statsBrandRgb().join(',')})`,
+                  thumb: exerciseThumb,
+                  lastSet: (exercise) => {
+                    const previous = current.previous[exercise.exercise_name];
+                    const summary = previous ? setSummary(previous) : '—';
+                    return summary === '—' ? null : summary;
+                  },
+                  onStart: (day) => startSession(day.day_name, day),
+                  onSwitch: openPlansScreen,
+                  onExercise: openExerciseDemo,
+                }),
+                secondaryActions([
+                  { icon: 'zap', label: 'Empty workout', onClick: freestyle },
+                  { icon: 'list', label: 'All plans', onClick: openPlansScreen },
+                ]),
+              );
+            } else {
+              nodes.push(
+                h(
+                  'div',
+                  { class: 'portal-noroutine' },
+                  h('img', { class: 'portal-noroutine-art', src: '/images/workout/no-routine-mascot.webp', alt: '', width: 542, height: 808 }),
+                  h('span', { class: 'portal-noroutine-burst', 'aria-hidden': 'true' }, h('i'), h('i')),
+                  h('h2', { class: 'portal-noroutine-title' }, 'No routine ', h('span', {}, 'yet')),
+                  h(
+                    'p',
+                    { class: 'portal-noroutine-note' },
+                    'Build your own plan, ask a trainer to put you on one — or start a freestyle session and log whatever you do today.',
+                  ),
+                  h(
+                    'div',
+                    { class: 'portal-noroutine-actions' },
+                    h(
+                      'button',
+                      { class: 'btn primary block portal-start-btn portal-routine-start', type: 'button', onclick: freestyle },
+                      renderIcon('play', { size: 18 }),
+                      h('span', {}, 'Start a freestyle workout'),
+                      renderIcon('arrowRight', { size: 18 }),
+                    ),
+                    h(
+                      'button',
+                      { class: 'btn block portal-noroutine-create', type: 'button', onclick: hasPlans ? openPlansScreen : () => openPlanEditor() },
+                      renderIcon(hasPlans ? 'list' : 'plus', { size: 20, stroke: 2.6 }),
+                      h('span', {}, hasPlans ? 'Choose a plan' : 'Create your own plan'),
+                    ),
+                  ),
+                ),
+              );
+            }
+            nodes.push(sharedNotice());
+            return nodes;
+          }
 
-          const shared = sharedPlansSection(routines);
-          if (shared) body.append(shared);
+          // Fetched the first time Progress opens, then kept for this render.
+          let progressData = null;
+          const loadProgress = () =>
+            (progressData ??= Promise.all([
+              // Only feed the body card, so the view still opens without them.
+              api.portal.workoutStats('week').catch(() => null),
+              api.portal.workoutRanks().catch(() => null),
+            ]));
 
-          if (logs.length) {
-            body.append(progressCard({ logs, lifetime: history.stats, records: prs.items.length, fmt, onMore: openStatistics }));
-            if (ranks) body.append(ranksCard({ ranks, onOpen: openRanks }));
-            if (weekStats) {
-              body.append(
+          /** Progress: the weekly chart, the body (training and ranks), records,
+           * and the gym's leaderboards. */
+          function progressView() {
+            const bodySlot = h('div', { class: 'wo-view' });
+            loadProgress().then(([weekStats, ranks]) => {
+              if (!weekStats) return;
+              bodySlot.replaceChildren(
                 musclesCard({
                   stats: weekStats,
                   load: (range) => api.portal.workoutStats(range),
@@ -11533,30 +11546,53 @@ function supplyLine(supply) {
                   },
                   onMore: openMuscleHeatmap,
                   onError: (err) => toast(err.message || 'Could not load statistics', 'error'),
+                  rankView: ranks ? () => rankMap({ ranks, drawBody: rankBodyPair }) : null,
+                  rankLine: ranks ? rankLine({ ranks, onOpen: openRanks }) : null,
                 }),
               );
-            }
+            });
+            return [
+              progressCard({ logs, lifetime: history.stats, records: prs.items.length, fmt, onMore: openStatistics }),
+              bodySlot,
+              prs.items.length
+                ? recordsRail({ records: prs.items, fmt, thumb: exerciseThumb, onOpen: openExerciseDetail, onAll: openAllRecords })
+                : null,
+              leaderboardsOn
+                ? linkRow({ icon: 'trophy', title: 'Gym leaderboard', sub: 'See where your lifts place at this gym', onClick: openLeaderboardHub })
+                : null,
+            ];
           }
 
-          body.append(myPlansSection(routines));
+          /** History: every logged session, by month. */
+          const historyView = () => [historyList({ logs, fmt, onOpen: openLog, first: 20, title: null })];
 
-          if (prs.items.length) {
-            body.append(recordsRail({ records: prs.items, fmt, thumb: exerciseThumb, onOpen: openExerciseDetail, onAll: openAllRecords }));
-          }
+          const RENDER_VIEW = { today: todayView, progress: progressView, history: historyView };
+          const viewSlot = h('div', { class: 'wo-view' });
+          const showView = (key) => {
+            workoutView = key;
+            viewSlot.replaceChildren(...RENDER_VIEW[key]().filter(Boolean));
+          };
+          showView(RENDER_VIEW[workoutView] ? workoutView : 'today');
 
-          body.append(
-            logs.length
-              ? historyList({ logs, fmt, onOpen: openLog })
-              : h(
-                'div',
-                { class: 'portal-history-empty' },
-                h('img', { src: '/images/workout/empty-history.svg', alt: '', width: 240, height: 150 }),
-                h('strong', {}, 'No workouts logged yet'),
-                h('p', {}, 'Your first session will show up here.'),
-              ),
+          return h(
+            'div',
+            { class: 'portal-tab-body wo' },
+            workoutHeader(
+              multiView
+                ? {
+                  views: VIEWS,
+                  current: workoutView,
+                  onView: (key) => {
+                    showView(key);
+                    // Each view starts at its top, under the pinned switch.
+                    content.scrollTop = 0;
+                    syncPins(content);
+                  },
+                }
+                : undefined,
+            ),
+            viewSlot,
           );
-
-          return body;
         }
 
         /**
@@ -11637,16 +11673,22 @@ function supplyLine(supply) {
         }
 
         /** Front and back figures side by side, as one inline SVG. */
-        function statsBodyPair(lit, fillFor = null) {
+        function statsBodyPair(lit, fillFor = null, { attrsFor = null, label = 'Muscles worked' } = {}) {
           const { colors } = statsBodyColors();
           const gap = 30;
           const wrap = h('div', { class: 'portal-stats-body' });
           wrap.innerHTML =
-            `<svg viewBox="0 0 ${BODY_W * 2 + gap} ${BODY_H}" role="img" aria-label="Muscles worked">` +
-            bodyFigure('front', lit, { colors, fillFor }) +
-            bodyFigure('back', lit, { x: BODY_W + gap, colors, fillFor }) +
+            `<svg viewBox="0 0 ${BODY_W * 2 + gap} ${BODY_H}" role="img" aria-label="${label}">` +
+            bodyFigure('front', lit, { colors, fillFor, attrsFor }) +
+            bodyFigure('back', lit, { x: BODY_W + gap, colors, fillFor, attrsFor }) +
             '</svg>';
           return wrap;
+        }
+
+        /** The body for the rank map: muscles tagged with their tier, coloured
+         * by the .rk-map-figure rules rather than the heat-map palette. */
+        function rankBodyPair(attrsFor) {
+          return statsBodyPair(new Set(), null, { attrsFor, label: 'Muscles coloured by rank tier' });
         }
 
         /** Statistics needs the Diet & Workout add-on: say so instead of an error. */
@@ -11684,7 +11726,7 @@ function supplyLine(supply) {
             render: () =>
               statsRender(async () => {
                 loaded = await api.portal.workoutRanks();
-                return ranksScreen(loaded);
+                return ranksScreen(loaded, { drawBody: rankBodyPair });
               }),
           });
         }
@@ -15910,6 +15952,30 @@ function supplyLine(supply) {
                 profileRow({
                   icon: 'upload', tone: 'green', title: 'Import & export',
                   sub: 'Bring in your Hevy history, or download yours as CSV', onclick: openTransferScreen,
+                }),
+                // Also in the workout logger's options, mid-session.
+                profileRow({
+                  icon: 'weight', tone: 'orange', title: 'Weight unit', sub: 'For workouts, records and body weight',
+                  control: h(
+                    'div',
+                    { class: 'portal-segmented', role: 'group', 'aria-label': 'Weight unit' },
+                    ...['kg', 'lb'].map((unit) =>
+                      h(
+                        'button',
+                        {
+                          class: `portal-segment${weightUnit.get() === unit ? ' active' : ''}`,
+                          type: 'button',
+                          'aria-pressed': String(weightUnit.get() === unit),
+                          onclick: () => {
+                            if (weightUnit.get() === unit) return;
+                            weightUnit.set(unit);
+                            refreshTab('profile');
+                          },
+                        },
+                        unit,
+                      ),
+                    ),
+                  ),
                 }),
               ),
             );

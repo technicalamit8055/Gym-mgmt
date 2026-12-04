@@ -168,8 +168,12 @@ export function musclesWorked(groups) {
  *   fillFor  optional (group) → colour, or null for the plain muscle colour:
  *            a heat map shades each group by how much it was trained instead
  *            of on/off.
+ *   attrsFor optional (group) → extra attributes for a shape's colour path
+ *            (group is null for skin), so a page can style or hit-test muscles:
+ *            the rank map tags each with data-muscle and its tier. Only the
+ *            colour path takes taps; the shade and fibres above it don't.
  */
-export function bodyFigure(side, lit, { x = 0, y = 0, height = BODY_H, colors, fillFor = null }) {
+export function bodyFigure(side, lit, { x = 0, y = 0, height = BODY_H, colors, fillFor = null, attrsFor = null }) {
   const scale = height / BODY_H;
   const back = side === 'back';
   const [paired, center] = back ? [BACK_PAIRED, BACK_CENTER] : [FRONT_PAIRED, FRONT_CENTER];
@@ -177,15 +181,16 @@ export function bodyFigure(side, lit, { x = 0, y = 0, height = BODY_H, colors, f
 
   const shape = ([group, d]) => {
     const fill = !group ? colors.skin : (fillFor?.(group) ?? (lit.has(group) ? colors.accent : colors.muscle));
-    return `<path d="${d}" fill="${fill}"/><path d="${d}" fill="url(#${SHADE_ID})" stroke="none"/>`;
+    const extra = attrsFor ? ` ${attrsFor(group)}` : '';
+    return `<path d="${d}" fill="${fill}"${extra}/><path d="${d}" fill="url(#${SHADE_ID})" stroke="none" pointer-events="none"/>`;
   };
   const strokes = (list) => list.map((d) => `<path d="${d}"/>`).join('');
   const mirror = (markup) => `${markup}<g transform="translate(${BODY_W} 0) scale(-1 1)">${markup}</g>`;
 
-  const silhouette = mirror(`<path d="${SILHOUETTE}" fill="${colors.skin}"/>`);
+  const silhouette = mirror(`<path d="${SILHOUETTE}" fill="${colors.skin}"${attrsFor ? ` ${attrsFor(null)}` : ''}/>`);
   const muscles = mirror(paired.map(shape).join('')) + center.map(shape).join('');
   const fibres =
-    `<g fill="none" stroke="${colors.line}" stroke-width="0.9" stroke-linecap="round" stroke-opacity="0.45">` +
+    `<g fill="none" stroke="${colors.line}" stroke-width="0.9" stroke-linecap="round" stroke-opacity="0.45" pointer-events="none">` +
     mirror(strokes(lines)) +
     strokes(centerLines) +
     '</g>';

@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "3de6d7456943",
+      "date": "2026-12-04T17:55:19+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Split the Workout tab into Today, Progress and History views"
+    },
+    {
       "key": "5f93d918e95a",
       "date": "2026-12-04T16:58:17+05:30",
       "type": "new",

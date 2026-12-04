@@ -77,17 +77,26 @@ function segment(options, current, onPick, label) {
 
 /* ------------------------------------------------------------------ header */
 
-export function workoutHeader({ unit, onUnit }) {
+/**
+ * The tab's title, and under it the switch between its views (Today, Progress,
+ * History) when there is more than one. The pair stays pinned while the view
+ * scrolls, so another view is always one tap away.
+ *
+ *   views    [{ key, label }], or none for a single-view tab
+ *   current  the key shown now
+ *   onView   runs with the key picked
+ */
+export function workoutHeader({ views = null, current, onView } = {}) {
   return h(
     'header',
-    { class: 'wo-top pin-top' },
+    { class: `wo-top pin-top${views ? ' has-views' : ''}` },
     h(
       'div',
-      {},
+      { class: 'wo-top-title' },
       h('p', {}, new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })),
       h('h1', {}, 'Workout'),
     ),
-    segment([{ key: 'kg', label: 'kg' }, { key: 'lb', label: 'lb' }], unit, onUnit, 'Weight unit'),
+    views ? segment(views, current, onView, 'Workout view') : null,
   );
 }
 
@@ -351,9 +360,9 @@ export function planCard({ plan, sourceLabel, todayId, logs, accent, thumb, last
         { class: 'wo-hero' },
         h(
           'button',
-          { class: 'wo-hero-plan', type: 'button', 'aria-label': `${plan.name}, ${sourceLabel}. Switch plan`, onclick: onSwitch },
+          { class: 'wo-hero-plan', type: 'button', 'aria-label': `${plan.name}, ${sourceLabel}. Change plan`, onclick: onSwitch },
           h('span', {}, h('strong', {}, plan.name), h('small', {}, sourceLabel)),
-          renderIcon('chevronDown', { size: 16, stroke: 2.4 }),
+          renderIcon('chevronRight', { size: 16, stroke: 2.4 }),
         ),
         stage,
         h(
@@ -368,20 +377,29 @@ export function planCard({ plan, sourceLabel, todayId, logs, accent, thumb, last
   );
 }
 
-/* ------------------------------------------------------------ quick actions */
+/* ------------------------------------------------------ secondary actions */
 
-export function quickActions(actions) {
+/** The quieter ways into a session under today's plan (an empty workout, the
+ * member's plans): plain buttons, so Start stays the one accent on the view.
+ * `actions`: { icon, label, onClick }, falsy entries skipped. */
+export function secondaryActions(actions) {
   return h(
     'div',
-    { class: 'wo-quick' },
+    { class: 'wo-actions' },
     ...actions.filter(Boolean).map((action) =>
-      h(
-        'button',
-        { type: 'button', onclick: action.onClick },
-        h('span', { class: 'wo-quick-icon' }, artIcon(action.icon, { size: 42 })),
-        h('span', {}, action.label),
-      ),
+      h('button', { type: 'button', onclick: action.onClick }, renderIcon(action.icon, { size: 18, stroke: 2.2 }), h('span', {}, action.label)),
     ),
+  );
+}
+
+/** A whole-width row into another screen: icon, a title and a line about it. */
+export function linkRow({ icon, title, sub, onClick }) {
+  return h(
+    'button',
+    { class: 'wo-card wo-row', type: 'button', onclick: onClick },
+    h('span', { class: 'wo-row-icon' }, artIcon(icon, { size: 30 })),
+    h('span', { class: 'wo-row-text' }, h('strong', {}, title), sub ? h('small', {}, sub) : null),
+    h('span', { class: 'wo-chev' }, renderIcon('chevronRight', { size: 17, stroke: 2.2 })),
   );
 }
 
@@ -493,7 +511,7 @@ export function progressCard({ logs, lifetime, records, fmt, onMore }) {
     observer.observe(card);
   }
 
-  return h('div', { class: 'wo-block' }, workoutSection('Progress', 'Statistics', onMore), card);
+  return h('div', { class: 'wo-block' }, workoutSection('Week by week', 'Statistics', onMore), card);
 }
 
 /* ------------------------------------------------------------------ muscles */
@@ -502,8 +520,12 @@ export function progressCard({ logs, lifetime, records, fmt, onMore }) {
  * The muscles trained lately as a heat map, with the most trained beside it.
  * `load(range)` fetches a range's statistics; `figure(sets)` draws the body for
  * a { group: sets } map, or returns null when none of it is a drawn muscle.
+ * `rankView()`, when given, adds a Ranks mode: the same body painted in each
+ * muscle's rank tier (views/portalRanks.js rankMap). `rankLine`, when given,
+ * heads the card: the athlete rank, a tap from the full ranks screen, so the
+ * body's training and its ranks share one card.
  */
-export function musclesCard({ stats, load, figure, onMore, onError }) {
+export function musclesCard({ stats, load, figure, onMore, onError, rankView = null, rankLine = null }) {
   const cache = new Map([['week', stats]]);
   const body = h('div', { class: 'wo-muscles-body' });
 
@@ -539,6 +561,11 @@ export function musclesCard({ stats, load, figure, onMore, onError }) {
   let wanted = 'week';
   async function pick(range) {
     wanted = range;
+    if (range === 'ranks') {
+      body.classList.remove('is-loading');
+      body.replaceChildren(rankView());
+      return;
+    }
     body.classList.add('is-loading');
     try {
       if (!cache.has(range)) cache.set(range, await load(range));
@@ -554,11 +581,22 @@ export function musclesCard({ stats, load, figure, onMore, onError }) {
   return h(
     'div',
     { class: 'wo-block' },
-    workoutSection('Muscles trained', 'Heat map', onMore),
+    workoutSection(rankLine ? 'Your body' : 'Muscles trained', 'Heat map', onMore),
     h(
       'section',
       { class: 'wo-card wo-muscles' },
-      segment([{ key: 'week', label: '7 days' }, { key: 'month', label: '30 days' }, { key: '3months', label: '3 months' }], 'week', pick, 'Period'),
+      rankLine,
+      segment(
+        [
+          { key: 'week', label: '7 days' },
+          { key: 'month', label: '30 days' },
+          { key: '3months', label: '3 months' },
+          rankView ? { key: 'ranks', label: 'Ranks' } : null,
+        ].filter(Boolean),
+        'week',
+        pick,
+        'Body map',
+      ),
       body,
     ),
   );
@@ -566,15 +604,16 @@ export function musclesCard({ stats, load, figure, onMore, onError }) {
 
 /* -------------------------------------------------------------------- plans */
 
-/** `plans`: { icon, title, sub, active, onUse, onMenu }. */
-export function plansRail({ plans, onCreate, footer }) {
+/** `plans`: { icon, title, sub, active, onUse, onMenu }. `grid` lays the tiles
+ * out in rows, for a screen of their own, instead of one sideways rail. */
+export function plansRail({ plans, onCreate, footer, grid = false }) {
   return h(
     'div',
     { class: 'wo-block' },
     workoutSection('My plans', plans.length ? 'New plan' : null, onCreate),
     h(
       'div',
-      { class: 'wo-rail' },
+      { class: `wo-rail${grid ? ' is-grid' : ''}` },
       ...plans.map((plan) =>
         h(
           'article',
@@ -633,7 +672,9 @@ export function recordsRail({ records, fmt, thumb, onOpen, onAll }) {
 const HISTORY_FIRST = 5;
 const HISTORY_STEP = 10;
 
-export function historyList({ logs, fmt, onOpen }) {
+/** Logged sessions by month, newest first, `first` of them before "Show more".
+ * `title` heads the list; null leaves it to the view around it. */
+export function historyList({ logs, fmt, onOpen, first = HISTORY_FIRST, title = 'Recent workouts' }) {
   const groups = h('div', { class: 'wo-history' });
   const more = h(
     'button',
@@ -641,14 +682,14 @@ export function historyList({ logs, fmt, onOpen }) {
       class: 'wo-more is-standalone',
       type: 'button',
       onclick: () => {
-        shown += HISTORY_STEP;
+        shown += Math.max(HISTORY_STEP, first);
         paint();
       },
     },
     'Show more workouts',
     renderIcon('chevronDown', { size: 16, stroke: 2.4 }),
   );
-  let shown = HISTORY_FIRST;
+  let shown = first;
 
   const row = (log) => {
     const when = parseDate(log.log_date);
@@ -698,5 +739,5 @@ export function historyList({ logs, fmt, onOpen }) {
   }
   paint();
 
-  return h('div', { class: 'wo-block' }, workoutSection('Recent workouts'), groups, more);
+  return h('div', { class: 'wo-block' }, title ? workoutSection(title) : null, groups, more);
 }

@@ -845,6 +845,205 @@ body,
   color: var(--muted);
 }
 
+/* The rank map's picked muscle: name, rank in its tier colour, and a thin bar
+   to the next division. */
+.rk-map-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-xs) var(--space-sm);
+  min-width: 0;
+}
+
+.rk-map-pick-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rk-map-pick-rank {
+  font-size: var(--text-label);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rk-map-pick .rk-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.rk-map-pick .rk-bar {
+  margin-top: var(--space-xs);
+}
+
+/* Rank map: the body in tier colours beside a panel that reads out whatever
+   is picked. Two columns when there is room, stacked otherwise. In this mode
+   the anatomy steps back to neutral shades so even Silver stands apart from
+   skin; a muscle not yet trained keeps the plain shade. */
+.rk-map-card {
+  padding: var(--space-lg);
+}
+
+.rk-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.wo-muscles-body > .rk-map {
+  grid-column: 1 / -1;
+}
+
+.rk-map-figure [data-part='skin'] {
+  fill: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+.rk-map-figure [data-muscle] {
+  fill: color-mix(in srgb, var(--text) 26%, var(--surface));
+  cursor: pointer;
+  transition: opacity 0.18s var(--ease);
+}
+
+.rk-map-figure [data-muscle].rk-tier {
+  fill: var(--tier);
+}
+
+.rk-map.has-focus .rk-map-figure [data-muscle]:not(.is-in) {
+  opacity: 0.18;
+}
+
+.rk-map-figure [data-muscle].is-picked {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.rk-map-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.rk-map-hint {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-map-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: var(--space-sm);
+}
+
+/* Name over rank, so "Shoulders" and "Platinum III" both fit two to a row. */
+.rk-map-pick {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-height: 44px;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rk-map-pick:hover {
+  border-color: color-mix(in srgb, var(--text) 24%, var(--border));
+}
+
+.rk-map-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  margin: calc(-1 * var(--space-sm)) 0 calc(-1 * var(--space-sm)) calc(-1 * var(--space-xs));
+  padding: 0 var(--space-sm) 0 var(--space-xs);
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rk-map-back:hover {
+  color: var(--text);
+}
+
+.rk-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.rk-map-head > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rk-map-head strong {
+  font-size: var(--text-title-sm);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.rk-map-head small {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-map-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md) var(--space-lg);
+  margin: 0;
+}
+
+.rk-map-facts dt {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rk-map-facts dd {
+  margin: 2px 0 0;
+  font-size: var(--text-body-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-map-boost {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+/* A running boost is a live state, so it may carry the accent. */
+.rk-map-boost.is-on {
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+
 /* How ranks work */
 .rk-guide {
   display: flex;
@@ -1231,8 +1430,32 @@ body,
   display: inline-grid;
 }
 
+.rk-gain-ups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--border);
+}
+
+.rk-gain-ups small {
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rk-gain-up-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .rk-pillar-chevron {
+  .rk-pillar-chevron,
+  .rk-map-figure [data-muscle] {
     transition: none;
   }
 
@@ -46454,6 +46677,23 @@ body[data-mode='light'] .wo {
   line-height: 1.1;
 }
 
+/* Today · Progress · History under the title. The views' cards sit straight
+   in the tab's column, so its spacing carries over between views. */
+.wo-view {
+  display: contents;
+}
+
+.wo-top.has-views {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-md);
+}
+
+.wo-top.has-views .wo-seg button {
+  min-height: 40px;
+  font-size: var(--text-body);
+}
+
 /* Segmented switch */
 .wo-seg {
   display: flex;
@@ -47064,44 +47304,88 @@ body:not([data-mode='light']) .wo-seg button.active {
   background: var(--surface);
 }
 
-/* Quick actions */
-.wo-quick {
+/* Today: an empty workout and the member's plans, under the plan card. Plain
+   buttons, so Start stays the view's one accent. */
+.wo-actions {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   gap: var(--space-sm);
+  margin-top: calc(-1 * var(--space-xs));
 }
 
-.wo-quick button {
-  display: flex;
-  flex-direction: column;
+.wo-actions button {
+  min-height: 46px;
+  padding: 0 var(--space-md);
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-sm);
-  min-width: 0;
-  padding: 2px 0;
-  border: 0;
-  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  font-size: var(--text-body);
+  font-weight: 650;
   cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 600;
+  transition: transform 0.14s var(--ease), background 0.18s ease;
 }
 
-.wo-quick-icon {
-  width: 100%;
-  max-width: 92px;
-  height: 68px;
-  border-radius: 18px;
+.wo-actions button svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.wo-actions button:hover {
+  background: var(--surface-2);
+}
+
+.wo-actions button:active {
+  transform: scale(var(--press));
+}
+
+/* A whole-width row into another screen: shared plans, the leaderboard. */
+.wo-row {
   display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--wo-accent);
-  box-shadow: var(--wo-shadow);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-md) var(--space-lg) var(--space-md) var(--space-md);
+  text-align: left;
+  cursor: pointer;
   transition: transform 0.14s var(--ease);
 }
 
-.wo-quick button:active .wo-quick-icon {
+.wo-row:active {
   transform: scale(var(--press));
+}
+
+.wo-row-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  display: grid;
+  place-items: center;
+}
+
+.wo-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wo-row-text strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-body-lg);
+  font-weight: 700;
+}
+
+.wo-row-text small {
+  font-size: var(--text-small);
+  color: var(--muted);
 }
 
 /* Progress chart */
@@ -47499,6 +47783,38 @@ body:not([data-mode='light']) .wo-seg button.active {
   min-height: 150px;
 }
 
+/* The Plans screen: the same tiles in rows instead of a sideways rail. */
+.wo.wo-screen {
+  display: flex;
+  flex-direction: column;
+}
+
+.wo-rail.is-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.wo-rail.is-grid>* {
+  width: auto;
+}
+
+.wo-rail.is-grid>.wo-plan-new {
+  min-height: 176px;
+}
+
+/* The athlete rank heading the body card; the row opens the ranks screen. */
+.wo-muscles>.rk-summary {
+  gap: var(--space-md);
+  padding: 0 0 var(--space-md);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+
 .wo .portal-myplan-create.is-ai {
   border: 0;
   padding: 15px 16px;
@@ -47814,7 +48130,7 @@ body :is(.portal-quick-icon, .portal-prof-ico, .portal-prof-tile-ico, .portal-sc
   .portal-exd-record-icon, .portal-exd-empty-icon, .portal-lb-entry-icon, .portal-lb-joincard-icon, .portal-store-item-icon,
   .portal-store-hero-icon, .portal-locker-icon, .portal-pay-plan-ico, .portal-pay-fact-ico, .portal-pay-row-ico,
   .portal-pay-tile-ico, .portal-summary-stat-icon, .portal-myplan-ico, .portal-ex-ico, .portal-mini-ico,
-  .portal-meal-icon, .portal-notif-ico, .portal-push-primer-ico, .wo-plan-tile-icon):has(> .art-icon),
+  .portal-meal-icon, .portal-notif-ico, .portal-push-primer-ico, .wo-plan-tile-icon, .wo-row-icon):has(> .art-icon),
 .portal-mini-stat[class*='tone-'] .portal-mini-stat-icon:has(> .art-icon) {
   background: linear-gradient(160deg, color-mix(in srgb, var(--text) 8%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent);
@@ -47825,12 +48141,11 @@ body :is(.portal-quick-icon, .portal-prof-ico, .portal-prof-tile-ico, .portal-sc
   opacity: 0.6;
 }
 
-.portal-quick-btn .art-icon,
-.wo-quick .art-icon {
+.portal-quick-btn .art-icon {
   transition: transform 0.2s var(--ease);
 }
 
-:is(.portal-quick-btn, .wo-quick button):active .art-icon {
+.portal-quick-btn:active .art-icon {
   transform: scale(var(--press));
 }
 
@@ -48212,6 +48527,17 @@ body {
 
 .wo-top.is-stuck h1 {
   transform: scale(0.72);
+}
+
+/* With Today · Progress · History: the date and title tuck away under the
+   pinned bar, and only the view switch stays. */
+.wo-top.has-views.pin-top {
+  --pin-tuck: 64px;
+}
+
+.wo-top.has-views.is-stuck h1 {
+  opacity: 0;
+  transform: none;
 }
 
 /* Diet: the month tucks away, the week stays, and once the calorie ring has

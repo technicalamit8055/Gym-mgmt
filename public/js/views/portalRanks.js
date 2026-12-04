@@ -110,30 +110,174 @@ function balanceLine(ranks) {
 
 const boostedMuscles = (ranks) => ranks.muscles.filter((m) => m.boost);
 
-/* ── Workout tab card ─────────────────────────────────────────────────── */
+/* ── Workout tab ──────────────────────────────────────────────────────── */
 
-/** The athlete rank at a glance; the whole card opens the screen. */
-export function ranksCard({ ranks, onOpen }) {
+/** A bar with no role of its own, for inside a button that names itself. */
+const plainBar = (rank) => h('span', { class: 'rk-bar rk-tier', 'data-tier': rank.tier, style: `--p:${rank.progress}` }, h('b'));
+
+/** The athlete rank at a glance, heading the Workout tab's body card
+ * (portalWorkout.js musclesCard): emblem, rank, points and the way to the next
+ * division. The row opens the ranks screen, where the pillars are. */
+export function rankLine({ ranks, onOpen }) {
   const { rank } = ranks.athlete;
   const boosted = boostedMuscles(ranks);
   return h(
-    'div',
-    { class: 'wo-block' },
-    h('div', { class: 'wo-head' }, h('h3', {}, 'Muscle ranks')),
+    'button',
+    {
+      class: 'rk-summary',
+      type: 'button',
+      onclick: onOpen,
+      'aria-label': `Athlete rank ${rank.label}, ${pts(rank.points)}. Open muscle ranks`,
+    },
+    rankArt(rank, { size: 40 }),
+    h(
+      'span',
+      { class: 'rk-summary-main' },
+      h('span', { class: 'rk-summary-top' }, h('strong', { class: 'rk-tier-text rk-tier', 'data-tier': rank.tier }, rank.label), h('span', { class: 'rk-points' }, pts(rank.points))),
+      progressBar(rank, `Progress to ${rank.next?.label ?? 'top rank'}`),
+      h('small', {}, boosted.length ? `${ranks.rules.boost_multiplier}× points on ${plural(boosted.length, 'muscle')}` : nextLine(rank)),
+    ),
+    renderIcon('chevronRight', { size: 18, class: 'rk-summary-go' }),
+  );
+}
+
+/* ── Rank map ─────────────────────────────────────────────────────────── */
+
+const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/**
+ * The front and back figures with every muscle painted in its tier colour
+ * (an untrained muscle stays plain), and a panel beside them. Tap a muscle,
+ * or pick a pillar in the panel, to read its exact rank, division, points to
+ * the next step and whether a comeback boost is running. The pillar and
+ * muscle buttons in the panel reach everything the figure does, for anyone
+ * not tapping.
+ *
+ * `drawBody(attrsFor)` draws the two figures (portal.js owns the anatomy
+ * colours) and returns the element holding the <svg>.
+ */
+export function rankMap({ ranks, drawBody }) {
+  const muscles = new Map(ranks.muscles.map((m) => [m.muscle, m]));
+  const trained = (m) => m.rank.points > 0 || m.sets > 0 || m.assist_sets > 0;
+  const attrsFor = (group) => {
+    if (!group) return 'data-part="skin"';
+    const m = muscles.get(group);
+    if (!m) return '';
+    return trained(m) ? `data-muscle="${group}" class="rk-tier" data-tier="${m.rank.tier}"` : `data-muscle="${group}"`;
+  };
+
+  const figure = drawBody(attrsFor);
+  figure.classList.add('rk-map-figure');
+  const panel = h('div', { class: 'rk-map-panel', 'aria-live': 'polite' });
+  const root = h('div', { class: 'rk-map' }, figure, panel);
+  let picked = { pillar: null, muscle: null };
+
+  function select(next, { fromPanel = false } = {}) {
+    picked = next;
+    root.classList.toggle('has-focus', Boolean(picked.pillar));
+    for (const path of figure.querySelectorAll('[data-muscle]')) {
+      const m = muscles.get(path.dataset.muscle);
+      path.classList.toggle('is-in', m?.pillar === picked.pillar);
+      path.classList.toggle('is-picked', path.dataset.muscle === picked.muscle);
+    }
+    paint();
+    // A panel button just disappeared under the focus: put it on the new
+    // panel's first control, so a keyboard user keeps their place.
+    if (fromPanel) panel.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  figure.addEventListener('click', (event) => {
+    const hit = event.target.closest?.('[data-muscle]');
+    if (!hit) return select({ pillar: null, muscle: null });
+    const m = muscles.get(hit.dataset.muscle);
+    select(picked.muscle === m.muscle ? { pillar: m.pillar, muscle: null } : { pillar: m.pillar, muscle: m.muscle });
+  });
+
+  const pick = (label, rank, onclick, extra = null) =>
     h(
       'button',
-      { class: 'wo-card rk-summary', type: 'button', onclick: onOpen, 'aria-label': `Athlete rank ${rank.label}, ${pts(rank.points)}. Open muscle ranks` },
-      rankArt(rank, { size: 44 }),
+      { class: 'rk-map-pick', type: 'button', onclick, 'aria-label': `${label}, ${rank.label}` },
+      h('span', { class: 'rk-map-pick-name' }, label, extra),
+      h('span', { class: 'rk-map-pick-rank rk-tier-text rk-tier', 'data-tier': rank.tier }, rank.label),
+      plainBar(rank),
+    );
+
+  const back = (label, next) =>
+    h('button', { class: 'rk-map-back', type: 'button', onclick: () => select(next, { fromPanel: true }) }, renderIcon('chevronLeft', { size: 16, stroke: 2.4 }), label);
+
+  const head = (title, sub, rank) =>
+    h('div', { class: 'rk-map-head' }, h('span', {}, h('strong', {}, title), sub ? h('small', {}, sub) : null), chip(rank));
+
+  const fact = (label, value) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
+  const facts = (rank) =>
+    h(
+      'dl',
+      { class: 'rk-map-facts' },
+      fact('Tier', capital(rank.tier)),
+      fact('Division', rank.division),
+      fact('Points', rank.points.toLocaleString()),
+      fact(rank.next ? `To ${rank.next.label}` : 'Next', rank.next ? pts(rank.next.left) : 'Top rank'),
+    );
+
+  const boostLine = (on, text) =>
+    on
+      ? h('p', { class: 'rk-map-boost is-on' }, renderIcon('zap', { size: 14, stroke: 2.2 }), h('span', {}, text))
+      : h('p', { class: 'rk-map-boost' }, h('span', {}, text));
+
+  function overview() {
+    return [
+      h('p', { class: 'rk-map-hint' }, 'Tap a muscle, or pick a pillar.'),
       h(
-        'span',
-        { class: 'rk-summary-main' },
-        h('span', { class: 'rk-summary-top' }, h('strong', { class: 'rk-tier-text rk-tier', 'data-tier': rank.tier }, rank.label), h('span', { class: 'rk-points' }, pts(rank.points))),
-        progressBar(rank, `Progress to ${rank.next?.label ?? 'top rank'}`),
-        h('small', {}, boosted.length ? `${ranks.rules.boost_multiplier}× points on ${plural(boosted.length, 'muscle')}` : nextLine(rank)),
+        'div',
+        { class: 'rk-map-picks' },
+        ...ranks.pillars.map((p) =>
+          pick(p.label, p.rank, () => select({ pillar: p.pillar, muscle: null }, { fromPanel: true }), p.boosted ? h('span', { class: 'rk-boost-dot', title: 'Comeback boost' }, renderIcon('zap', { size: 12, stroke: 2.2 })) : null),
+        ),
       ),
-      renderIcon('chevronRight', { size: 18, class: 'rk-summary-go' }),
-    ),
-  );
+    ];
+  }
+
+  function pillarView(pillar) {
+    const own = ranks.muscles.filter((m) => m.pillar === pillar.pillar);
+    const boosted = own.filter((m) => m.boost);
+    return [
+      back('All pillars', { pillar: null, muscle: null }),
+      head(`${pillar.label} pillar`, plural(own.length, 'muscle'), pillar.rank),
+      facts(pillar.rank),
+      progressBar(pillar.rank, `${pillar.label}: progress to ${pillar.rank.next?.label ?? 'top rank'}`),
+      boosted.length
+        ? boostLine(true, `${ranks.rules.boost_multiplier}× comeback boost on ${listOf(boosted.map((m) => m.label))}`)
+        : boostLine(false, 'No comeback boost running'),
+      h(
+        'div',
+        { class: 'rk-map-picks' },
+        ...own.map((m) => pick(m.label, m.rank, () => select({ pillar: m.pillar, muscle: m.muscle }, { fromPanel: true }))),
+      ),
+    ];
+  }
+
+  function muscleView(m) {
+    const pillar = ranks.pillars.find((p) => p.pillar === m.pillar);
+    const work = [m.sets ? plural(m.sets, 'set') : null, m.assist_sets ? `${m.assist_sets.toLocaleString()} assisting` : null].filter(Boolean);
+    return [
+      back(`${pillar.label} pillar`, { pillar: m.pillar, muscle: null }),
+      head(m.label, trained(m) ? work.join(' · ') || null : 'Not trained yet', m.rank),
+      facts(m.rank),
+      progressBar(m.rank, `${m.label}: progress to ${m.rank.next?.label ?? 'top rank'}`),
+      m.boost
+        ? boostLine(true, `${m.boost.multiplier}× comeback boost: ${pts(m.boost.left)} to get back to ${m.boost.until}`)
+        : boostLine(false, m.peak.index > m.rank.index ? `No comeback boost · peak ${m.peak.label}` : 'No comeback boost running'),
+    ];
+  }
+
+  function paint() {
+    const m = picked.muscle && muscles.get(picked.muscle);
+    const pillar = picked.pillar && ranks.pillars.find((p) => p.pillar === picked.pillar);
+    panel.replaceChildren(...(m ? muscleView(m) : pillar ? pillarView(pillar) : overview()));
+  }
+
+  paint();
+  return root;
 }
 
 /* ── The screen ───────────────────────────────────────────────────────── */
@@ -189,6 +333,7 @@ function boostNotice(ranks) {
 function muscleRow(muscle) {
   const { rank } = muscle;
   const meta = [
+    nextLine(rank),
     muscle.sets ? plural(muscle.sets, 'set') : null,
     muscle.assist_sets ? `${muscle.assist_sets.toLocaleString()} assisting` : null,
     muscle.peak.index > rank.index && !muscle.boost ? `Peak ${muscle.peak.label}` : null,
@@ -199,14 +344,12 @@ function muscleRow(muscle) {
     h('span', { class: 'rk-muscle-name' }, h('span', {}, muscle.label), h('span', { class: 'rk-points' }, pts(rank.points))),
     chip(rank),
     progressBar(rank, `${muscle.label}: progress to ${rank.next?.label ?? 'top rank'}`),
-    meta.length || muscle.boost
-      ? h(
-        'span',
-        { class: 'rk-muscle-meta' },
-        muscle.boost ? h('span', { class: 'rk-boost-tag' }, renderIcon('zap', { size: 12, stroke: 2.2 }), `${muscle.boost.multiplier}× until ${muscle.boost.until}`) : null,
-        meta.length ? h('span', {}, meta.join(' · ')) : null,
-      )
-      : null,
+    h(
+      'span',
+      { class: 'rk-muscle-meta' },
+      muscle.boost ? h('span', { class: 'rk-boost-tag' }, renderIcon('zap', { size: 12, stroke: 2.2 }), `${muscle.boost.multiplier}× until ${muscle.boost.until}`) : null,
+      h('span', {}, meta.join(' · ')),
+    ),
   );
 }
 
@@ -234,9 +377,9 @@ function pillarRow(pillar, muscles) {
   );
 }
 
-/** The screen's body: athlete hero, any comeback boost, then the seven
- * pillars, each opening to its muscles. */
-export function ranksScreen(ranks) {
+/** The screen's body: athlete hero, any comeback boost, the rank map, then
+ * the seven pillars, each opening to its muscles. */
+export function ranksScreen(ranks, { drawBody } = {}) {
   const byPillar = (key) => ranks.muscles.filter((m) => m.pillar === key);
   const fresh = ranks.athlete.rank.points === 0 && ranks.muscles.every((m) => !m.sets && !m.assist_sets);
   return h(
@@ -245,6 +388,8 @@ export function ranksScreen(ranks) {
     athleteHero(ranks),
     fresh ? h('p', { class: 'rk-empty' }, 'Log a workout to start ranking your muscles. Every working set counts.') : null,
     boostNotice(ranks),
+    drawBody ? h('h3', { class: 'rk-section' }, 'Rank map') : null,
+    drawBody ? h('section', { class: 'rk-card rk-map-card' }, rankMap({ ranks, drawBody })) : null,
     h('h3', { class: 'rk-section' }, 'Pillars'),
     h('div', { class: 'rk-card rk-pillars' }, ...ranks.pillars.map((p) => pillarRow(p, byPillar(p.pillar)))),
   );
@@ -449,6 +594,9 @@ export function rankProgressBlock(changes) {
   if (!changes?.earned) return null;
   const movedTo = new Map(changes.muscles.map((m) => [m.muscle, m.to]));
   const top = changes.gains.slice(0, 3);
+  // Every muscle that moved up a division is named, not only the top three:
+  // a division alone doesn't earn the full-screen moment, so this is its place.
+  const alsoUp = changes.muscles.filter((m) => !top.some((g) => g.muscle === m.muscle));
   return h(
     'section',
     { class: 'rk-gain' },
@@ -482,6 +630,14 @@ export function rankProgressBlock(changes) {
         );
       }),
     ),
+    alsoUp.length
+      ? h(
+        'div',
+        { class: 'rk-gain-ups' },
+        h('small', {}, 'Also ranked up'),
+        ...alsoUp.map((m) => h('span', { class: 'rk-gain-up-item' }, m.label, chip(m.to))),
+      )
+      : null,
     changes.gains.length > top.length ? h('p', { class: 'rk-note' }, `+${plural(changes.gains.length - top.length, 'more muscle')} trained`) : null,
   );
 }
