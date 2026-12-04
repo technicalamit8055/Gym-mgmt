@@ -223,7 +223,16 @@ function celebrateAtTheDoor(member, visitId) {
         body: celebration.body,
         screen: 'home',
         tag: 'checkin',
-        celebrate: { visit_id: visitId, level: celebration.level, milestone: celebration.milestone, workout_number: celebration.workout_number },
+        celebrate: {
+          visit_id: visitId,
+          level: celebration.level,
+          milestone: celebration.milestone,
+          workout_number: celebration.workout_number,
+          // The streak screen's numbers and week track (portalConsistency.js).
+          week: celebration.week,
+          streak_weeks: celebration.streak_weeks,
+          freeze_earned: celebration.freeze_earned,
+        },
       }).catch(() => {});
     }
     return celebration;

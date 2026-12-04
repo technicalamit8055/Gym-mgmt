@@ -22,7 +22,8 @@ Written by GUIdance. Edit a line here or run /guidance spacing or shape to chang
 These stay the same in every preset, so a meaning learned once never moves. They are intended, not findings:
 
 - Check-in methods: blue code, orange QR, green biometrics, violet "who's inside" (`.ck-card`, `.topbar-icon[data-tone]`).
-- Macros and diet: protein blue, carbs amber, fats coral, water sky; meal colours from `portal.js`.
+- Macros and diet: protein blue, carbs amber, fats coral, water sky, and only on the data marks (macro rings, bars and dots; the water in the glass). Labels, card backgrounds, icons and buttons on the Diet tab stay neutral. Calories use the accent (gauge, meal bars, the current meal). Meals have no colours of their own. Status keeps red (over budget) and green (on target). Like a YAZIO-style tracker: one accent, the macro set, neutrals. The Diet tab reads the shared `--macro-*` tokens, so Home and Diet show the same three colours.
+- Member Home and Workout follow the same rule: neutral cards (no brand washes, tinted borders or per-tile tones), the accent on the primary action, the key ring or number, and links. Muscle groups get no colour of their own. Status chips (Booked) keep their green.
 - The verified-food tick (`--verified`), the store tab bar's blue (`.portal-tabbar.is-store`).
 - The Plans page's blue header action and plan-form dialog (`.pl-new`, `.pf-modal`, `.pf-form`, `.cl-page-btn.active`), and the Classes page's orange "New class" (`.cl-new`).
 - The landing, operator console and coach-chat surfaces, which carry their own palettes.

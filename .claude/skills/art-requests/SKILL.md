@@ -57,3 +57,5 @@ the user for the images, and wire in what they send.
 ## Requests
 
 - [references/rank-emblems.md](references/rank-emblems.md): the eight rank-tier emblems (delivered 2026-12-04).
+- [references/meal-icons.md](references/meal-icons.md): six meal-slot icons for the Nutrition tab (delivered 2026-12-04).
+- [references/track-food-empty-art.md](references/track-food-empty-art.md): four empty-state pictures for the Track food tabs (delivered 2026-12-04).

@@ -729,7 +729,7 @@ async function copyText(text) {
  * foods, then what to do with it — save it, track it, or copy it as text.
  *
  * There is no "log it all" here on purpose: the coach's figures are
- * estimates, so a plan is tracked food by food from Quick track's My plans
+ * estimates, so a plan is tracked food by food from Track food's Plans
  * tab, where each food is looked up in the food library or online and logged
  * at the amount actually eaten. "Track foods" saves the plan (once) and opens
  * it there.
@@ -767,7 +767,7 @@ export function mealPlanCard(plan, { onTrackPlan } = {}) {
         saveBtn.disabled = true;
         try {
           await save();
-          toast('Saved — find it in Track food → My plans');
+          toast('Saved — find it in Track food → Plans');
         } catch (err) {
           saveBtn.disabled = false;
           toast(err.message || 'Could not save that plan', 'error');

@@ -369,10 +369,31 @@ function markCelebrated(id) {
 
 const CONFETTI_COLORS = ['#f97316', '#22c55e', '#3b82f6', '#f59e0b', '#ec4899', '#a855f7'];
 
+function confettiLayer(pieces, delay = 0) {
+  return h(
+    'div',
+    { class: 'cs-confetti', 'aria-hidden': 'true' },
+    ...Array.from({ length: pieces }, (_, i) =>
+      h('i', {
+        style: [
+          `--x:${Math.round(Math.random() * 100)}vw`,
+          `--drift:${Math.round((Math.random() - 0.5) * 160)}px`,
+          `--spin:${Math.round(360 + Math.random() * 720)}deg`,
+          `--delay:${(delay + Math.random() * 0.5).toFixed(2)}s`,
+          `--dur:${(2.2 + Math.random() * 1.6).toFixed(2)}s`,
+          `--c:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]}`,
+        ].join(';'),
+      }),
+    ),
+  );
+}
+
 /**
  * The full-screen moment when the member's scan goes through at the door:
- * a chime and a buzz sized to the occasion, confetti, and a line that says what
- * it meant (workout #23, week goal hit, 50th-workout ring closed).
+ * a chime and a buzz sized to the occasion, and a screen that says what it
+ * meant. An ordinary day or a week's goal gets the streak screen (the count
+ * rolls up, the week track fills to today); a 10th/25th/50th workout gets the
+ * ring closing; a second scan the same day a plain "welcome back".
  *
  * The same visit can arrive twice, once by push and once by the Pass screen's
  * poll, so each visit celebrates once.
@@ -383,6 +404,11 @@ export function celebrateCheckIn(celebration) {
   if (id && celebrated.has(id)) return;
   if (id) markCelebrated(id);
   const level = celebration.level || 'visit';
+  // A push from a server older than the streak screen carries no week track.
+  if ((level === 'visit' || level === 'goal') && Array.isArray(celebration.week?.days)) {
+    streakMoment(celebration, level);
+    return;
+  }
   sound.playCheckIn(level);
 
   const badge =
@@ -392,23 +418,7 @@ export function celebrateCheckIn(celebration) {
         ? h('div', { class: 'cs-cele-icon' }, artIcon('flame', { size: 104 }))
         : h('div', { class: 'cs-cele-icon' }, artIcon('checkCircle', { size: 96 }));
 
-  const pieces = level === 'return' ? 0 : level === 'milestone' ? 56 : 32;
-  const confetti = h(
-    'div',
-    { class: 'cs-confetti', 'aria-hidden': 'true' },
-    ...Array.from({ length: pieces }, (_, i) =>
-      h('i', {
-        style: [
-          `--x:${Math.round(Math.random() * 100)}vw`,
-          `--drift:${Math.round((Math.random() - 0.5) * 160)}px`,
-          `--spin:${Math.round(360 + Math.random() * 720)}deg`,
-          `--delay:${(Math.random() * 0.5).toFixed(2)}s`,
-          `--dur:${(2.2 + Math.random() * 1.6).toFixed(2)}s`,
-          `--c:${CONFETTI_COLORS[i % CONFETTI_COLORS.length]}`,
-        ].join(';'),
-      }),
-    ),
-  );
+  const confetti = confettiLayer(level === 'return' ? 0 : level === 'milestone' ? 56 : 32);
 
   let timer;
   const overlay = h(
@@ -434,6 +444,107 @@ export function celebrateCheckIn(celebration) {
   });
   document.body.append(overlay);
   timer = setTimeout(close, level === 'milestone' ? 9000 : 5500);
+}
+
+const TRACK_DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+/** Where a weekday sits on the week track: the middle of its column, in %. */
+const trackAt = (i) => `${(((i + 0.5) / 7) * 100).toFixed(2)}%`;
+
+/** What the streak screen says under the track. */
+function streakLine(c, level) {
+  const { week } = c;
+  const streak = Number(c.streak_weeks) || 0;
+  if (level === 'goal') {
+    if (c.freeze_earned) return 'Week goal hit, and you earned a streak freeze for a week you can’t make it.';
+    return streak > 1 ? `Week goal hit: ${week.done} of ${week.goal}. See you next week.` : 'Week goal hit. Your streak starts now.';
+  }
+  if (week.status === 'hit') return 'Bonus day. This week’s goal is already done.';
+  const left = Math.max(0, week.goal - week.done);
+  return `${plural(left, 'more day')} this week ${streak ? `makes it ${streak + 1} weeks in a row` : 'starts your streak'}.`;
+}
+
+/**
+ * The streak screen at the door: the flame lights, the count rolls up by one
+ * (this week's days on an ordinary visit, weeks in a row when this visit hit
+ * the week's goal) and the week track fills to today.
+ */
+function streakMoment(c, level) {
+  const { week } = c;
+  const goalHit = level === 'goal';
+  const to = goalHit ? Number(c.streak_weeks) || 1 : week.done;
+  const from = Math.max(0, to - 1);
+  const label = goalHit ? 'Week streak' : `${week.done === 1 ? 'Day' : 'Days'} this week`;
+  const today = Math.max(0, Math.min(6, Number(week.today) || 0));
+  const message = streakLine(c, level);
+
+  const counter = h(
+    'div',
+    { class: 'cs-st-num', 'aria-hidden': 'true' },
+    h('div', { class: `cs-st-roll${from === to ? ' is-still' : ''}` }, ...(from === to ? [to] : [from, to]).map((n) => h('span', {}, String(n)))),
+  );
+
+  const track = h(
+    'div',
+    { class: 'cs-st-week', 'aria-hidden': 'true' },
+    h(
+      'div',
+      { class: 'cs-st-days' },
+      ...TRACK_DAYS.map((d, i) => h('span', { class: i === today ? 'is-today' : week.days[i] ? 'is-trained' : '' }, d)),
+    ),
+    h(
+      'div',
+      { class: 'cs-st-bar', style: `--from:${today ? trackAt(today - 1) : '0%'};--to:${trackAt(today)}` },
+      h('i', { class: 'cs-st-fill' }),
+      ...week.days.map((trained, i) => (trained && i < today ? h('i', { class: 'cs-st-dot', style: `--at:${trackAt(i)}` }) : null)).filter(Boolean),
+      h('span', { class: 'cs-st-knob', style: `--at:${trackAt(today)}` }, renderIcon('check', { size: 14, stroke: 3.2 })),
+    ),
+  );
+
+  const button = h('button', { class: 'btn primary block cs-st-go', type: 'button', onclick: () => close() }, goalHit ? 'Keep it going' : 'Let’s train');
+  const overlay = h(
+    'div',
+    {
+      class: `cs-streak level-${level}`,
+      role: 'alertdialog',
+      'aria-modal': 'true',
+      'aria-label': `${to} ${label.toLowerCase()}. ${message}`,
+      tabindex: '-1',
+    },
+    goalHit ? confettiLayer(32, 1.1) : null,
+    h(
+      'div',
+      { class: 'cs-st-main' },
+      c.workout_number ? h('p', { class: 'cs-st-kicker' }, `You’re in · Workout #${c.workout_number}`) : null,
+      h(
+        'div',
+        { class: 'cs-st-hero' },
+        h('div', { class: 'cs-st-flame' }, artIcon('flame', { size: 132 })),
+        counter,
+        h('h2', { class: 'cs-st-label' }, label),
+      ),
+      track,
+      h('p', { class: 'cs-st-msg' }, message),
+    ),
+    h('div', { class: 'cs-st-actions' }, button),
+  );
+
+  let timer;
+  // The chime lands with the number rolling over, not before it.
+  const chime = setTimeout(() => sound.playCheckIn(level), 850);
+  function close() {
+    clearTimeout(timer);
+    clearTimeout(chime);
+    overlay.classList.add('is-leaving');
+    setTimeout(() => overlay.remove(), 250);
+  }
+  overlay.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+  document.body.append(overlay);
+  // The dialog, not the button, takes focus: no focus ring flashing on a tap-only phone.
+  overlay.focus({ preventScroll: true });
+  // At the door the phone often goes back in a pocket; don't leave it covering the app.
+  timer = setTimeout(close, 9000);
 }
 
 /**

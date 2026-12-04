@@ -146,7 +146,10 @@
    *   input   weight and reps typed into a set row
    *   stat    session totals: duration, volume, sets
    *   done    a logged set's figures, once ticked
+   *   streak  the count that rolls up on the door's streak screen
    */
+  --num-size-streak: 96px;
+  --num-weight-streak: 900;
   --num-size-timer: 26px;
   --num-size-input: var(--text-lead);
   --num-size-stat: 17px;
@@ -15070,20 +15073,15 @@ body[data-mode='light'] .portal-greeting-art img {
   z-index: 1;
   border-radius: 24px;
   padding: 20px 18px 20px 20px;
-  border: 1px solid color-mix(in srgb, var(--brand) 32%, var(--border));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 20%, var(--surface)) 0%, color-mix(in srgb, var(--brand) 9%, var(--surface)) 100%);
-  box-shadow: 0 14px 30px -14px var(--brand-glow), inset 0 1px 0 var(--hairline);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--hairline);
 }
 
-/* Soft decorative waves, mixed from the brand colour so they follow the theme. */
+/* Plain card: the days-left ring is the only accent. The wash that sat here was
+   dropped to keep Home to one accent and neutrals; the element stays empty. */
 .portal-hero-glow {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(180px 110px at 100% 100%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%),
-    radial-gradient(220px 90px at 30% 120%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 70%);
+  display: none;
 }
 
 .portal-hero-top {
@@ -15145,7 +15143,6 @@ body[data-mode='light'] .portal-greeting-art img {
 .portal-hero-ring>div:first-child {
   border-radius: 50%;
   background: var(--surface);
-  box-shadow: 0 0 0 5px color-mix(in srgb, var(--surface) 60%, transparent), 0 8px 18px -8px var(--brand-glow);
 }
 
 .portal-hero-ring-wrap {
@@ -15156,7 +15153,7 @@ body[data-mode='light'] .portal-greeting-art img {
 }
 
 .portal-ring-track {
-  stroke: color-mix(in srgb, var(--brand) 16%, transparent);
+  stroke: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .portal-ring-fill {
@@ -15327,13 +15324,6 @@ body[data-mode='light'] .portal-greeting-art img {
   box-shadow: var(--shadow-sm);
 }
 
-.portal-mini-stat.tone-green,
-.portal-mini-stat.tone-purple,
-.portal-mini-stat.tone-orange {
-  border-color: color-mix(in srgb, var(--tone) 18%, var(--border));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 7%, var(--surface)) 0%, var(--surface) 70%);
-}
-
 .portal-mini-stat-icon {
   color: var(--brand-ink);
 }
@@ -15344,8 +15334,8 @@ body[data-mode='light'] .portal-greeting-art img {
   border-radius: 12px;
   display: grid;
   place-items: center;
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--muted);
+  background: var(--surface-2);
 }
 
 .portal-mini-stat-value {
@@ -15378,7 +15368,7 @@ body[data-mode='light'] .portal-greeting-art img {
   display: block;
   width: 8px;
   border-radius: 3px;
-  background: var(--tone);
+  background: color-mix(in srgb, var(--text) 32%, transparent);
 }
 
 .portal-mini-stat-bars i:nth-child(1) {
@@ -15449,7 +15439,7 @@ button.portal-focus-card:active {
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--brand-ink);
+  color: var(--muted);
 }
 
 .portal-focus-title {
@@ -15473,15 +15463,15 @@ button.portal-focus-card:active {
   font-size: 11.5px;
   padding: 6px 10px;
   border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-2);
 }
 
-/* Workout card: the athlete sits behind the right half under an orange wash,
-   fading into the card on the left. The PNG carries a thin frame on its top and
-   right edges, so it is scaled from the bottom-left corner to push them off. */
+/* Workout card: the athlete sits behind the right half, fading into the card
+   on the left. The PNG carries a thin frame on its top and right edges, so it
+   is scaled from the bottom-left corner to push them off. */
 .portal-focus-workout {
-  border-color: color-mix(in srgb, var(--brand) 60%, var(--border));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 6%, var(--surface)), var(--surface));
-  box-shadow: 0 12px 28px -16px var(--brand-glow);
+  background: var(--surface);
 }
 
 .portal-focus-art {
@@ -15502,15 +15492,6 @@ button.portal-focus-card:active {
 
 body[data-mode='light'] .portal-focus-art {
   mix-blend-mode: multiply;
-}
-
-.portal-focus-workout::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background: linear-gradient(110deg, transparent 45%, color-mix(in srgb, var(--brand) 22%, transparent) 100%);
 }
 
 .portal-focus-workout> :not(.portal-focus-art) {
@@ -15877,7 +15858,8 @@ body[data-mode='light'] .portal-focus-art {
   font-size: var(--text-small);
   width: 56px;
   flex-shrink: 0;
-  color: var(--brand-ink);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .portal-class-meta {
@@ -15895,7 +15877,7 @@ body[data-mode='light'] .portal-focus-art {
 
 .portal-class-capacity {
   font-size: 11.5px;
-  color: var(--green);
+  color: var(--muted);
 }
 
 .portal-class-capacity.full {
@@ -17733,8 +17715,8 @@ body[data-mode='light'] .dt-tile em {
   align-items: start;
   padding: 14px;
   border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--p-border, var(--border)));
-  background: color-mix(in srgb, var(--brand) 8%, var(--p-card, var(--surface)));
+  border: 1px solid var(--p-border, var(--border));
+  background: var(--p-card, var(--surface));
 }
 
 .portal-push-primer-ico {
@@ -29162,22 +29144,20 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug {
 
 .portal-diet {
   gap: 14px;
-  --d-protein: #3b82f6;
-  --d-carbs: #f59e0b;
-  --d-fats: #f43f5e;
+  /* The shared macro set, so Home and Diet show the same three colours. */
+  --d-protein: var(--macro-protein);
+  --d-carbs: var(--macro-carbs);
+  --d-fats: var(--macro-fats);
   --d-water: #0ea5e9;
-  /* Dark label on the bright sky fill: white on #0ea5e9 is 2.77:1. */
-  --d-on-water: #04293a;
   --d-card: var(--surface);
   --d-card-border: var(--border);
   --d-card-shadow: var(--shadow-sm);
   --d-inset: var(--surface-2);
 }
 
-/* Light mode: water deepens so its label and text hold 4.5:1 on white. */
+/* Light mode: water deepens so the fill holds against white. */
 body[data-mode='light'] .portal-diet {
   --d-water: #0369a1;
-  --d-on-water: #fff;
   --d-card-border: color-mix(in srgb, var(--border) 70%, transparent);
   --d-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -10px rgba(15, 23, 42, 0.1);
   --d-inset: color-mix(in srgb, var(--text) 4.5%, var(--surface));
@@ -29477,12 +29457,14 @@ body:not([data-mode='light']) .portal-diet {
   cursor: default;
 }
 
+/* Only status gets a colour: on target green, over red; a day still under
+   its budget is plain progress, so it stays neutral. */
 .dt-day.on {
   --day-ring: var(--green);
 }
 
 .dt-day.under {
-  --day-ring: var(--amber);
+  --day-ring: color-mix(in srgb, var(--text) 55%, transparent);
 }
 
 .dt-day.over {
@@ -29540,7 +29522,7 @@ body:not([data-mode='light']) .portal-diet {
 
 .dt-day.active .dt-day-ring strong {
   background: var(--brand);
-  color: #1a1005;
+  color: var(--on-brand);
 }
 
 .portal-diet-datebtn.icon {
@@ -29559,9 +29541,7 @@ body:not([data-mode='light']) .portal-diet {
   border-radius: 28px;
   border: 1px solid var(--d-card-border);
   box-shadow: var(--d-card-shadow);
-  background:
-    radial-gradient(90% 60% at 50% 0%, color-mix(in srgb, var(--brand) 11%, transparent), transparent 72%),
-    var(--d-card);
+  background: var(--d-card);
 }
 
 .dt-hero.mode-left .show-eaten,
@@ -29577,7 +29557,6 @@ body:not([data-mode='light']) .portal-diet {
 }
 
 .dt-side {
-  --t: var(--brand);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -29589,10 +29568,6 @@ body:not([data-mode='light']) .portal-diet {
   background: none;
   color: var(--muted);
   font: inherit;
-}
-
-.dt-side.burned {
-  --t: #f97316;
 }
 
 button.dt-side {
@@ -29615,8 +29590,8 @@ button.dt-side:active {
   border-radius: 11px;
   display: grid;
   place-items: center;
-  color: var(--t);
-  background: color-mix(in srgb, var(--t) 14%, transparent);
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .dt-side strong {
@@ -29677,12 +29652,10 @@ body:not([data-mode='light']) .dt-gauge-track {
 .dt-gauge-fill {
   stroke: url(#dtGaugeGrad);
   transition: stroke-dasharray 1s var(--ease);
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--brand) 45%, transparent));
 }
 
 .dt-gauge-fill.over {
   stroke: var(--red);
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--red) 45%, transparent));
 }
 
 .dt-grad-a {
@@ -29732,8 +29705,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #f97316;
-  background: color-mix(in srgb, #f97316 13%, transparent);
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .dt-gauge-ico.over {
@@ -29791,7 +29764,7 @@ body:not([data-mode='light']) .dt-gauge-track {
   padding: 12px 4px 11px;
   border-radius: 18px;
   text-align: center;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 7%, var(--d-inset)), var(--d-inset));
+  background: var(--d-inset);
 }
 
 .dt-macro.carbs {
@@ -29818,7 +29791,7 @@ body:not([data-mode='light']) .dt-gauge-track {
 }
 
 .dt-macro .dt-ring-track {
-  stroke: color-mix(in srgb, var(--c) 16%, transparent);
+  stroke: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .dt-macro .dt-ring-fill {
@@ -29844,7 +29817,7 @@ body:not([data-mode='light']) .dt-gauge-track {
   font-weight: 750;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--c);
+  color: var(--muted);
 }
 
 .dt-macro-text strong {
@@ -29883,8 +29856,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  color: var(--brand-ink);
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .portal-insights-link>small {
@@ -29904,7 +29877,6 @@ body:not([data-mode='light']) .dt-gauge-track {
 }
 
 .dt-tile {
-  --t: var(--brand);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -29922,16 +29894,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   transition: transform 0.12s ease, border-color 0.15s ease;
 }
 
-.dt-tile.exercise {
-  --t: #f97316;
-}
-
-.dt-tile.weight {
-  --t: #8b5cf6;
-}
-
 .dt-tile:hover {
-  border-color: color-mix(in srgb, var(--t) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--text) 22%, var(--border));
 }
 
 .dt-tile:active {
@@ -29952,8 +29916,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   border-radius: 11px;
   display: grid;
   place-items: center;
-  color: var(--t);
-  background: color-mix(in srgb, var(--t) 14%, transparent);
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .dt-tile small {
@@ -29983,7 +29947,7 @@ body:not([data-mode='light']) .dt-gauge-track {
   font-style: normal;
   font-size: 11.5px;
   font-weight: 600;
-  color: color-mix(in srgb, var(--t) 78%, var(--text));
+  color: var(--muted);
 }
 
 /* Water: a glass with a moving surface, the count and buttons beside it. */
@@ -29997,7 +29961,7 @@ body:not([data-mode='light']) .dt-gauge-track {
   border-radius: 24px;
   border: 1px solid var(--d-card-border);
   box-shadow: var(--d-card-shadow);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--w) 9%, var(--d-card)), var(--d-card) 62%);
+  background: var(--d-card);
 }
 
 .dt-water-glass {
@@ -30008,8 +29972,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   overflow: hidden;
   isolation: isolate;
   border-radius: 14px 14px 22px 22px;
-  background: color-mix(in srgb, var(--w) 6%, var(--d-inset));
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--w) 26%, transparent);
+  background: var(--d-inset);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .dt-water-glass::after {
@@ -30101,7 +30065,7 @@ body:not([data-mode='light']) .dt-gauge-track {
   font-weight: 750;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--w);
+  color: var(--muted);
 }
 
 .dt-water-amount {
@@ -30156,9 +30120,9 @@ body:not([data-mode='light']) .dt-gauge-track {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  color: var(--w);
-  background: color-mix(in srgb, var(--w) 11%, transparent);
-  border: 1px solid color-mix(in srgb, var(--w) 22%, transparent);
+  color: var(--text);
+  background: var(--d-inset);
+  border: 1px solid var(--d-card-border);
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 
@@ -30171,20 +30135,14 @@ body:not([data-mode='light']) .dt-gauge-track {
   cursor: not-allowed;
 }
 
-.dt-water-btn.primary {
-  color: var(--d-on-water);
-  background: var(--w);
-  border-color: var(--w);
-  box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--w) 85%, transparent);
-}
-
 .dt-water-btn.ghost {
   color: var(--muted);
-  background: var(--d-inset);
-  border-color: var(--d-card-border);
+  background: none;
 }
 
-/* Meals: a timeline down the day, each meal a coloured node and a card. */
+/* Meals: a timeline down the day, each meal a node and a card. Meals share one
+   neutral look; calories (bars, the current meal) carry the accent and the
+   macro dots their own colours, nothing else is coloured. */
 .portal-meals-head>div {
   display: flex;
   flex-direction: column;
@@ -30233,36 +30191,26 @@ body:not([data-mode='light']) .dt-gauge-track {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--m);
+  color: var(--muted);
   background: var(--d-card);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--m) 32%, transparent), var(--d-card-shadow);
+  box-shadow: inset 0 0 0 1px var(--d-card-border);
+}
+
+.dt-meal-art {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
 }
 
 .dt-meal.has-food .dt-meal-node {
-  color: #fff;
-  background: var(--m);
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--m) 85%, transparent);
+  color: var(--text);
+  background: var(--d-inset);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
 }
 
-.dt-meal.is-now .dt-meal-node::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 2px solid var(--m);
-  animation: dt-pulse 2.2s ease-out infinite;
-}
-
-@keyframes dt-pulse {
-  from {
-    transform: scale(0.9);
-    opacity: 0.8;
-  }
-
-  to {
-    transform: scale(1.3);
-    opacity: 0;
-  }
+.dt-meal.is-now .dt-meal-node {
+  color: var(--brand-ink);
+  box-shadow: inset 0 0 0 2px var(--brand);
 }
 
 .dt-meal-card {
@@ -30279,8 +30227,7 @@ body:not([data-mode='light']) .dt-gauge-track {
 }
 
 .dt-meal.is-now .dt-meal-card {
-  border-color: color-mix(in srgb, var(--m) 45%, var(--d-card-border));
-  box-shadow: var(--d-card-shadow), 0 0 0 3px color-mix(in srgb, var(--m) 10%, transparent);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--d-card-border));
 }
 
 .dt-meal-head {
@@ -30314,21 +30261,8 @@ body:not([data-mode='light']) .dt-gauge-track {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--m);
-  background: color-mix(in srgb, var(--m) 14%, transparent);
-}
-
-/* Meal colours (--m, set per meal in portal.js) are bright hues tuned for
-   dark cards; as text on white, sky and pink fall to ~3:1. 60% toward black
-   holds 4.5:1 for every meal colour on its own tint. */
-body[data-mode='light'] .dt-now,
-body[data-mode='light'] .dt-meal-empty {
-  color: color-mix(in srgb, var(--m) 60%, #000);
-}
-
-body:not([data-mode='light']) .dt-now,
-body:not([data-mode='light']) .dt-meal-empty {
-  color: color-mix(in srgb, var(--m) 75%, #fff);
+  color: var(--brand-ink);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
 }
 
 .dt-meal-hint {
@@ -30403,13 +30337,13 @@ body:not([data-mode='light']) .dt-meal-empty {
   display: grid;
   place-items: center;
   cursor: pointer;
-  color: var(--m);
-  background: color-mix(in srgb, var(--m) 13%, transparent);
+  color: var(--text);
+  background: var(--d-inset);
   transition: transform 0.12s ease, background 0.15s ease;
 }
 
 .dt-meal-add:hover {
-  background: color-mix(in srgb, var(--m) 22%, transparent);
+  background: color-mix(in srgb, var(--text) 10%, var(--d-inset));
 }
 
 .dt-meal-add:active {
@@ -30420,14 +30354,14 @@ body:not([data-mode='light']) .dt-meal-empty {
   height: 5px;
   border-radius: 999px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--m) 12%, transparent);
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .dt-meal-bar>i {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--m);
+  background: var(--brand);
   animation: dt-grow 0.9s var(--ease) both;
 }
 
@@ -30541,7 +30475,7 @@ body:not([data-mode='light']) .dt-meal-empty {
 }
 
 .dt-suggest summary>svg:first-child {
-  color: var(--m);
+  color: var(--muted);
 }
 
 .dt-suggest summary>span {
@@ -30593,9 +30527,9 @@ body:not([data-mode='light']) .dt-meal-empty {
   height: 40px;
   border-radius: 13px;
   cursor: pointer;
-  border: 1.5px dashed color-mix(in srgb, var(--m) 40%, var(--d-card-border));
-  background: color-mix(in srgb, var(--m) 5%, transparent);
-  color: var(--m);
+  border: 1.5px dashed color-mix(in srgb, var(--text) 18%, var(--d-card-border));
+  background: none;
+  color: var(--text);
   font: inherit;
   font-size: var(--text-small);
   font-weight: 700;
@@ -30603,7 +30537,7 @@ body:not([data-mode='light']) .dt-meal-empty {
 }
 
 .dt-meal-empty:hover {
-  background: color-mix(in srgb, var(--m) 11%, transparent);
+  background: var(--d-inset);
 }
 
 .dt-meal-empty:active {
@@ -30649,7 +30583,6 @@ body:not([data-mode='light']) .dt-meal-empty {
 
   .dt-water-fill::before,
   .dt-water-fill::after,
-  .dt-meal.is-now .dt-meal-node::after,
   .dt-meal-bar>i {
     animation: none;
   }
@@ -30906,19 +30839,93 @@ body:not([data-mode='light']) .portal-add-food {
   flex-wrap: wrap;
 }
 
-/* ------------------------------------------------------- quick track */
+/* ----------------------------------------------------- full-page dialogs */
 
-/* One height whichever view is up, so moving between the list, a food and
-   the scanner never makes the sheet jump under the member's thumb. */
-.qt-modal .modal-body {
-  padding-top: 4px;
-}
-
-.qt-sheet {
+/* openModal({ page: true }) in ui.js: the dialog fills the screen like a
+   pushed page — back arrow, page background, no frost, no grab handle — and
+   leaves its body the height that remains, so the body decides what scrolls. */
+.modal-backdrop.is-page {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-height: min(68vh, 600px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal.is-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  border: none;
+  border-radius: 0;
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.modal.is-page::before {
+  content: none;
+}
+
+/* A readable column on a desktop window; edge to edge on a phone. */
+.modal.is-page>.modal-head,
+.modal.is-page>.modal-body {
+  width: min(720px, 100%);
+  margin-inline: auto;
+}
+
+.modal.is-page>.modal-head {
+  flex: none;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+}
+
+.modal.is-page .modal-head-text {
+  min-width: 0;
+}
+
+.modal.is-page>.modal-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-lg) var(--space-md);
+}
+
+/* The same back button as a pushed screen (.portal-screen-back). */
+.modal-back {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.modal-back:active {
+  transform: scale(var(--press));
+}
+
+/* ------------------------------------------------------- quick track */
+
+/* A full page (openModal page mode). Header, meals, search and tabs stay put;
+   only the list — or the open food, scanner or form — scrolls, with the tally
+   and its Done button held at the bottom. */
+.qt-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
 }
 
 .qt-pane {
@@ -30927,12 +30934,75 @@ body:not([data-mode='light']) .portal-add-food {
   gap: var(--space-md);
 }
 
+.qt-sheet>.qt-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.qt-sheet>.qt-pane-list {
+  overflow: hidden;
+}
+
+/* "640 kcal left" at the head's right end, with how full the day is. */
+.qt-budget {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  line-height: 1.1;
+}
+
+.qt-budget strong {
+  font-size: var(--text-title);
+  font-weight: var(--num-weight-stat);
+  letter-spacing: var(--num-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--num-accent);
+}
+
+.qt-budget small {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.qt-budget-bar {
+  width: 72px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.qt-budget-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand);
+  transition: width 0.4s var(--ease);
+}
+
+.qt-budget.over strong {
+  color: var(--red);
+}
+
+.qt-budget.over .qt-budget-bar i {
+  background: var(--red);
+}
+
+/* Meal picker: a tile per meal with its art and what it already holds. */
 .qt-meals {
+  flex: none;
   display: flex;
-  gap: 6px;
+  gap: var(--space-sm);
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 1px 4px;
+  margin: 0 calc(-1 * var(--space-lg));
+  padding: 2px var(--space-lg);
+  scroll-padding-inline: var(--space-lg);
 }
 
 .qt-meals::-webkit-scrollbar {
@@ -30943,35 +31013,74 @@ body:not([data-mode='light']) .portal-add-food {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px;
-  border-radius: 999px;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 16px 6px 8px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--muted);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
-  font-size: var(--text-small);
-  font-weight: 600;
+  text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .qt-meal.active {
-  background: var(--brand);
   border-color: var(--brand);
-  color: #1a1005;
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.qt-meal-art {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.qt-meal-ico {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.qt-meal-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.qt-meal-text>span {
+  font-size: var(--text-body);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.qt-meal-text small {
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .qt-search {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  height: 48px;
-  padding: 0 6px 0 14px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  background: var(--surface-2);
+  height: 52px;
+  padding: 0 6px 0 var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
   color: var(--muted);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
@@ -30991,7 +31100,7 @@ body:not([data-mode='light']) .portal-add-food {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 15.5px;
+  font-size: var(--text-lead);
 }
 
 /* The global search-field magnifier: this box draws its own. The :focus
@@ -31048,7 +31157,51 @@ body:not([data-mode='light']) .portal-add-food {
   border-color: var(--brand);
 }
 
-.qt-tabs,
+/* The list's tabs: plain words over a hairline, the open one underlined. */
+.qt-tabs {
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.qt-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.qt-tab {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+  transition: color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.qt-tab.active {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+
+@media (hover: hover) {
+  .qt-tab:not(.active):hover {
+    color: var(--text);
+  }
+}
+
 .qt-units {
   display: flex;
   padding: 3px;
@@ -31056,7 +31209,6 @@ body:not([data-mode='light']) .portal-add-food {
   background: var(--surface-2);
 }
 
-.qt-tab,
 .qt-unit {
   flex: 1;
   display: inline-flex;
@@ -31075,7 +31227,6 @@ body:not([data-mode='light']) .portal-add-food {
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.qt-tab.active,
 .qt-unit.active {
   background: var(--surface);
   color: var(--text);
@@ -31083,33 +31234,41 @@ body:not([data-mode='light']) .portal-add-food {
 }
 
 .qt-tab-count {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
   display: inline-grid;
   place-items: center;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
+  background: var(--surface-2);
+  color: var(--muted);
   font-size: var(--text-caption);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
+.qt-tab.active .qt-tab-count {
+  color: var(--text);
+}
+
+/* The one scroller on the list view: it takes whatever height is left. */
 .qt-list {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: min(48vh, 440px);
   overflow-y: auto;
-  overscroll-behavior: none;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  padding-bottom: var(--space-md);
 }
 
 .qt-section {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 10px 2px 6px;
-  background: var(--surface);
+  padding: var(--space-lg) 2px var(--space-sm);
+  background: var(--bg);
   font-size: var(--text-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -31120,8 +31279,8 @@ body:not([data-mode='light']) .portal-add-food {
 .qt-row {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px 0;
+  gap: var(--space-sm);
+  padding: 2px 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -31130,8 +31289,9 @@ body:not([data-mode='light']) .portal-add-food {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 8px 9px 4px;
+  gap: var(--space-md);
+  min-height: 64px;
+  padding: 10px 6px 10px 4px;
   border: none;
   border-radius: 10px;
   background: none;
@@ -31144,16 +31304,16 @@ body:not([data-mode='light']) .portal-add-food {
 
 @media (hover: hover) {
   .qt-meal:not(.active):hover {
-    color: var(--text);
+    border-color: color-mix(in srgb, var(--text) 24%, var(--border));
   }
 
   .qt-row-main:hover {
-    background: var(--surface-2);
+    background: var(--surface);
   }
 
   .qt-add:hover {
     background: var(--brand);
-    color: #1a1005;
+    color: var(--on-brand);
   }
 
   .qt-fav:hover {
@@ -31182,12 +31342,12 @@ body:not([data-mode='light']) .portal-add-food {
   align-items: center;
   gap: var(--space-xs);
   min-width: 0;
-  font-size: 14.5px;
+  font-size: var(--text-body-lg);
   font-weight: 600;
 }
 
 .qt-row-meta {
-  font-size: 12.5px;
+  font-size: var(--text-small);
   color: var(--muted);
 }
 
@@ -31197,13 +31357,13 @@ body:not([data-mode='light']) .portal-add-food {
   flex-direction: column;
   align-items: flex-end;
   line-height: 1.15;
-  font-size: var(--text-body-lg);
+  font-size: var(--text-lead);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .qt-row-kcal small {
-  font-size: 10.5px;
+  font-size: var(--text-caption);
   font-weight: 600;
   color: var(--muted);
 }
@@ -31239,7 +31399,10 @@ body:not([data-mode='light']) .portal-add-food {
   transform: scale(var(--press));
 }
 
+/* The row's one-tap add: the list's only accent, so the eye runs down it. */
 .qt-add {
+  width: 40px;
+  height: 40px;
   background: var(--brand-soft);
   color: var(--brand-ink);
 }
@@ -31267,6 +31430,13 @@ body:not([data-mode='light']) .portal-add-food {
   place-items: center;
   background: var(--brand-soft);
   color: var(--brand-ink);
+}
+
+/* The delivered picture in place of the icon (QT_EMPTY_ART in portal.js). */
+.qt-empty-art {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
 }
 
 .qt-empty strong {
@@ -31589,6 +31759,16 @@ body:not([data-mode='light']) .portal-add-food {
   cursor: pointer;
   background: var(--surface-2);
   color: var(--text);
+}
+
+/* On the full page the head's own back arrow steps back to the list (ui.js
+   goBack), so a second arrow here would only repeat it. */
+.modal.is-page .qt-back {
+  display: none;
+}
+
+.modal.is-page .qt-subhead {
+  min-height: 36px;
 }
 
 .qt-subhead-title {
@@ -42143,7 +42323,7 @@ button.portal-pr-card:hover {
   padding: 1px 6px;
   border-radius: 5px;
   vertical-align: 1px;
-  background: var(--brand-soft);
+  background: var(--surface-2);
   color: var(--text);
   font-size: var(--text-caption);
   font-weight: 700;
@@ -42156,11 +42336,11 @@ button.portal-pr-card:hover {
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 56px;
-  margin: 2px 0 6px;
-  padding: 10px 12px;
-  border: 1px dashed color-mix(in srgb, var(--brand) 55%, var(--border));
-  border-radius: var(--radius);
+  min-height: 64px;
+  margin: 2px 0 var(--space-sm);
+  padding: var(--space-md);
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--brand) 6%, var(--surface));
   color: var(--text);
   font: inherit;
@@ -46943,9 +47123,7 @@ body:not([data-mode='light']) .wo-seg button.active {
   overflow: hidden;
   padding: 14px 16px 16px;
   color: #f4f5f7;
-  background:
-    radial-gradient(260px 220px at 84% 40%, color-mix(in srgb, var(--brand) 26%, transparent), transparent 72%),
-    linear-gradient(160deg, #22252b 0%, #15171b 70%);
+  background: linear-gradient(160deg, #22252b 0%, #15171b 70%);
 }
 
 .wo-hero-plan {
@@ -47022,7 +47200,7 @@ body:not([data-mode='light']) .wo-seg button.active {
   margin: 0;
   font-size: 12.5px;
   font-weight: 650;
-  color: color-mix(in srgb, var(--brand) 82%, #fff);
+  color: color-mix(in srgb, currentColor 68%, transparent);
 }
 
 .wo-hero-text h2 {
@@ -47218,44 +47396,6 @@ body:not([data-mode='light']) .wo-seg button.active {
 
 .wo-ex-text small span {
   white-space: nowrap;
-}
-
-.wo-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-  vertical-align: 1px;
-}
-
-.wo-dot[data-region='back'] {
-  background: #f97316;
-}
-
-.wo-dot[data-region='shoulders'] {
-  background: #eab308;
-}
-
-.wo-dot[data-region='arms'] {
-  background: #ef4444;
-}
-
-.wo-dot[data-region='chest'] {
-  background: #3b82f6;
-}
-
-.wo-dot[data-region='legs'] {
-  background: #10b981;
-}
-
-.wo-dot[data-region='core'] {
-  background: #8b5cf6;
-}
-
-.wo-dot[data-region='cardio'] {
-  background: #14b8a6;
 }
 
 .wo-ex-target {
@@ -49811,10 +49951,12 @@ body.is-scrolled .topbar {
   display: none;
 }
 
+/* One accent whatever the source (desk, express, shop): the action is the
+   brand colour, the protein bar keeps the protein colour, the rest is neutral. */
 .dt-fuel {
-  --f-accent: var(--d-protein, var(--blue));
+  --f-accent: var(--brand);
   /* Label on an --f-accent fill. */
-  --f-on-accent: #fff;
+  --f-on-accent: var(--on-brand);
   --f-boost: var(--d-protein, var(--blue));
   display: flex;
   flex-direction: column;
@@ -49823,19 +49965,8 @@ body.is-scrolled .topbar {
   border-radius: 24px;
   border: 1px solid var(--d-card-border);
   box-shadow: var(--d-card-shadow);
-  background:
-    radial-gradient(85% 65% at 92% 0%, color-mix(in srgb, var(--f-accent) 12%, transparent), transparent 68%),
-    var(--d-card);
+  background: var(--d-card);
   animation: dt-fuel-in 0.28s var(--ease);
-}
-
-.dt-fuel.tone-express {
-  --f-accent: var(--amber);
-}
-
-.dt-fuel.tone-desk {
-  --f-accent: var(--brand);
-  --f-on-accent: var(--on-brand);
 }
 
 .dt-fuel.is-hit {
@@ -49879,8 +50010,8 @@ body.is-scrolled .topbar {
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--f-accent);
-  background: color-mix(in srgb, var(--f-accent) 14%, transparent);
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .dt-fuel-off {
@@ -49889,8 +50020,8 @@ body.is-scrolled .topbar {
   font-size: 10px;
   font-weight: 850;
   letter-spacing: 0.04em;
-  color: #fff;
-  background: #1f6feb;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
 }
 
 .dt-fuel-badge {
@@ -49901,12 +50032,8 @@ body.is-scrolled .topbar {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 750;
-  color: #ea580c;
-  background: rgba(251, 146, 60, 0.14);
-}
-
-body:not([data-mode='light']) .dt-fuel-badge {
-  color: #fdba74;
+  color: var(--muted);
+  background: var(--d-inset);
 }
 
 .dt-fuel-close {
@@ -50210,16 +50337,10 @@ body:not([data-mode='light']) .dt-fuel-badge {
 .dt-fuel-mult button.is-on {
   background: var(--f-accent);
   color: var(--f-on-accent);
-  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--f-accent) 80%, transparent);
 }
 
 .dt-fuel-mult button:active {
   transform: scale(var(--press));
-}
-
-body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-mult button.is-on,
-body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
-  color: #1a1005;
 }
 
 /* Multi-pick shelf switcher */
@@ -50331,7 +50452,6 @@ body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
   white-space: nowrap;
   color: var(--f-on-accent);
   background: var(--f-accent);
-  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--f-accent) 85%, transparent);
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 
@@ -50341,7 +50461,6 @@ body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
 
 .dt-fuel-cta.is-done {
   background: var(--green);
-  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--green) 80%, transparent);
 }
 
 .dt-fuel-cta:disabled:not(.is-done) {
@@ -50375,16 +50494,16 @@ body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
 }
 .qt-shop-supply { display: flex; align-items: center; gap: 5px; font-size: var(--text-label); color: var(--muted); }
 .qt-shop-supply svg { flex: none; }
+/* Neutral card: the button is the only accent; express keeps its amber bolt. */
 .portal-gap-card {
   margin: 0; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--violet) 7%, var(--surface));
+  background: var(--surface);
 }
-.portal-gap-card.express { border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); }
 .portal-gap-head { display: flex; align-items: center; gap: var(--space-sm); font-size: 13.5px; }
 .portal-gap-head strong { flex: 1; min-width: 0; }
 .portal-gap-mark {
   flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px;
-  color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent);
+  color: var(--muted); background: var(--surface-2);
 }
 .portal-gap-body { display: flex; align-items: center; gap: var(--space-md); margin-top: 8px; }
 .portal-gap-body > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -51301,6 +51420,249 @@ body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
   .cs-cele-icon,
   .cs-cele-ring .cs-ring-fill {
     animation: none;
+  }
+}
+
+/* The streak screen at the door (celebrateCheckIn → streakMoment): a full
+ * takeover. The flame lights, the count rolls up one, the week track fills to
+ * today, the message follows. One action, pinned to the bottom. */
+.cs-streak {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-celebrate);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--space-xl) + var(--safe-top, 0px)) var(--space-lg) calc(var(--space-lg) + var(--safe-bottom, 0px));
+  background: var(--bg);
+  color: var(--text);
+  animation: cs-fade-in 0.2s var(--ease) both;
+}
+
+.cs-streak.is-leaving {
+  animation: cs-fade-out 0.25s var(--ease) both;
+}
+
+.cs-st-main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xl);
+  text-align: center;
+  min-height: 0;
+}
+
+.cs-st-kicker {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  animation: cs-fade-in 0.3s 0.1s var(--ease) both;
+}
+
+.cs-st-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cs-st-flame {
+  transform-origin: 50% 90%;
+  animation:
+    cs-st-ignite 0.6s 0.05s cubic-bezier(0.3, 1.5, 0.5, 1) both,
+    cs-st-flicker 1.6s 0.8s ease-in-out infinite alternate;
+}
+
+.cs-st-flame .art-icon {
+  display: block;
+}
+
+.cs-st-num {
+  height: 1.05em;
+  overflow: hidden;
+  font-size: var(--num-size-streak);
+  font-weight: var(--num-weight-streak);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--num-accent);
+  font-variant-numeric: tabular-nums;
+  animation: cs-fade-in 0.3s 0.3s var(--ease) both;
+}
+
+.cs-st-roll {
+  display: flex;
+  flex-direction: column;
+  animation: cs-st-roll 0.55s 0.85s cubic-bezier(0.3, 1.35, 0.5, 1) both;
+}
+
+.cs-st-roll.is-still {
+  animation: none;
+}
+
+.cs-st-roll span {
+  display: block;
+  height: 1.05em;
+}
+
+.cs-st-label {
+  margin: 0;
+  font-size: var(--text-headline);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  animation: cs-fade-in 0.3s 0.4s var(--ease) both;
+}
+
+.cs-st-week {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  animation: cs-fade-in 0.3s 0.6s var(--ease) both;
+}
+
+.cs-st-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* Trained days and today read in full text; the knob on the track marks today,
+ * so the label stays off the accent (dark-steel: the accent is earned). */
+.cs-st-days .is-trained,
+.cs-st-days .is-today {
+  color: var(--text);
+}
+
+.cs-st-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.cs-st-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--to);
+  border-radius: inherit;
+  background: var(--brand);
+  animation: cs-st-fill 0.7s 1.1s var(--ease) both;
+}
+
+.cs-st-dot {
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--on-brand);
+  transform: translate(-50%, -50%);
+}
+
+.cs-st-knob {
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 3px solid var(--bg);
+  background: var(--brand);
+  color: var(--on-brand);
+  transform: translate(-50%, -50%);
+  animation: cs-st-knob 0.45s 1.7s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.cs-st-msg {
+  margin: 0;
+  max-width: 320px;
+  font-size: var(--text-body-lg);
+  line-height: 1.45;
+  text-wrap: balance;
+  animation: cs-fade-in 0.35s 1.9s var(--ease) both;
+}
+
+.cs-st-actions {
+  position: relative;
+  width: min(420px, 100%);
+  margin: 0 auto;
+}
+
+.cs-st-go {
+  min-height: 52px;
+  font-size: var(--text-lead);
+}
+
+@keyframes cs-st-ignite {
+  from {
+    transform: scale(0.2) translateY(30%);
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes cs-st-flicker {
+  to {
+    transform: scale(0.98, 1.04);
+  }
+}
+
+@keyframes cs-st-roll {
+  to {
+    transform: translateY(-1.05em);
+  }
+}
+
+@keyframes cs-st-fill {
+  from {
+    width: var(--from);
+  }
+}
+
+@keyframes cs-st-knob {
+  from {
+    transform: translate(-50%, -50%) scale(0);
+  }
+
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-streak,
+  .cs-st-kicker,
+  .cs-st-flame,
+  .cs-st-num,
+  .cs-st-label,
+  .cs-st-week,
+  .cs-st-fill,
+  .cs-st-knob,
+  .cs-st-msg {
+    animation: none;
+  }
+
+  /* The new count shows at once instead of rolling in. */
+  .cs-st-roll {
+    animation: none;
+    transform: translateY(-1.05em);
+  }
+
+  .cs-st-roll.is-still {
+    transform: none;
   }
 }
 

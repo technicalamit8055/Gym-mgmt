@@ -104,6 +104,16 @@ final class BrandSplash {
      * can't be seen, then animates that into the lockup.
      */
     private void takeOver(SplashScreenViewProvider provider) {
+        // The listener stays registered for the activity's whole life, and
+        // Android also shows the system splash when the app comes back from
+        // recents without a usable screenshot of it. The lockup is for launch
+        // only: a later handover just drops the system splash, because the
+        // page is already up. (Running it again left an overlay that finish()
+        // refused to remove, so the app sat on the splash until restarted.)
+        if (overlay != null) {
+            provider.remove();
+            return;
+        }
         ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
         int width = decor.getWidth();
         int height = decor.getHeight();

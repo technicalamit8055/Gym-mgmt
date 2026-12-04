@@ -333,7 +333,7 @@ export function checkInCelebration(memberId, on = today()) {
     const left = Math.max(0, week.goal - week.done);
     body = week.status === 'hit'
       ? `Bonus day — this week’s goal is already done.${summary.streak_weeks > 1 ? ` ${summary.streak_weeks}-week streak.` : ''}`
-      : `${week.done} of ${week.goal} this week, ${plural(left, 'more')} to go.${summary.milestones.next ? ` ${summary.milestones.next.left} to your ${summary.milestones.next.at} ring.` : ''}`;
+      : `${week.done} of ${week.goal} this week, ${left} more to go.${summary.milestones.next ? ` ${summary.milestones.next.left} to your ${summary.milestones.next.at} ring.` : ''}`;
   } else {
     title = 'Welcome back';
     body = 'Today already counts toward your week.';
@@ -345,7 +345,9 @@ export function checkInCelebration(memberId, on = today()) {
     body,
     workout_number: total,
     milestone,
-    week: { done: week.done, goal: week.goal, status: week.status },
+    // `days` (Monday first, trained or not) and `today` (0-6) draw the week
+    // track on the phone's streak screen.
+    week: { done: week.done, goal: week.goal, status: week.status, days: week.days.map((d) => d.trained), today: daysBetween(week.start, on) },
     streak_weeks: summary.streak_weeks,
     freeze_earned: goalReached && week.earned_freeze,
     freezes_available: summary.freezes.available,

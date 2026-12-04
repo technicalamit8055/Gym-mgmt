@@ -2005,12 +2005,12 @@ function loginHeadline(name) {
  */
 
 const MEAL_SLOTS = [
-  { key: 'breakfast', label: 'Breakfast', icon: 'sun' },
-  { key: 'lunch', label: 'Lunch', icon: 'utensils' },
-  { key: 'dinner', label: 'Dinner', icon: 'moon' },
-  { key: 'snack', label: 'Snacks', icon: 'apple' },
-  { key: 'pre_workout', label: 'Pre-workout', icon: 'weight' },
-  { key: 'post_workout', label: 'Post-workout', icon: 'weight' },
+  { key: 'breakfast', label: 'Breakfast', icon: 'sun', art: 'breakfast' },
+  { key: 'lunch', label: 'Lunch', icon: 'utensils', art: 'lunch' },
+  { key: 'dinner', label: 'Dinner', icon: 'moon', art: 'dinner' },
+  { key: 'snack', label: 'Snacks', icon: 'apple', art: 'snack' },
+  { key: 'pre_workout', label: 'Pre-workout', icon: 'weight', art: 'pre-workout' },
+  { key: 'post_workout', label: 'Post-workout', icon: 'weight', art: 'post-workout' },
 ];
 
 const SET_TYPES = [
@@ -4152,12 +4152,17 @@ function rankFoods(matches, needle, rankedIds) {
   });
 }
 
+/** Track food's empty-state pictures that have arrived (public/images/empty/
+ * <key>.webp): recent, favorites, meals, plans. A key goes in only once its
+ * file exists, so a missing picture is never requested. */
+const QT_EMPTY_ART = new Set(['recent', 'favorites', 'meals', 'plans']);
+
 const QUICK_TRACK_TABS = [
   { key: 'recent', label: 'Recent' },
   { key: 'favorites', label: 'Favourites' },
   { key: 'all', label: 'All foods' },
   { key: 'meals', label: 'Meals' },
-  { key: 'plans', label: 'My plans' },
+  { key: 'plans', label: 'Plans' },
 ];
 
 /** Which foods of a saved meal plan were tracked on `logDate`, kept on this
@@ -4707,6 +4712,7 @@ function supplyLine(supply) {
             id: entry.id,
             name: food.name,
             meal: meal.label,
+            mealKey: meal.key,
             portion: portionLabel(entry),
             calories: scaled.calories,
             protein_g: scaled.protein_g,
@@ -4775,7 +4781,6 @@ function supplyLine(supply) {
               ),
               h('span', { class: 'qt-row-kcal' }, String(item.kcal), h('small', {}, 'kcal')),
             ),
-            heartButton(item.food),
             h(
               'button',
               {
@@ -4889,13 +4894,48 @@ function supplyLine(supply) {
           return nodes;
         }
 
-        /* ── Header: meal picker ── */
+        /* ── Header: the day's budget, and the meal picker ── */
+
+        /** The day as the Diet tab has it (api dietDay): what each meal already
+         * holds and the calorie budget. Null until it loads, or if it can't. */
+        let day = null;
+        /** Calories in a meal: what was logged before, plus this visit's. */
+        const slotKcal = (key) =>
+          Math.round(
+            (day?.meals?.[key] ?? []).reduce((sum, entry) => sum + (entry.calories || 0), 0)
+            + tracked.items.reduce((sum, item) => sum + (item.mealKey === key ? item.calories : 0), 0),
+          );
+
+        const budgetValue = h('strong', {});
+        const budgetLabel = h('small', {});
+        const budgetFill = h('i', {});
+        const budgetBox = h(
+          'div',
+          { class: 'qt-budget hidden', role: 'status', 'aria-live': 'polite' },
+          budgetValue,
+          budgetLabel,
+          h('span', { class: 'qt-budget-bar', 'aria-hidden': 'true' }, budgetFill),
+        );
+        /** "640 kcal left", counting down as foods go in. */
+        function paintBudget() {
+          if (!day?.budget) return;
+          const total = (day.budget.goal || 0) + (day.budget.exercise || 0);
+          if (!(total > 0)) return;
+          const eaten = Math.round(day.totals.calories + trackedTotal('calories'));
+          const left = Math.round(total - eaten);
+          budgetBox.classList.remove('hidden');
+          budgetBox.classList.toggle('over', left < 0);
+          budgetValue.textContent = Math.abs(left).toLocaleString();
+          budgetLabel.textContent = left < 0 ? 'kcal over' : 'kcal left';
+          budgetFill.style.width = `${Math.min(100, Math.max(0, (eaten / total) * 100)).toFixed(1)}%`;
+        }
 
         const mealRow = h('div', { class: 'qt-meals', role: 'radiogroup', 'aria-label': 'Meal' });
         function paintMeals() {
           clear(mealRow).append(
-            ...MEAL_SLOTS.map((slot) =>
-              h(
+            ...MEAL_SLOTS.map((slot) => {
+              const kcal = slotKcal(slot.key);
+              return h(
                 'button',
                 {
                   class: `qt-meal${slot.key === meal.key ? ' active' : ''}`,
@@ -4909,10 +4949,17 @@ function supplyLine(supply) {
                     loadSuggestions();
                   },
                 },
-                renderIcon(slot.icon, { size: 15, stroke: 2 }),
-                slot.label,
-              ),
-            ),
+                slot.art
+                  ? h('img', { class: 'qt-meal-art', src: `/images/meals/${slot.art}.webp`, alt: '', width: 30, height: 30, decoding: 'async' })
+                  : h('span', { class: 'qt-meal-ico' }, renderIcon(slot.icon, { size: 16, stroke: 2 })),
+                h(
+                  'span',
+                  { class: 'qt-meal-text' },
+                  h('span', {}, slot.label),
+                  h('small', {}, day ? (kcal ? `${kcal.toLocaleString()} kcal` : 'Not logged') : ' '),
+                ),
+              );
+            }),
           );
         }
         paintMeals();
@@ -4971,11 +5018,16 @@ function supplyLine(supply) {
 
         const listBody = h('div', { class: 'qt-list' });
         const section = (label) => h('div', { class: 'qt-section' }, label);
-        const emptyState = (icon, title, text) =>
+        /** `art` names a picture in /images/empty/, used once it is listed in
+         * QT_EMPTY_ART (art-requests skill, references/track-food-empty-art.md);
+         * until then the line icon stands in. */
+        const emptyState = (icon, title, text, art = null) =>
           h(
             'div',
             { class: 'qt-empty' },
-            h('span', { class: 'qt-empty-ico' }, renderIcon(icon, { size: 24, stroke: 1.8 })),
+            art && QT_EMPTY_ART.has(art)
+              ? h('img', { class: 'qt-empty-art', src: `/images/empty/${art}.webp`, alt: '', width: 120, height: 120, decoding: 'async' })
+              : h('span', { class: 'qt-empty-ico' }, renderIcon(icon, { size: 24, stroke: 1.8 })),
             h('strong', {}, title),
             h('p', {}, text),
           );
@@ -5157,7 +5209,7 @@ function supplyLine(supply) {
           }
           if (!plans.length) {
             listBody.append(
-              emptyState('utensils', 'No meal plans yet', 'Ask Coach on the Diet tab for a meal plan and tap Save — it shows up here to track food by food.'),
+              emptyState('utensils', 'No meal plans yet', 'Ask Coach on the Diet tab for a meal plan and tap Save — it shows up here to track food by food.', 'plans'),
             );
             return;
           }
@@ -5212,6 +5264,7 @@ function supplyLine(supply) {
                 id: entry.id,
                 name: entry.food_name,
                 meal: into.label,
+                mealKey: into.key,
                 portion: portionLabel(entry),
                 calories: entry.calories,
                 protein_g: entry.protein_g,
@@ -5341,11 +5394,11 @@ function supplyLine(supply) {
           } else if (tab === 'recent') {
             listBody.append(...suggestionNodes());
             if (recent.length) listBody.append(section('Recently tracked'), ...recent.map(recentItem).map(row));
-            else listBody.append(emptyState('history', 'Nothing tracked yet', 'Foods you log show up here, ready to add again in one tap.'));
+            else listBody.append(emptyState('history', 'Nothing tracked yet', 'Foods you log show up here, ready to add again in one tap.', 'recent'));
           } else if (tab === 'favorites') {
             listBody.append(...suggestionNodes());
             if (favorites.length) listBody.append(...favorites.map(favoriteItem).map(row));
-            else listBody.append(emptyState('heart', 'No favourites yet', 'Tap the heart on any food to keep it here for quick tracking.'));
+            else listBody.append(emptyState('heart', 'No favourites yet', 'Open any food and tap its heart to keep it here for one-tap tracking.', 'favorites'));
           } else {
             let category = null;
             for (const food of foods.slice(0, 200)) {
@@ -5902,7 +5955,7 @@ function supplyLine(supply) {
           );
           if (!savedMeals.length) {
             listBody.append(
-              emptyState('utensils', 'No saved meals yet', 'Put together a meal you eat often — your usual thali, a shake — and log it in one tap. The totals add up from its foods.'),
+              emptyState('utensils', 'No saved meals yet', 'Put together a meal you eat often — your usual thali, a shake — and log it in one tap. The totals add up from its foods.', 'meals'),
             );
             return;
           }
@@ -6250,7 +6303,8 @@ function supplyLine(supply) {
           } else {
             stopScan();
           }
-          sheet.closest('.modal-backdrop')?.scrollTo?.({ top: 0 });
+          // Each view scrolls inside the page; the list keeps its own scroller.
+          panes[view].scrollTop = 0;
         }
 
         const trackedBar = h('div', { class: 'qt-tracked hidden', role: 'status' });
@@ -6273,6 +6327,9 @@ function supplyLine(supply) {
          * their own button in the same spot. Tapping the tally opens what this
          * visit added, each with a remove button. */
         function paintTrackedBar() {
+          // The budget and each meal's total move with what this visit added.
+          paintBudget();
+          paintMeals();
           const { items } = tracked;
           trackedBar.classList.toggle('hidden', !items.length || currentView !== 'list');
           trackedBar.classList.toggle('open', tracked.open);
@@ -6348,6 +6405,9 @@ function supplyLine(supply) {
           title: 'Track food',
           subtitle: logDate === today() ? 'Today' : longDate(logDate),
           className: 'qt-modal',
+          // A full page, not a sheet: members stay a while, adding food after food.
+          page: true,
+          action: budgetBox,
           body: sheet,
           onClose: () => {
             removeBackLayer(viewLayer);
@@ -6388,6 +6448,14 @@ function supplyLine(supply) {
             clear(listBody).append(h('div', { class: 'portal-empty' }, err.message || 'Could not load the food library'));
           });
         loadSuggestions();
+        // The header's budget and each meal's total; the page works without them.
+        api.portal
+          .dietDay(logDate)
+          .then((res) => {
+            day = res;
+            paintTrackedBar();
+          })
+          .catch(() => { });
         api.portal
           .mealPlans()
           .then((res) => {
@@ -12999,17 +13067,11 @@ function supplyLine(supply) {
           load();
         }
 
-        /** Each meal's colour on the timeline and its rough share of the day's
-         * budget — what a meal's bar fills towards ("of ~820"). The shares are a
-         * guide for pacing the day, not a target the member set. */
-        const MEAL_LOOK = {
-          breakfast: { color: '#f59e0b', share: 0.25 },
-          lunch: { color: '#0ea5e9', share: 0.35 },
-          dinner: { color: '#8b5cf6', share: 0.3 },
-          snack: { color: '#ec4899', share: 0.1 },
-          pre_workout: { color: '#14b8a6', share: 0.1 },
-          post_workout: { color: '#22c55e', share: 0.1 },
-        };
+        /** Each meal's rough share of the day's budget — what a meal's bar fills
+         * towards ("of ~820"). The shares are a guide for pacing the day, not a
+         * target the member set. Meals share one look: calories are the accent,
+         * so no meal gets a colour of its own. */
+        const MEAL_SHARE = { breakfast: 0.25, lunch: 0.35, dinner: 0.3, snack: 0.1, pre_workout: 0.1, post_workout: 0.1 };
 
         /** What the Diet tab last painted, so a reload after adding food animates
          * the gauge, macros and water from where they were rather than from zero. */
@@ -13804,12 +13866,11 @@ function supplyLine(supply) {
 
           const timeline = h('div', { class: 'dt-meals' });
           for (const slot of visibleSlots) {
-            const look = MEAL_LOOK[slot.key] ?? MEAL_LOOK.snack;
             const entries = day.meals[slot.key] ?? [];
             const planned = plannedByMeal.get(slot.key) ?? [];
             const sum = (field) => entries.reduce((total, e) => total + (Number(e[field]) || 0), 0);
             const eaten = Math.round(sum('calories'));
-            const aim = Math.round((budgetTotal * look.share) / 10) * 10;
+            const aim = Math.round((budgetTotal * (MEAL_SHARE[slot.key] ?? MEAL_SHARE.snack)) / 10) * 10;
             const fillPct = aim > 0 ? Math.min((eaten / aim) * 100, 100) : 0;
             const isNow = slot.key === nowSlot;
             const plannedItems = planned.flatMap((meal) => meal.items);
@@ -13828,8 +13889,14 @@ function supplyLine(supply) {
             timeline.append(
               h(
                 'article',
-                { class: `dt-meal${isNow ? ' is-now' : ''}${entries.length ? ' has-food' : ''}`, style: `--m:${look.color}` },
-                h('div', { class: 'dt-meal-node', 'aria-hidden': 'true' }, renderIcon(slot.icon, { size: 18, stroke: 2.1 })),
+                { class: `dt-meal${isNow ? ' is-now' : ''}${entries.length ? ' has-food' : ''}` },
+                h(
+                  'div',
+                  { class: 'dt-meal-node', 'aria-hidden': 'true' },
+                  slot.art
+                    ? h('img', { class: 'dt-meal-art', src: `/images/meals/${slot.art}.webp`, alt: '', width: 32, height: 32, decoding: 'async' })
+                    : renderIcon(slot.icon, { size: 18, stroke: 2.1 }),
+                ),
                 h(
                   'div',
                   { class: 'dt-meal-card' },

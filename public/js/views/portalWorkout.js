@@ -1,7 +1,6 @@
 import { addDays, h, renderIcon, today } from '../ui.js';
 import { artIcon } from '../artIcons.js';
 import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
-import { SPLIT_REGIONS } from '../workoutDetail.js';
 
 /**
  * The building blocks of the member's Workout tab, one function per card. They
@@ -33,9 +32,6 @@ function shortDuration(seconds) {
 /** A day name that may wrap after its slashes: "Shoulder/Forearms" would
  * otherwise be one long word, broken anywhere. */
 const breakable = (name) => name.split(/(?<=[/&+])/).flatMap((part, i) => (i ? [h('wbr'), part] : [part]));
-
-/** A muscle's body region, as the data-region attribute its dot is coloured by. */
-const regionOf = (group) => (SPLIT_REGIONS[group] ?? 'other').toLowerCase().replace(' ', '-');
 
 /** A section title with an optional link, in the tab's own type. */
 export function workoutSection(title, linkLabel, onLink) {
@@ -244,7 +240,7 @@ export function planCard({ plan, sourceLabel, todayId, logs, accent, thumb, last
         h(
           'small',
           {},
-          h('span', {}, h('i', { class: 'wo-dot', 'data-region': regionOf(exercise.muscle_group) }), words(exercise.muscle_group)),
+          h('span', {}, words(exercise.muscle_group)),
           last ? h('span', {}, `Last ${last}`) : null,
         ),
       ),

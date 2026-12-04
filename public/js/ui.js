@@ -1583,27 +1583,34 @@ function dragToClose(backdrop, sheet) {
  * `icon` (a renderIcon name) and `subtitle` give the head a brand tile and a
  * one-line explanation under the title; `className` lets a dialog restyle
  * itself without a global override.
+ *
+ * `page` opens it as a full screen instead of a sheet: a back arrow on the
+ * left, no grab handle or pull-to-close, for a task the member stays in for a
+ * while (Track food). The arrow works like the phone's back, so a view the
+ * page pushed with pushBackLayer closes before the page does. `action` is a node at the right end of the head.
  */
-export function openModal({ title, subtitle, icon, className, body, footer, wide = false, onClose, autofocus = true }) {
+export function openModal({ title, subtitle, icon, className, body, footer, wide = false, page = false, action = null, onClose, autofocus = true }) {
   const root = document.getElementById('modal-root');
   const backdrop = h(
     'div',
     {
-      class: 'modal-backdrop',
+      class: `modal-backdrop${page ? ' is-page' : ''}`,
       onclick: (event) => {
         if (event.target === backdrop) closeModal();
       },
     },
     h(
       'div',
-      { class: `modal ${wide ? 'wide' : ''} ${className || ''}` },
+      { class: `modal ${wide ? 'wide' : ''} ${page ? 'is-page' : ''} ${className || ''}` },
       h(
         'div',
         { class: `modal-head${icon ? ' has-icon' : ''}` },
+        page ? h('button', { class: 'modal-back', type: 'button', onclick: goBack, 'aria-label': 'Back' }, renderIcon('arrowLeft', { size: 20 })) : null,
         icon ? h('span', { class: 'modal-head-icon' }, renderIcon(icon, { size: 30, stroke: 2 })) : null,
         subtitle ? h('div', { class: 'modal-head-text' }, h('h2', {}, title), h('p', {}, subtitle)) : h('h2', {}, title),
         h('div', { class: 'spacer' }),
-        h('button', { class: 'icon-btn', onclick: closeModal, title: 'Close', 'aria-label': 'Close' }, renderIcon('close', { size: 18 })),
+        action,
+        page ? null : h('button', { class: 'icon-btn', onclick: closeModal, title: 'Close', 'aria-label': 'Close' }, renderIcon('close', { size: 18 })),
       ),
       h('div', { class: 'modal-body' }, body),
       footer ? h('div', { class: 'modal-foot' }, footer) : null,
@@ -1616,7 +1623,7 @@ export function openModal({ title, subtitle, icon, className, body, footer, wide
   });
   root.append(backdrop);
   modalCount++;
-  dragToClose(backdrop, backdrop.firstElementChild);
+  if (!page) dragToClose(backdrop, backdrop.firstElementChild);
 
   // autofocus:false for a sheet whose field shouldn't pop the phone's
   // keyboard before it has even slid in (Ask Coach).
