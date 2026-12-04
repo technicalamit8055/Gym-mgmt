@@ -130,7 +130,7 @@ import { ensureQrToken, qrPayload, qrPngDataUrl, qrSvg } from '../qr.js';
 import { createLimiter } from '../rateLimit.js';
 import { addDays, parse, today, toInt } from '../validate.js';
 import { moduleEnabled, requireModule } from '../verticals.js';
-import { gymDateOf } from '../clock.js';
+import { gymDateOf, gymOffsetMinutes } from '../clock.js';
 import {
   createAddonCheckout,
   createStoreCheckout,
@@ -1501,6 +1501,61 @@ function insertLogSets(logId, sets) {
   });
 }
 
+/** The phone's id for a finished workout (see the client_id migration in
+ * src/db.js): a UUID, or anything of that shape. Older apps send none. */
+function parseClientId(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const id = String(raw);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+    throw badRequest('Some fields need attention', { client_id: 'must be 8-64 letters, digits, - or _' });
+  }
+  return id;
+}
+
+/** How long a workout may sit queued on a phone and still be accepted. */
+const MAX_QUEUED_DAYS = 60;
+
+/**
+ * When a queued workout was finished. A phone clock running a little fast
+ * must not put a session in the future, so anything ahead of now is now; one
+ * older than MAX_QUEUED_DAYS is refused rather than back-filled into a month
+ * long since closed.
+ */
+function parseEndedAt(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const at = new Date(typeof raw === 'number' ? raw : String(raw));
+  if (Number.isNaN(at.getTime())) throw badRequest('Some fields need attention', { ended_at: 'must be a date and time' });
+  const now = Date.now();
+  if (at.getTime() > now) return new Date(now);
+  if (now - at.getTime() > MAX_QUEUED_DAYS * 86_400_000) {
+    throw badRequest('Some fields need attention', { ended_at: `must be within the last ${MAX_QUEUED_DAYS} days` });
+  }
+  return at;
+}
+
+/** `YYYY-MM-DD HH:MM:SS` in UTC — the shape datetime('now') stores. */
+const sqlInstant = (date) => date.toISOString().slice(0, 19).replace('T', ' ');
+
+/** The gym-local calendar date an instant falls on (see src/clock.js). */
+const gymDateOfInstant = (date) => new Date(date.getTime() + gymOffsetMinutes() * 60_000).toISOString().slice(0, 10);
+
+/** A log this member already sent under `clientId`, shaped as the POST
+ * answered the first time — its PRs read back from the sets they marked. */
+function findClientLog(memberId, clientId) {
+  const log = get('SELECT * FROM workout_logs WHERE member_id = ? AND client_id = ?', [memberId, clientId]);
+  if (!log) return null;
+  const sets = all('SELECT * FROM workout_log_sets WHERE log_id = ? ORDER BY sort_order, id', [log.id]);
+  return {
+    log,
+    sets,
+    prs: sets
+      .filter((set) => set.is_pr)
+      .map((set) => ({ exercise_name: set.exercise_name, weight_kg: set.weight_kg, reps: set.reps, est_1rm_kg: set.est_1rm_kg })),
+    summary: { total_volume_kg: log.total_volume_kg, total_sets: log.total_sets, total_reps: log.total_reps },
+    duplicate: true,
+  };
+}
+
 /**
  * Saves a finished session.
  *
@@ -1522,13 +1577,25 @@ portalRoutes.post('/workouts/logs', requireMemberAuth, requireModule('fitness'),
     duration_seconds: { type: 'int', min: 0, max: 86400, default: 0 },
     notes: { type: 'string', max: 1000 },
   });
+  const clientId = parseClientId(req.body?.client_id);
+
+  // Sent before, and its reply lost on the way back (a dropped signal): the
+  // session is already in history, so this copy answers with it rather than
+  // logging the same workout twice.
+  const existing = clientId ? findClientLog(req.member.id, clientId) : null;
+  if (existing) return res.json(existing);
 
   const sets = parseLogSets(req.body?.sets);
 
   const totals = summariseSets(sets);
+  // When the member tapped Finish, which for a workout queued on the phone
+  // offline can be hours before it arrives here.
+  const endedAt = parseEndedAt(req.body?.ended_at);
   // The gym's own calendar date, not UTC: a 5am session at an IST gym belongs
-  // to that morning, not to the day before (see the header of src/db.js).
-  const logDate = today();
+  // to that morning, not to the day before (see the header of src/db.js). A
+  // queued workout keeps the day it was done, not the day it synced.
+  const logDate = endedAt ? gymDateOfInstant(endedAt) : today();
+  const ended = endedAt ?? new Date();
 
   // Costed now, at today's body weight, so a later weigh-in cannot rewrite
   // what this session earned on the Diet tab (see src/nutrition.js).
@@ -1545,21 +1612,23 @@ portalRoutes.post('/workouts/logs', requireMemberAuth, requireModule('fitness'),
     const logId = run(
       `INSERT INTO workout_logs
          (member_id, plan_id, day_id, workout_name, log_date, started_at, ended_at,
-          duration_seconds, total_volume_kg, total_sets, total_reps, notes, calories_burned)
-       VALUES (?, ?, ?, ?, ?, datetime('now', '-' || ? || ' seconds'), datetime('now'), ?, ?, ?, ?, ?, ?)`,
+          duration_seconds, total_volume_kg, total_sets, total_reps, notes, calories_burned, client_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         req.member.id,
         body.plan_id ?? null,
         body.day_id ?? null,
         body.workout_name,
         logDate,
-        body.duration_seconds,
+        sqlInstant(new Date(ended.getTime() - body.duration_seconds * 1000)),
+        sqlInstant(ended),
         body.duration_seconds,
         totals.total_volume_kg,
         totals.total_sets,
         totals.total_reps,
         body.notes ?? null,
         caloriesBurned,
+        clientId,
       ],
     ).lastInsertRowid;
 

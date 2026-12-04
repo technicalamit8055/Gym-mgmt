@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "cd9ad38506fa",
+      "date": "2026-12-04T14:52:40+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add referrals, workout outbox, invite view and assorted updates"
+    },
+    {
       "key": "eeaf553727c9",
       "date": "2026-12-04T00:32:01+05:30",
       "type": "improved",

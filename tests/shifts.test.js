@@ -62,6 +62,20 @@ after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
+/**
+ * A five-minute window that cannot contain "now", whatever time the suite runs.
+ * Check-in judges a window by the gym's wall clock, which with no timezone set is
+ * this machine's — so it keeps clear of both that and UTC, by over an hour.
+ */
+function farWindow() {
+  const now = new Date();
+  const hours = [now.getHours(), now.getUTCHours()];
+  const clear = (h) => hours.every((n) => Math.min(Math.abs(h - n), 24 - Math.abs(h - n)) > 1);
+  const hour = [...Array(24).keys()].find(clear);
+  const hh = String(hour).padStart(2, '0');
+  return [`${hh}:00`, `${hh}:05`];
+}
+
 describe('shifts are seeded per vertical', () => {
   it('seeds the five library shifts, ordered, with the night shift flagged overnight', async () => {
     const res = await call('GET', '/api/sessions');
@@ -402,9 +416,7 @@ describe('a gym tenant can also enforce its batch/session window', () => {
   };
 
   // A window that cannot possibly contain "now", whatever time the suite runs.
-  const nowTime = new Date().toISOString().slice(11, 16);
-  const farBatchStart = nowTime < '02:00' ? '12:00' : '01:00';
-  const farBatchEnd = nowTime < '02:00' ? '12:05' : '01:05';
+  const [farBatchStart, farBatchEnd] = farWindow();
 
   it('does not gate check-in on a batch by default, even with a batch assigned', async () => {
     const batch = await gymCall('POST', '/api/sessions', { name: 'Early Batch', start_time: farBatchStart, end_time: farBatchEnd });
@@ -516,9 +528,7 @@ describe('a library sitting is never auto-checked-out, unlike a gym batch', () =
 
 describe('checking in outside an assigned shift window', () => {
   // A window that cannot possibly contain "now", whatever time the suite runs.
-  const nowTime = new Date().toISOString().slice(11, 16);
-  const farShiftStart = nowTime < '02:00' ? '12:00' : '01:00';
-  const farShiftEnd = nowTime < '02:00' ? '12:05' : '01:05';
+  const [farShiftStart, farShiftEnd] = farWindow();
 
   after(async () => {
     // Leave enforcement off for every other describe block in this file.

@@ -41,7 +41,8 @@ import {
   syncHealthConnect,
   writeToHealthConnect,
 } from '../healthConnect.js';
-import { flushMemberSync, memberSynced } from '../memberSync.js';
+import { clearMemberDeviceData, flushMemberSync, hasUnsyncedMemberState, memberLocal, memberSynced } from '../memberSync.js';
+import { isRetryable, newWorkoutClientId, queueWorkout, queuedWorkouts, syncQueuedWorkouts } from '../workoutOutbox.js';
 import { navBar } from '../navBar.js';
 import { suggestNextSet } from '../nextSet.js';
 import { openCropModal } from '../photo.js';
@@ -129,6 +130,19 @@ const reportWorkoutStarted = (state) =>
     .workoutStarted({ workout_name: state.workout_name, started_at: state.started_at })
     .catch(() => { });
 const reportWorkoutEnded = () => api.portal.notifications.workoutEnded().catch(() => { });
+
+/** The server could not be reached: a rejected fetch, or the service worker's
+ * JSON 503 stand-in for one (public/sw.js) — as isOfflineError in app.js. */
+const isOfflineError = (err) =>
+  err instanceof ApiError ? err.status === 503 : err instanceof TypeError || navigator.onLine === false;
+
+/** The member's profile as it last loaded, so the app still opens with no
+ * signal — a phone that closed the app mid-workout in a basement gym must be
+ * able to get back to the logger. */
+const offlineMe = memberLocal('portal.me');
+/** Today's plan as the Workout tab last loaded it, so a workout can still be
+ * started from it offline. */
+const offlinePlan = memberLocal('portal.currentWorkout');
 
 /** Category → how a notification looks in the notification center. */
 const NOTIFICATION_STYLE = {
@@ -6670,7 +6684,7 @@ function supplyLine(supply) {
       // CoachBook's Fees is off the bar while its store holds the slot (buildTabs).
       const TAB_HOME_OF = { schedule: 'home', pass: 'home', pay: 'profile', attendance: 'home', materials: 'home', fees: 'profile', live: 'home' };
 
-      function renderPortalApp(ctx, initialMe) {
+      function renderPortalApp(ctx, initialMe, { offline = false } = {}) {
         const TABS = buildTabs(initialMe.monetization?.store_status, initialMe.nav_badges);
         let me = initialMe;
         let active = 'home';
@@ -6878,11 +6892,13 @@ function supplyLine(supply) {
               ? 'All sets done — tap to finish'
               : state.workout_name || 'Add an exercise';
         }
-        /** Shows the bar while a session runs and the logger isn't on screen. */
+        /** Shows the bar while a session runs and the logger isn't on screen.
+         * Never on the Store: its cart bar and add buttons own the bottom strip
+         * there, and the floating bar sat right on top of them. */
         function paintLiveBar() {
           const state = activeSession.read();
           if (!state) workoutMinimized = false;
-          const show = Boolean(state) && !loggerShowing();
+          const show = Boolean(state) && !loggerShowing() && active !== 'store';
           liveBar.hidden = !show;
           if (show) {
             paintLiveBarClock();
@@ -6902,9 +6918,12 @@ function supplyLine(supply) {
           }
         }
         // The bar sits just above the tab bar, whose height changes with the
-        // safe-area inset and the label size.
+        // safe-area inset and the label size. Set on .portal-app so the Diet +
+        // and coach button can step up over the bar too.
         if ('ResizeObserver' in window) {
-          new ResizeObserver(() => liveBar.style.setProperty('--tabbar-h', `${tabbar.node.offsetHeight}px`)).observe(tabbar.node);
+          new ResizeObserver(() =>
+            (liveBar.parentElement || liveBar).style.setProperty('--tabbar-h', `${tabbar.node.offsetHeight}px`),
+          ).observe(tabbar.node);
         }
 
         function paintTabbar() {
@@ -7139,6 +7158,9 @@ function supplyLine(supply) {
           const { name, day, planId, previous, lastSession, loggedWeights } = args;
           workoutMinimized = false;
           const state = {
+            // The session's id in history: a finish queued offline and sent
+            // twice, or finished on two phones, is still one workout.
+            client_id: newWorkoutClientId(),
             workout_name: name,
             plan_id: planId ?? null,
             day_id: day?.id ?? null,
@@ -7373,6 +7395,7 @@ function supplyLine(supply) {
             api.portal.currentDiet().catch(() => null),
             api.portal.dietDay(today()).catch(() => null),
           ]);
+          if (current) offlinePlan.write(current);
 
           const cards = [];
 
@@ -8301,6 +8324,9 @@ function supplyLine(supply) {
          */
         function renderActiveWorkout(state, { onFinish, onDiscard }) {
           const persist = () => activeSession.write(state);
+          // The finish summary's pictures, fetched while there may still be a
+          // signal, so the service worker has them for a finish in a dead zone.
+          for (const name of ['weight', 'layers', 'refreshCw', 'clock']) artIcon(name);
           const rest = restTimer({
             load: () => state.rest,
             save: (saved) => {
@@ -9834,22 +9860,83 @@ function supplyLine(supply) {
               return;
             }
 
-            const res = await api.portal.saveWorkoutLog({
+            // A session from before sessions had ids gets one now, kept on it so a
+            // second tap of Finish is the same workout.
+            if (!state.client_id) {
+              state.client_id = newWorkoutClientId();
+              persist();
+            }
+            const payload = {
+              client_id: state.client_id,
               workout_name: state.workout_name,
               plan_id: state.plan_id ?? undefined,
               day_id: state.day_id ?? undefined,
               // A paused clock stops at the pause; a session left running past a
               // day is capped rather than rejected by the server.
               duration_seconds: Math.min(MAX_SESSION_SECONDS, Math.round(sessionSeconds(state))),
+              // When it was finished, which is not when it arrives if the gym
+              // floor has no signal: history files it under this day.
+              ended_at: new Date().toISOString(),
               sets,
-            });
+            };
 
-            teardown();
-            activeSession.clear();
+            // Into the phone's queue before anything else, so from here on no
+            // dropped signal or closed app can lose it (workoutOutbox.js). A phone
+            // that will not store it sends it the old way, keeping the session
+            // until the server has it.
+            let res = null;
+            if (queueWorkout(payload)) {
+              teardown();
+              activeSession.clear();
+              const stillQueued = () => queuedWorkouts().find((entry) => entry.client_id === payload.client_id);
+              // Twice at most: a background send already under way when this was
+              // queued finishes without it, so it gets its own second pass.
+              finishing = true;
+              try {
+                for (let pass = 0; pass < 2 && !res && stillQueued() && !stillQueued().error; pass += 1) {
+                  const { sent } = await syncQueuedWorkouts().catch(() => ({ sent: new Map() }));
+                  res = sent.get(payload.client_id) ?? null;
+                  if (!res && navigator.onLine === false) break;
+                }
+              } finally {
+                finishing = false;
+              }
+              // Refused outright — not a signal problem. It stays queued and is
+              // retried, but the member hears why now.
+              const refused = !res && stillQueued()?.error;
+              if (refused) toast(`Saved on this phone, but not synced: ${refused}`, 'error');
+            } else {
+              try {
+                res = await api.portal.saveWorkoutLog(payload);
+              } catch (err) {
+                throw isRetryable(err) ? new Error("You're offline and this phone's storage is full — reconnect to finish") : err;
+              }
+              teardown();
+              activeSession.clear();
+            }
+
             reportWorkoutEnded();
-            sound.playWorkoutComplete(res.prs && res.prs.length > 0);
-            openSummary(res);
+            sound.playWorkoutComplete(Boolean(res?.prs?.length));
+            openSummary(res ?? offlineSummary(payload));
             await onFinish();
+          }
+
+          /** What the summary shows for a workout still queued on the phone: the
+           * totals the server would work out (src/fitness.js summariseSets), and no
+           * PRs or calories — those are decided by the server once it syncs. */
+          function offlineSummary(payload) {
+            const done = payload.sets.filter((set) => set.completed);
+            return {
+              offline: true,
+              prs: [],
+              log: {
+                total_volume_kg: Math.round(done.reduce((sum, set) => sum + set.weight_kg * set.reps, 0) * 100) / 100,
+                total_sets: done.length,
+                total_reps: done.reduce((sum, set) => sum + set.reps, 0),
+                duration_seconds: payload.duration_seconds,
+                calories_burned: null,
+              },
+            };
           }
 
           function openSummary(res) {
@@ -9872,11 +9959,23 @@ function supplyLine(supply) {
                   summaryConfetti(),
                   h('div', { class: 'portal-summary-burst' }, res.prs.length ? '🏆' : '💪'),
                 ),
-                h('h3', {}, res.prs.length ? `${res.prs.length} new personal record${res.prs.length === 1 ? '' : 's'}!` : 'Session logged'),
+                h(
+                  'h3',
+                  {},
+                  res.offline
+                    ? 'Saved on this phone'
+                    : res.prs.length
+                      ? `${res.prs.length} new personal record${res.prs.length === 1 ? '' : 's'}!`
+                      : 'Session logged',
+                ),
                 h(
                   'p',
                   { class: 'portal-summary-sub' },
-                  res.prs.length ? 'You beat your best. Great job!' : 'Great job! You’ve completed your workout.',
+                  res.offline
+                    ? 'No connection right now. It goes to your history by itself once you’re back online.'
+                    : res.prs.length
+                      ? 'You beat your best. Great job!'
+                      : 'Great job! You’ve completed your workout.',
                 ),
                 h(
                   'div',
@@ -9931,7 +10030,11 @@ function supplyLine(supply) {
               // Pinned under the scrolling stats, so Done stays in reach however
               // many PRs the session set.
               footer: [
-                h(
+                // The share cards are drawn from the stored log, which a queued
+                // workout does not have yet.
+                res.offline
+                  ? null
+                  : h(
                   'button',
                   {
                     class: 'btn block portal-summary-share',
@@ -11113,15 +11216,117 @@ function supplyLine(supply) {
           return plansRail({ plans, onCreate: () => openPlanEditor(), footer: aiSlot });
         }
 
+        /**
+         * The Workout tab with no signal. A session in progress opens straight into
+         * the logger, which needs nothing from the server; otherwise today's plan
+         * as it last loaded, ready to start, or a freestyle workout. Whatever is
+         * finished is queued on the phone and synced later (workoutOutbox.js).
+         */
+        function renderOfflineWorkoutTab() {
+          const resumed = activeSession.read();
+          if (resumed && !workoutMinimized) {
+            return renderActiveWorkout(resumed, {
+              onFinish: () => switchTab('workout'),
+              onDiscard: () => switchTab('workout'),
+            });
+          }
+          const current = offlinePlan.read();
+          const startSession = (name, day) =>
+            startWorkoutSession({
+              name,
+              day,
+              planId: current?.plan?.id,
+              previous: current?.previous,
+              lastSession: current?.last_session,
+              loggedWeights: current?.logged_weights,
+            });
+          const queued = queuedWorkouts().length;
+
+          const body = h(
+            'div',
+            { class: 'portal-tab-body wo' },
+            workoutHeader({
+              unit: weightUnit.get(),
+              onUnit: (unit) => {
+                weightUnit.set(unit);
+                refreshTab('workout');
+              },
+            }),
+            h(
+              'div',
+              { class: 'portal-offline-note', role: 'status' },
+              renderIcon('cloudOff', { size: 20 }),
+              h(
+                'div',
+                {},
+                h('strong', {}, 'You’re offline'),
+                h(
+                  'span',
+                  {},
+                  queued
+                    ? `${queued} finished workout${queued === 1 ? ' is' : 's are'} saved on this phone and will sync when you reconnect.`
+                    : 'Workouts you log are saved on this phone and sync when you reconnect.',
+                ),
+              ),
+            ),
+          );
+
+          if (resumed) {
+            body.append(runningWorkoutCard(resumed));
+            return body;
+          }
+          if (current?.plan && current.today_day) {
+            body.append(
+              planCard({
+                plan: current.plan,
+                sourceLabel: current.source === 'own' ? 'Your own plan' : "Your trainer's plan",
+                todayId: current.today_day.id,
+                logs: [],
+                accent: `rgb(${statsBrandRgb().join(',')})`,
+                thumb: exerciseThumb,
+                lastSet: (exercise) => {
+                  const previous = current.previous?.[exercise.exercise_name];
+                  const summary = previous ? setSummary(previous) : '—';
+                  return summary === '—' ? null : summary;
+                },
+                onStart: (day) => startSession(day.day_name, day),
+                onSwitch: () => toast('Reconnect to switch plans', 'error'),
+                onExercise: openExerciseDemo,
+              }),
+            );
+          }
+          body.append(
+            h(
+              'button',
+              {
+                class: `btn block${current?.today_day ? '' : ' primary'} portal-start-btn`,
+                type: 'button',
+                onclick: () => startSession('Freestyle workout', null),
+              },
+              renderIcon('play', { size: 18 }),
+              h('span', {}, 'Start a freestyle workout'),
+            ),
+          );
+          return body;
+        }
+
         async function renderWorkoutTab() {
           // The account's copies first, so a session or exercise from another phone
           // is here before anything reads them. pull() never rejects.
-          const [status] = await Promise.all([
-            api.portal.fitnessStatus(),
-            activeSession.pull(),
-            syncedCustomExercises.pull(),
-            syncedRecentExercises.pull(),
-          ]);
+          let status;
+          try {
+            [status] = await Promise.all([
+              api.portal.fitnessStatus(),
+              activeSession.pull(),
+              syncedCustomExercises.pull(),
+              syncedRecentExercises.pull(),
+            ]);
+          } catch (err) {
+            // No signal on the gym floor: everything a workout needs is on the
+            // phone, so the tab carries on from there.
+            if (!isOfflineError(err)) throw err;
+            return renderOfflineWorkoutTab();
+          }
           if (!status.has_access) return upgradeSheet(status, { onRefresh: () => switchTab('workout') });
 
           // A session interrupted by a locked phone, a closed tab or a switch to
@@ -11147,14 +11352,22 @@ function supplyLine(supply) {
             return openPlanEditor(planDraft.plan_id ? { id: planDraft.plan_id } : null, { restored: planDraft.draft });
           }
 
-          const [current, history, prs, routines, weekStats] = await Promise.all([
-            api.portal.currentWorkout(),
-            api.portal.workoutLogs({ limit: 200 }),
-            api.portal.personalRecords(),
-            api.portal.routines(),
-            // Only feeds the muscle map, so the tab still opens without it.
-            api.portal.workoutStats('week').catch(() => null),
-          ]);
+          let current, history, prs, routines, weekStats;
+          try {
+            [current, history, prs, routines, weekStats] = await Promise.all([
+              api.portal.currentWorkout(),
+              api.portal.workoutLogs({ limit: 200 }),
+              api.portal.personalRecords(),
+              api.portal.routines(),
+              // Only feeds the muscle map, so the tab still opens without it.
+              api.portal.workoutStats('week').catch(() => null),
+            ]);
+          } catch (err) {
+            // The signal went between the status check and here.
+            if (!isOfflineError(err)) throw err;
+            return renderOfflineWorkoutTab();
+          }
+          offlinePlan.write(current);
           const logs = history.items;
           const { plan } = current;
 
@@ -13811,7 +14024,6 @@ function supplyLine(supply) {
                   // The sparkle stands in until the face loads, or if it never does.
                   h('img', { src: '/images/coach/coach-avatar.webp', alt: '', decoding: 'async', onerror: (e) => e.currentTarget.remove() }),
                 ),
-                h('span', { class: 'coach-fab-badge' }, renderIcon('sparkle', { size: 11, stroke: 2.6 })),
               ),
             );
           });
@@ -14645,6 +14857,7 @@ function supplyLine(supply) {
                 detachPushListener = null;
                 syncLiveWorkout(null);
                 clearWidgets();
+                forgetThisMember();
                 memberSession.clear();
                 closeModal();
                 toast('Your account was deleted');
@@ -14678,19 +14891,54 @@ function supplyLine(supply) {
         /** Signs this device out — on the server too, so it drops off the Devices
          * list everywhere else. */
         async function signOut() {
+          // Unsent cart or workout changes, and workouts finished offline, go up
+          // while the token still works.
+          await flushMemberSync();
+          await syncQueuedWorkouts().catch(() => { });
+          const queued = queuedWorkouts().length;
+          // Still offline: signing out wipes this phone's copy (below), so the
+          // member decides whether that is worth losing it over.
+          if (queued || hasUnsyncedMemberState()) {
+            const what = queued
+              ? `${queued} finished workout${queued === 1 ? ' hasn’t' : 's haven’t'} synced to your account yet`
+              : 'Some of your latest changes haven’t synced to your account yet';
+            confirmDialog({
+              title: 'Sign out without syncing?',
+              message: `${what}. Signing out removes ${queued === 1 ? 'it' : 'them'} from this phone for good. Reconnect first to keep ${queued === 1 ? 'it' : 'them'}.`,
+              confirmLabel: 'Sign out anyway',
+              danger: true,
+              onConfirm: finishSignOut,
+            });
+            return;
+          }
+          await finishSignOut();
+        }
+
+        async function finishSignOut() {
           // Before the token goes: the next person to sign in on this phone must not
           // receive this member's reminders.
           await push.disablePush().catch(() => { });
-          // Unsent cart or workout changes go up while the token still works.
-          await flushMemberSync();
           await api.portal.endSession('current').catch(() => { });
           detachPushListener?.();
           detachPushListener = null;
           // The session stays saved to the account; only this phone stops showing it.
           syncLiveWorkout(null);
           clearWidgets();
+          forgetThisMember();
           memberSession.clear();
           ctx.navigate('/portal/login');
+        }
+
+        /**
+         * Wipes what this member left on the phone — the workout in progress,
+         * queued workouts, a half-built plan, the offline copies — so a phone
+         * shared at the gym hands none of it to whoever signs in next. Before
+         * memberSession.clear(): the keys are found through the member's id.
+         */
+        function forgetThisMember() {
+          restAlarm.disarm();
+          clearMemberDeviceData();
+          planDraftStore.clear();
         }
 
         /**
@@ -14699,6 +14947,145 @@ function supplyLine(supply) {
          * reminders — what a member needs after losing a phone or signing in on a
          * friend's.
          */
+        /**
+         * Profile → Invite a friend: the member's own invite link, shared on
+         * WhatsApp (or any app), and every friend who claimed it with where
+         * they stand. The friend gets a free trial pass from the link
+         * (views/invite.js); the reward lands on its own once they join and pay.
+         */
+        function openInviteScreen() {
+          const wrap = h('div', { class: 'portal-prof portal-prof-screen portal-invite' });
+          const STAGE = {
+            invited: { label: 'Pass sent', tone: 'blue' },
+            visited: { label: 'Tried the gym', tone: 'purple' },
+            ended: { label: 'Trial ended', tone: 'grey' },
+            joined: { label: 'Joined', tone: 'green' },
+            rewarded: { label: 'Joined', tone: 'green' },
+          };
+          const REWARD_STATE = {
+            applied: (reward) => `You earned ${reward}`,
+            held: (reward) => `${reward} — added when you renew`,
+            credit: (reward) => `${reward} — use it at the desk`,
+            redeemed: (reward) => `${reward} — used`,
+          };
+          const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+          const shareElsewhere = async (invite) => {
+            try {
+              if (isNativeApp) {
+                await window.Capacitor.nativePromise('Share', 'share', { title: 'Invite a friend', text: invite.message, dialogTitle: 'Invite a friend' });
+              } else if (navigator.share) {
+                await navigator.share({ title: 'Invite a friend', text: invite.message });
+              } else {
+                await navigator.clipboard.writeText(invite.message);
+                toast('Invite copied — paste it anywhere');
+              }
+            } catch (err) {
+              // Closing the share sheet is not an error worth showing.
+              if (err?.name !== 'AbortError' && !/cancel/i.test(err?.message || '')) toast('Could not open sharing', 'error');
+            }
+          };
+          const copyLink = async (invite) => {
+            try {
+              await navigator.clipboard.writeText(invite.link);
+              toast('Link copied');
+            } catch {
+              toast('Could not copy — press and hold the link instead', 'error');
+            }
+          };
+
+          const friendRow = (item) => {
+            const stage = STAGE[item.stage] ?? STAGE.invited;
+            const sub =
+              item.stage === 'rewarded'
+                ? item.reward && REWARD_STATE[item.reward_status]
+                  ? REWARD_STATE[item.reward_status](item.reward)
+                  : `Joined ${date(item.rewarded_at.slice(0, 10))}`
+                : `Invited ${date(item.claimed_on.slice(0, 10))}`;
+            return profileRow({
+              icon: item.stage === 'rewarded' ? 'gift' : 'userPlus',
+              tone: stage.tone,
+              title: item.friend,
+              sub,
+              control: h('span', { class: `portal-invite-stage tone-${stage.tone}` }, stage.label),
+            });
+          };
+
+          async function paint() {
+            const invite = await api.portal.referrals();
+            if (!invite.available) {
+              wrap.replaceChildren(h('p', { class: 'portal-devices-empty muted' }, 'Invites are not available at this gym.'));
+              return;
+            }
+            const trial = `${plural(invite.trial_days, 'day')} free`;
+            const parts = [];
+            if (invite.can_invite) {
+              parts.push(
+                h(
+                  'section',
+                  { class: 'portal-prof-card portal-invite-card' },
+                  h('h3', {}, `Give a friend ${trial}`),
+                  h(
+                    'p',
+                    { class: 'muted' },
+                    `They get a trial pass to scan at the front desk — ${plural(invite.trial_visits, 'visit')}.`,
+                    invite.reward ? ` When they join, you get ${invite.reward}.` : '',
+                  ),
+                  h(
+                    'div',
+                    { class: 'portal-invite-link' },
+                    h('span', { class: 'portal-invite-url', title: invite.link }, invite.link.replace(/^https?:\/\//, '')),
+                    h('button', { class: 'btn sm', type: 'button', onclick: () => copyLink(invite) }, renderIcon('copy', { size: 15 }), 'Copy'),
+                  ),
+                  h(
+                    'div',
+                    { class: 'portal-invite-actions' },
+                    h(
+                      'a',
+                      {
+                        class: 'btn primary block',
+                        href: `https://wa.me/?text=${encodeURIComponent(invite.message)}`,
+                        ...(isNativeApp ? {} : { target: '_blank', rel: 'noopener' }),
+                      },
+                      renderIcon('whatsapp', { size: 17 }),
+                      'Share on WhatsApp',
+                    ),
+                    h('button', { class: 'btn block', type: 'button', onclick: () => shareElsewhere(invite) }, renderIcon('send', { size: 16 }), 'More ways to share'),
+                  ),
+                ),
+              );
+            } else {
+              parts.push(h('div', { class: 'portal-prof-card portal-invite-card' }, h('p', { class: 'muted' }, invite.blocked_reason)));
+            }
+
+            const t = invite.totals;
+            const earned = [
+              t.days_earned ? `${plural(t.days_earned, 'bonus day')} earned` : null,
+              t.days_waiting ? `${plural(t.days_waiting, 'day')} waiting for your renewal` : null,
+              t.credit_available ? `${money(t.credit_available)} credit to use` : null,
+            ].filter(Boolean);
+            parts.push(
+              h('h3', { class: 'portal-prof-label' }, 'Your invites'),
+              invite.items.length
+                ? h('p', { class: 'portal-invite-totals muted' }, [`${t.invited} claimed`, `${t.joined} joined`, ...earned].join(' · '))
+                : null,
+              invite.items.length
+                ? h('div', { class: 'portal-prof-card' }, ...invite.items.map(friendRow))
+                : h('p', { class: 'portal-devices-empty muted' }, 'No one yet. Friends who claim your link show up here.'),
+            );
+            wrap.replaceChildren(...parts.filter(Boolean));
+          }
+
+          openScreen({
+            title: 'Invite a friend',
+            subtitle: 'A free trial for them',
+            render: async () => {
+              await paint();
+              return wrap;
+            },
+          });
+        }
+
         /**
          * Profile → Import & export: workouts and body measurements in Hevy's
          * CSV layout (src/hevy.js). One import button takes either Hevy file —
@@ -15436,6 +15823,33 @@ function supplyLine(supply) {
               ]),
           );
 
+          // Invite a friend (src/referrals.js): only where the gym offers it,
+          // so the row is added once the server says so and Profile never waits.
+          const inviteSlot = h('div', { class: 'portal-prof-invite', hidden: true });
+          body.append(inviteSlot);
+          if (!isLibrary() && !isCoaching()) {
+            api.portal
+              .referrals()
+              .then((invite) => {
+                if (!invite.available) return;
+                const reward = invite.reward ? `${invite.reward} for you` : 'Track who joins';
+                inviteSlot.replaceChildren(
+                  h(
+                    'div',
+                    { class: 'portal-prof-card' },
+                    profileRow({
+                      icon: 'userPlus', tone: 'green', title: 'Invite a friend',
+                      sub: `A free trial pass for them · ${reward}`,
+                      value: invite.totals?.joined ? `${invite.totals.joined} joined` : null,
+                      onclick: openInviteScreen,
+                    }),
+                  ),
+                );
+                inviteSlot.hidden = false;
+              })
+              .catch(() => { });
+          }
+
           // Statistics: a gym's members only — the study apps have no workouts.
           if (!isLibrary()) {
             body.append(
@@ -15644,14 +16058,35 @@ function supplyLine(supply) {
             refreshTab(active);
           }
         });
+        // Workouts finished offline reaching the account once the signal is back
+        // (workoutOutbox.js). Finish's own send says nothing here: its summary
+        // already did. The tab behind repaints so history shows them — unless
+        // the logger is up, which must not be swapped out mid-set.
+        let finishing = false;
+        window.addEventListener('gymbook:workouts-synced', function onWorkoutsSynced(event) {
+          if (!content.isConnected) {
+            window.removeEventListener('gymbook:workouts-synced', onWorkoutsSynced);
+            return;
+          }
+          if (finishing) return;
+          const count = event.detail?.count ?? 1;
+          toast(count === 1 ? 'Your offline workout is now in your history' : `${count} offline workouts are now in your history`);
+          if (!screenOpen && (active === 'home' || (active === 'workout' && !activeSession.read()))) refreshTab(active);
+        });
+        // Anything queued from an earlier visit goes up now, if it can.
+        if (queuedWorkouts().length) syncQueuedWorkouts().catch(() => { });
         // A reload mid-rest that lands on another tab; the Workout tab disarms it.
         restAlarm.arm();
         let firstPaint;
         if (widgetTarget && !openRequested) {
           openFromWidget(widgetTarget);
         } else {
+          // Opened with no signal mid-workout (the phone closed the app in a
+          // basement gym): straight back to the logger, the one screen that
+          // works fully offline.
+          const offlineSession = offline && !requested && Boolean(activeSession.read());
           firstPaint = switchTab(
-            openRequested ? 'workout' : reachable.has(requested) ? requested : reachable.has(restored) ? restored : 'home',
+            openRequested || offlineSession ? 'workout' : reachable.has(requested) ? requested : reachable.has(restored) ? restored : 'home',
           );
         }
         // First launch of the app: its permission prompts, once Home is on screen
@@ -15722,8 +16157,19 @@ function supplyLine(supply) {
         if (memberSession.token) {
           try {
             const me = await api.portal.me();
+            offlineMe.write(me);
             return renderPortalApp(ctx, me);
           } catch (err) {
+            // No signal: the app opens on the profile it last loaded, so a
+            // workout in progress can be carried on and finished offline. Tabs
+            // that need the server say so on their own.
+            if (isOfflineError(err)) {
+              const cached = offlineMe.read();
+              if (cached) return renderPortalApp(ctx, cached, { offline: true });
+              // Not the sign-in form: the member is still signed in, and the
+              // boot's own "no internet" screen says what is actually wrong.
+              throw err;
+            }
             if (!(err instanceof ApiError)) throw err;
             // A 401 already cleared memberSession (see request() in api.js) — fall
             // through to the sign-in screen below.

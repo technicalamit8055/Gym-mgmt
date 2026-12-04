@@ -1,6 +1,7 @@
 import { get, run, tx } from './db.js';
 import { badRequest, conflict, notFound } from './errors.js';
 import { expireOverdueSubscriptions } from './maintenance.js';
+import { applyHeldRewards, settleReferralFor } from './referrals.js';
 import { allocateOrExtend } from './seats.js';
 import { addDays, today } from './validate.js';
 import { moduleEnabled } from './verticals.js';
@@ -137,6 +138,11 @@ export function sellMembership({
     if (member.status !== 'active') {
       run("UPDATE members SET status = 'active', updated_at = datetime('now') WHERE id = ?", [member.id]);
     }
+    // Referrals (src/referrals.js): reward days this member earned while no
+    // membership was running land on this one, and a friend who came in on
+    // someone's invite and has now paid earns that member their reward.
+    if (!sessionId) applyHeldRewards(member.id, subscriptionId);
+    if (paymentId) settleReferralFor(member.id);
     return { subscriptionId, paymentId };
   });
 }

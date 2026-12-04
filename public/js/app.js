@@ -6,6 +6,7 @@ import {
   gymLocked,
   isNativeApp,
   landingBrand,
+  memberSession,
   nativeAppName,
   needsGymChoice,
   pathSlug,
@@ -54,6 +55,7 @@ import { renderPlatformConsole } from './views/platform.js';
 import { renderSellerPanel } from './views/sellerPanel.js';
 import { renderReset } from './views/reset.js';
 import { renderPay } from './views/pay.js';
+import { renderInvite } from './views/invite.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderMembers, renderMemberDetail } from './views/members.js';
 import { renderCheckIn } from './views/checkin.js';
@@ -296,6 +298,8 @@ const PUBLIC_ROUTES = [
   { pattern: /^\/reset(\?|$)/, title: 'Set a new password', view: renderReset },
   // A pay link from a WhatsApp reminder — public too; the token in the hash is the credential.
   { pattern: /^\/pay(\?|$)/, title: 'Pay online', view: renderPay },
+  // A member's invite link: the friend claims a free trial pass, no sign-in.
+  { pattern: /^\/invite(\?|$)/, title: 'Your free trial pass', view: renderInvite },
   // The member app: its own sign-in (member code/phone + password, a different
   // credential from any staff login) and its own tab shell. Rendered full-page
   // like every other entry here — a member has no staff sidebar to sit inside.
@@ -346,12 +350,46 @@ const productTagline = () =>
  * gets the "no internet" screen and its Try again button instead. */
 const BOOT_TIMEOUT_MS = 10000;
 
+/**
+ * The gym's details as the last boot loaded them — its name, theme and
+ * modules, all public — kept so a signed-in member can open the app with no
+ * signal and carry on a workout (see renderPortal's offline path). Scoped by
+ * gym like the session keys in api.js.
+ */
+const PLATFORM_CACHE_KEY = `gymbook.platformContext${pathSlug ? `.${pathSlug}` : ''}`;
+
+function rememberPlatformContext(context) {
+  try {
+    if (context && typeof context === 'object') localStorage.setItem(PLATFORM_CACHE_KEY, JSON.stringify(context));
+  } catch {
+    // Storage full or blocked: the app just won't open offline.
+  }
+}
+
+/** The remembered context, only for a member already signed in and opening
+ * the member app — the one place there is anything to do offline. */
+function offlinePlatformContext() {
+  if (!memberSession.token || !currentPath().startsWith('/portal')) return null;
+  try {
+    const context = JSON.parse(localStorage.getItem(PLATFORM_CACHE_KEY));
+    return context && typeof context === 'object' ? context : null;
+  } catch {
+    return null;
+  }
+}
+
 async function loadPlatformContext() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BOOT_TIMEOUT_MS);
   try {
-    return await api.tenantContext({ signal: controller.signal });
+    const context = await api.tenantContext({ signal: controller.signal });
+    rememberPlatformContext(context);
+    return context;
   } catch (err) {
+    if (err?.name === 'AbortError' || isOfflineError(err)) {
+      const cached = offlinePlatformContext();
+      if (cached) return cached;
+    }
     if (err?.name === 'AbortError') throw new TypeError('Timed out reaching the server');
     // resolveTenant serves the SPA shell for an unknown gym so we can say so
     // in HTML; the API call behind it is what actually reports the 404.

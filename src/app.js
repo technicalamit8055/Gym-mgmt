@@ -37,6 +37,7 @@ import { platformRoutes } from './routes/platform.js';
 import { portalRoutes } from './routes/portal.js';
 import { pwaRoutes } from './routes/pwa.js';
 import { qrRoutes } from './routes/qr.js';
+import { portalReferralRoutes, publicInviteRoutes } from './routes/referrals.js';
 import { templateRoutes } from './routes/templates.js';
 import { reportRoutes } from './routes/reports.js';
 import { seatRoutes } from './routes/seats.js';
@@ -207,6 +208,8 @@ export function createApp() {
   // Paying a renewal, dues or a fee installment from the app (onlinePayments.js).
   app.use('/api/portal/pay', portalPayRoutes);
   app.use('/api/portal/machines', machineRoutes);
+  // A member's invite link and the friends who claimed it (src/referrals.js).
+  app.use('/api/portal/referrals', portalReferralRoutes);
   app.use('/api/portal', portalRoutes);
   app.use('/api/notifications', notificationRoutes);
   // The staff app's bell: every role's own alerts inbox and alert settings.
@@ -218,6 +221,9 @@ export function createApp() {
   app.use('/api/online-payments', onlinePaymentRoutes);
   // A pay link from a WhatsApp reminder: the URL's token is the only credential.
   app.use('/api/pay', publicPayRoutes);
+  // A member's invite link, opened by a friend: the code names the member,
+  // and claiming it issues a trial pass under the gym's own trial rules.
+  app.use('/api/invite', publicInviteRoutes);
   app.use('/api/attendance', attendanceRoutes);
   app.use('/api/sessions', sessionRoutes);
   app.use('/api/biometric', biometricRoutes);

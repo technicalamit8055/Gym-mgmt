@@ -1,5 +1,5 @@
 import { api, session } from '../api.js';
-import { buildForm, closeModal, confirmDialog, date, emptyState, h, openModal, renderIcon, stat, time, toast, today } from '../ui.js';
+import { buildForm, closeModal, confirmDialog, date, emptyState, h, money, openModal, renderIcon, stat, time, toast, today } from '../ui.js';
 import { fill, pillTabs } from './coaching/common.js';
 import { openChatDrawer, planCard, planLine } from './whatsappChat.js';
 
@@ -221,7 +221,11 @@ async function openPassModal(passId, { onChange } = {}) {
       h('div', { class: 'cb-small' }, renderIcon('calendar', { size: 14 }), ` ${passDays(pass)}`),
       h('div', { class: 'cb-small' }, renderIcon('checkin', { size: 14 }), ` ${pass.visits_used} of ${pass.visits_allowed} visits used`),
       pass.arrival_time ? h('div', { class: 'cb-small' }, renderIcon('clock', { size: 14 }), ` Expected around ${time(pass.arrival_time)}`) : null,
-      h('div', { class: 'muted cb-small' }, `${pass.issued_by === 'ai' ? 'Booked by the AI front desk' : 'Issued at the desk'}${pass.sent_at ? ' · sent on WhatsApp' : ''}`),
+      h(
+        'div',
+        { class: 'muted cb-small' },
+        `${pass.invited_by ? `Claimed through ${pass.invited_by.name}’s invite` : pass.issued_by === 'ai' ? 'Booked by the AI front desk' : 'Issued at the desk'}${pass.sent_at ? ' · sent on WhatsApp' : ''}`,
+      ),
     ),
   );
   openModal({
@@ -403,7 +407,9 @@ function leadCard(lead, { plans, repaint, navigate }) {
       { class: 'cb-lead-meta' },
       h('span', {}, renderIcon('phone', { size: 14 }), h('a', { href: `tel:${lead.phone}` }, lead.phone)),
       h('span', {}, renderIcon('barbell', { size: 14 }), lead.plan_name || 'Plan not decided'),
-      h('span', {}, renderIcon('mapPin', { size: 14 }), SOURCE[lead.source] || lead.source),
+      lead.invited_by
+        ? h('span', {}, renderIcon('userPlus', { size: 14 }), 'Invited by ', h('a', { href: `#/members/${lead.invited_by.member_id}` }, lead.invited_by.name))
+        : h('span', {}, renderIcon('mapPin', { size: 14 }), SOURCE[lead.source] || lead.source),
       lead.follow_up_on && open ? h('span', { class: due ? 'cb-red' : '' }, renderIcon('calendar', { size: 14 }), `Follow up ${date(lead.follow_up_on)}`) : null,
     ),
     pass
@@ -492,8 +498,17 @@ const DAY_PRESETS = [
   { value: '1,2,3,4,5', label: 'Monday to Friday' },
 ];
 
-const BOOLEAN_FIELDS = ['ai_receptionist', 'hot_lead_alerts', 'voice_admin', 'trial_enabled', 'trial_followups'];
-const NUMBER_FIELDS = ['ai_pause_minutes', 'trial_days', 'trial_visits', 'trial_cooldown_days', 'trial_daily_cap', 'trial_booking_days'];
+const BOOLEAN_FIELDS = ['ai_receptionist', 'hot_lead_alerts', 'voice_admin', 'trial_enabled', 'trial_followups', 'referral_enabled'];
+const NUMBER_FIELDS = [
+  'ai_pause_minutes',
+  'trial_days',
+  'trial_visits',
+  'trial_cooldown_days',
+  'trial_daily_cap',
+  'trial_booking_days',
+  'referral_reward_days',
+  'referral_reward_credit',
+];
 
 /** The front desk's and the trials' settings in one modal, with the AI
  * receptionist plan on top. */
@@ -585,6 +600,29 @@ export async function openDeskSettings({ onSaved } = {}) {
       { name: 'trial_booking_days', label: 'Bookable up to (days ahead)', type: 'number', min: 0, max: 30, value: s.trial_booking_days },
       { name: 'trial_daily_cap', label: 'Most trials starting a day', type: 'number', min: 0, max: 500, value: s.trial_daily_cap, hint: '0 = no limit.' },
       onOff('trial_followups', 'Automatic follow-ups', s.trial_followups, 'Sent between 9 AM and 8 PM: a no-show nudge, “how was it?” after the first visit, and on the last day.'),
+      {
+        ...onOff(
+          'referral_enabled',
+          'Members can invite friends',
+          s.referral_enabled,
+          'Members with an active plan get an invite link in their app. A friend who claims it gets a free trial pass under the trial rules above.',
+        ),
+        full: true,
+      },
+      {
+        name: 'referral_reward_type',
+        label: 'Reward when an invited friend joins',
+        type: 'select',
+        value: s.referral_reward_type,
+        hint: 'Given once, when the friend pays for a membership.',
+        options: [
+          { value: 'none', label: 'No reward — just track it' },
+          { value: 'days', label: 'Bonus days on their membership' },
+          { value: 'credit', label: 'Store credit, used at the desk' },
+        ],
+      },
+      { name: 'referral_reward_days', label: 'Bonus days', type: 'number', min: 1, max: 365, value: s.referral_reward_days },
+      { name: 'referral_reward_credit', label: 'Store credit amount', type: 'number', min: 1, max: 100000, value: s.referral_reward_credit },
       { name: 'noshow_template', label: 'No-show message', type: 'textarea', full: true, value: s.noshow_template },
       { name: 'visited_template', label: 'After the first visit', type: 'textarea', full: true, value: s.visited_template },
       {
@@ -760,9 +798,91 @@ export async function renderTrials({ setActions, navigate }) {
     );
   }
 
-  setActions(h('button', { class: 'btn primary', onclick: () => openLeadForm({ plans, onSaved: repaint }) }, renderIcon('plus', { size: 16 }), 'New lead'));
+  setActions(
+    h('button', { class: 'btn', type: 'button', onclick: () => openReferrals() }, renderIcon('userPlus', { size: 16 }), 'Referrals'),
+    h('button', { class: 'btn primary', onclick: () => openLeadForm({ plans, onSaved: repaint }) }, renderIcon('plus', { size: 16 }), 'New lead'),
+  );
   await repaint();
   return h('div', { class: 'cb-page grid', style: 'gap:16px' }, bannerHost, statsHost, h('div', { class: 'toolbar' }, search), tabsHost, listHost);
+}
+
+/* ── Member referrals ────────────────────────────────────────────────── */
+
+const REFERRAL_STAGE = {
+  invited: { label: 'Pass sent', tone: 'blue' },
+  visited: { label: 'Visited', tone: 'violet' },
+  ended: { label: 'Trial ended', tone: 'grey' },
+  joined: { label: 'Joined, not paid', tone: 'amber' },
+  rewarded: { label: 'Joined', tone: 'green' },
+};
+
+function referralReward(r) {
+  if (r.reward_status === 'credit') return `${money(r.reward_credit)} credit to use`;
+  if (r.reward_status === 'redeemed') return `${money(r.reward_credit)} credit used ${date(r.redeemed_at.slice(0, 10))}`;
+  if (r.reward_status === 'applied') return `+${r.reward_days} days added`;
+  if (r.reward_status === 'held') return `+${r.reward_days} days at next renewal`;
+  return r.reward_status === 'none' ? 'No reward' : '—';
+}
+
+/**
+ * Who brought whom through a member's invite link (src/referrals.js), and the
+ * store credit still owed — marked used here when it comes off a purchase.
+ * Rewards are set in the front desk settings.
+ */
+async function openReferrals() {
+  const body = h('div', {});
+  async function paint() {
+    const { items } = await api.trialReferrals();
+    if (!items.length) {
+      fill(body, emptyState('No member has invited a friend yet. Members find their invite link under Profile in the app.', { icon: 'userPlus' }));
+      return;
+    }
+    const redeem = (r) =>
+      confirmDialog({
+        title: `Use ${r.referrer_name}’s ${money(r.reward_credit)} credit?`,
+        message: 'Mark it used once it has come off their purchase. It cannot be used twice.',
+        confirmLabel: 'Mark used',
+        onConfirm: async () => {
+          await api.redeemTrialReferral(r.id);
+          toast('Credit marked used');
+          await paint();
+        },
+      });
+    fill(
+      body,
+      h(
+        'div',
+        { class: 'table-wrap' },
+        h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, h('th', {}, 'Member'), h('th', {}, 'Friend'), h('th', {}, 'Status'), h('th', {}, 'Reward'), h('th', {}))),
+          h(
+            'tbody',
+            {},
+            ...items.map((r) =>
+              h(
+                'tr',
+                {},
+                h('td', {}, h('a', { href: `#/members/${r.referrer_id}`, onclick: () => closeModal() }, r.referrer_name), h('div', { class: 'muted cb-small' }, r.referrer_code)),
+                h(
+                  'td',
+                  {},
+                  r.friend_member_id ? h('a', { href: `#/members/${r.friend_member_id}`, onclick: () => closeModal() }, r.friend_name) : r.friend_name,
+                  h('div', { class: 'muted cb-small' }, `Claimed ${date(r.claimed_on.slice(0, 10))}`),
+                ),
+                h('td', {}, badge(REFERRAL_STAGE, r.stage)),
+                h('td', { class: 'cb-small' }, referralReward(r)),
+                h('td', {}, r.reward_status === 'credit' ? h('button', { class: 'btn sm', type: 'button', onclick: () => redeem(r) }, 'Mark used') : null),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  await paint();
+  openModal({ title: 'Member referrals', subtitle: 'Friends who claimed a member’s invite link, and what each member earned.', icon: 'userPlus', wide: true, body });
 }
 
 /** The desk's view of a scanned or typed trial pass, for the check-in
@@ -791,6 +911,7 @@ export function trialResult(trial, { action } = {}) {
           trial.goal ? h('span', { class: 'badge' }, trial.goal) : null,
           already ? h('span', { class: 'badge violet' }, 'Already in today') : null,
           action === 'trial_checked_in' && trial.first_visit ? h('span', { class: 'badge amber' }, 'First visit — say hello!') : null,
+          trial.invited_by ? h('span', { class: 'badge green' }, `Invited by ${trial.invited_by.name}`) : null,
         ),
         trial.blocked_reason ? h('div', { class: 'muted', style: 'margin-top:6px' }, trial.blocked_reason) : null,
       ),

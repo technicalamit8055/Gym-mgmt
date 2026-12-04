@@ -2207,6 +2207,65 @@ const MIGRATIONS = [
       WHERE trainer_id IS NULL
     `);
   },
+  // The phone's own id for a finished workout. A workout finished in a
+  // basement is queued on the phone and sent when the signal returns, and a
+  // send whose reply was lost is sent again — the id is what makes the second
+  // copy land on the first instead of beside it (POST /portal/workouts/logs).
+  (db) => {
+    ensureColumn(db, 'workout_logs', 'client_id', 'TEXT');
+    db.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_workout_logs_client ON workout_logs(member_id, client_id) WHERE client_id IS NOT NULL',
+    );
+  },
+  /* ------------------------------------------ GymVym member referrals --- */
+  // A member inviting a friend from the app (src/referrals.js). The friend
+  // claims a free trial pass through the member's link, under the trials'
+  // own rules; when they join and pay, the member earns the gym's reward.
+  (db) => {
+    // The member's invite code, made the first time they open "Invite a friend".
+    ensureColumn(db, 'members', 'referral_code', 'TEXT');
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_members_referral_code ON members(referral_code) WHERE referral_code IS NOT NULL');
+
+    // Whether members may invite, and what a referral that joins earns:
+    // 'none', 'days' (added to the member's membership) or 'credit' (an
+    // amount the desk takes off a purchase and marks used).
+    ensureColumn(db, 'gym_receptionist_settings', 'referral_enabled', 'INTEGER NOT NULL DEFAULT 1');
+    ensureColumn(db, 'gym_receptionist_settings', 'referral_reward_type', "TEXT NOT NULL DEFAULT 'none'");
+    ensureColumn(db, 'gym_receptionist_settings', 'referral_reward_days', 'INTEGER NOT NULL DEFAULT 7');
+    ensureColumn(db, 'gym_receptionist_settings', 'referral_reward_credit', 'REAL NOT NULL DEFAULT 500');
+
+    // One friend who claimed a member's invite. `status` is 'claimed' until
+    // the friend joins and pays, then 'rewarded' — once, whatever the reward.
+    // The reward is copied in at that moment, so changing the gym's setting
+    // later never rewrites what a member was told they earned.
+    // reward_status: 'none' | 'applied' (days added) | 'held' (days waiting
+    // for the member's next membership) | 'credit' (unused) | 'redeemed'.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS member_referrals (
+        id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+        referrer_id            INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        lead_id                INTEGER REFERENCES gym_leads(id) ON DELETE SET NULL,
+        pass_id                INTEGER REFERENCES trial_passes(id) ON DELETE SET NULL,
+        friend_name            TEXT NOT NULL,
+        phone_key              TEXT NOT NULL,
+        status                 TEXT NOT NULL DEFAULT 'claimed' CHECK (status IN ('claimed', 'rewarded')),
+        friend_member_id       INTEGER REFERENCES members(id) ON DELETE SET NULL,
+        reward_type            TEXT CHECK (reward_type IN ('none', 'days', 'credit')),
+        reward_days            INTEGER,
+        reward_credit          REAL,
+        reward_status          TEXT CHECK (reward_status IN ('none', 'applied', 'held', 'credit', 'redeemed')),
+        reward_subscription_id INTEGER REFERENCES subscriptions(id) ON DELETE SET NULL,
+        rewarded_at            TEXT,
+        redeemed_at            TEXT,
+        redeemed_by            INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at             TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_referrer ON member_referrals(referrer_id, created_at)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_lead ON member_referrals(lead_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_pass ON member_referrals(pass_id)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_phone ON member_referrals(phone_key)');
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

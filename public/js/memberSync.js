@@ -86,6 +86,22 @@ export function memberSynced(remoteKey, localName, { delay = 600, legacyKey = nu
 
   const self = {
     read,
+    /** Whether this device holds a change the account has not had yet. */
+    unsynced: () => {
+      const key = keyFor();
+      return Boolean(key && isUnsynced(key));
+    },
+    /** Forgets this member's copy on this device, sent or not (sign-out). */
+    forget() {
+      clearTimeout(timer);
+      timer = null;
+      pendingKey = null;
+      version += 1;
+      const key = keyFor();
+      if (!key) return;
+      rawSet(key, null);
+      rawSet(flagKey(key), null);
+    },
     /** `null` clears it — on every device, once it syncs. */
     write(value) {
       const key = keyFor();
@@ -134,9 +150,65 @@ export function memberSynced(remoteKey, localName, { delay = 600, legacyKey = nu
   return self;
 }
 
+/**
+ * State that stays on this phone only — copies the app keeps so it still
+ * opens offline (the member's profile, today's plan), and the queue of
+ * workouts finished without a signal (workoutOutbox.js). Scoped by gym and
+ * member like memberSynced, and wiped with it at sign-out.
+ */
+export function memberLocal(localName) {
+  const keyFor = () => {
+    const id = memberSession.member?.id;
+    return id ? `gymbook.${localName}${pathSlug ? `.${pathSlug}` : ''}.${id}` : null;
+  };
+  const self = {
+    read() {
+      const key = keyFor();
+      if (!key) return null;
+      try {
+        return JSON.parse(localStorage.getItem(key));
+      } catch {
+        return null;
+      }
+    },
+    /** Returns false when the device would not keep it (full or blocked
+     * storage), so a caller holding something precious can keep it elsewhere. */
+    write(value) {
+      const key = keyFor();
+      if (!key) return false;
+      try {
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    forget: () => self.write(null),
+    flush: () => Promise.resolve(),
+    unsynced: () => false,
+  };
+  instances.add(self);
+  return self;
+}
+
 /** Sends every change still waiting — before signing out, while the token
  * is still good, and when the app goes to the background. */
 export const flushMemberSync = () => Promise.all([...instances].map((s) => s.flush()));
+
+/** Whether any synced state (a workout in progress, the cart, …) has a change
+ * on this phone that has not reached the account — offline, usually. */
+export const hasUnsyncedMemberState = () => [...instances].some((s) => s.unsynced());
+
+/**
+ * Forgets everything the signed-in member left on this phone: the workout in
+ * progress, queued workouts, their exercises, cart and the offline copies.
+ * Sign-out, on a phone the next person at the gym may pick up. Call before
+ * memberSession.clear() — the keys are found through the member's id.
+ */
+export function clearMemberDeviceData() {
+  for (const instance of instances) instance.forget();
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushMemberSync();

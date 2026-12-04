@@ -28,7 +28,8 @@ import { formatPhoneNumber, renderTemplate, whatsappReady } from './whatsapp.js'
  *   (trial_visits' UNIQUE (pass_id, visit_date) is what enforces that).
  *
  * The desk may override the member, cooldown, cap and booking-window rules
- * for a pass it issues by hand; the assistant never can.
+ * for a pass it issues by hand; the assistant and a member's invite link
+ * (src/referrals.js) never can.
  *
  * Trial visitors are not members, so a trial visit is a trial_visits row
  * rather than an attendance row: the roster, the dashboard's member counts
@@ -153,6 +154,15 @@ export function passState(pass, used = visitsUsed(pass.id), now = today()) {
   return 'active';
 }
 
+/** The member whose invite a pass was claimed through, or null. */
+function invitedBy(passId) {
+  const row = get(
+    `SELECT m.id, m.code, m.first_name, m.last_name FROM member_referrals r JOIN members m ON m.id = r.referrer_id WHERE r.pass_id = ? LIMIT 1`,
+    [passId],
+  );
+  return row ? { member_id: row.id, code: row.code, name: `${row.first_name} ${row.last_name || ''}`.trim() } : null;
+}
+
 /** A pass as the desk and the assistant see it. */
 export function passView(pass) {
   const used = visitsUsed(pass.id);
@@ -173,6 +183,7 @@ export function passView(pass) {
     sent_at: pass.sent_at,
     last_visit_on: last?.visit_date ?? null,
     created_at: pass.created_at,
+    invited_by: invitedBy(pass.id),
   };
 }
 
@@ -252,7 +263,9 @@ export function openTrialDates() {
  * use gets that one back (`already_issued`) — re-confirming on WhatsApp never
  * issues a second pass or sends a second alert.
  *
- * `override` (the desk only) breaks the rules in OVERRIDABLE.
+ * `override` (the desk only) breaks the rules in OVERRIDABLE. `issuedBy` is
+ * 'staff', 'ai' or 'referral' (a friend claiming a member's invite, stored
+ * as 'staff' — see src/referrals.js).
  */
 export function issueTrialPass(lead, { startOn = today(), arrivalTime = null, issuedBy = 'staff', userId = null, override = false } = {}) {
   return tx(() => {
@@ -269,7 +282,7 @@ export function issueTrialPass(lead, { startOn = today(), arrivalTime = null, is
     const info = run(
       `INSERT INTO trial_passes (lead_id, code, phone_key, valid_from, valid_until, visits_allowed, arrival_time, issued_by, issued_by_user_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [lead.id, newPassCode(), phoneKey(lead.phone), startOn, until, Math.min(s.trial_visits, s.trial_days), arrivalTime, issuedBy, userId],
+      [lead.id, newPassCode(), phoneKey(lead.phone), startOn, until, Math.min(s.trial_visits, s.trial_days), arrivalTime, issuedBy === 'ai' ? 'ai' : 'staff', userId],
     );
     const line = `Free trial pass issued: ${dateLabel(startOn)} – ${dateLabel(until)}${arrivalTime ? `, expected around ${timeLabel(arrivalTime)}` : ''}.${
       eligibility.ok ? '' : ` Issued despite: ${eligibility.reason}`
@@ -277,7 +290,7 @@ export function issueTrialPass(lead, { startOn = today(), arrivalTime = null, is
     // Followed up on the trial's last day: the moment to ask them to join.
     run(
       `UPDATE gym_leads SET status = 'trial', follow_up_on = ?, notes = ?, updated_at = datetime('now') WHERE id = ?`,
-      [until, appendNote(lead.notes, line, { by: issuedBy === 'ai' ? 'WhatsApp AI' : 'Desk' }), lead.id],
+      [until, appendNote(lead.notes, line, { by: { ai: 'WhatsApp AI', referral: 'Invite' }[issuedBy] ?? 'Desk' }), lead.id],
     );
     return { ok: true, created: true, pass: passView(get('SELECT * FROM trial_passes WHERE id = ?', [info.lastInsertRowid])) };
   });

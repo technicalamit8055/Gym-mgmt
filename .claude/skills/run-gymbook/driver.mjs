@@ -203,8 +203,10 @@ async function serve() {
   });
   for (const [d, kg] of [[27, 62.4], [20, 61.9], [13, 61.5], [6, 61.0], [0, 60.6]]) await asAsha('POST', '/weight', { weight_kg: kg, log_date: daysAgo(d) });
   await asAsha('PUT', '/notifications/active-workout', { workout_name: 'Leg Day', started_at: Date.now() - 18 * 60000 });
-  const spin = (await call('POST', '/api/classes', { name: 'Morning HIIT', weekday: new Date().getDay(), start_time: '07:00', duration_min: 45, capacity: 12, room: 'Studio A', trainer_id: trainerLogin.user.id }, { token: staff })).body;
-  for (const id of ids.slice(0, 4)) await call('POST', '/api/bookings', { class_id: spin.id, member_id: id, class_date: daysAgo(0) }, { token: staff });
+  // The gym's own date, not this machine's or UTC's — near midnight they differ.
+  const gymDay = (await call('GET', '/api/trainer/today', null, { token: trainer })).body.date;
+  const spin = (await call('POST', '/api/classes', { name: 'Morning HIIT', weekday: new Date(`${gymDay}T00:00:00Z`).getUTCDay(), start_time: '07:00', duration_min: 45, capacity: 12, room: 'Studio A', trainer_id: trainerLogin.user.id }, { token: staff })).body;
+  for (const id of ids.slice(0, 4)) await call('POST', '/api/bookings', { class_id: spin.id, member_id: id, class_date: gymDay }, { token: staff });
 
   const created = (await opsCall('POST', '/sellers', {
     name: 'QuickFit Dark Store', owner_name: 'Ravi', email: 'ravi@quickfit.test', phone: '9820011111', city: 'Mumbai', area: 'Bandra',

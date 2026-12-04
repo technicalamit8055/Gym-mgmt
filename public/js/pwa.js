@@ -397,7 +397,15 @@ function registerServiceWorker() {
 function watchConnection() {
   window.addEventListener('offline', () => {
     document.body.classList.add('is-offline');
-    toast("You're offline — check-ins and edits won't save until you reconnect", 'error');
+    // In the member app a workout keeps logging offline (workoutOutbox.js), so
+    // telling a member mid-set that nothing saves would be wrong.
+    const member = window.location.hash.startsWith('#/portal');
+    toast(
+      member
+        ? "You're offline — workouts keep saving on this phone and sync when you reconnect"
+        : "You're offline — check-ins and edits won't save until you reconnect",
+      'error',
+    );
   });
   window.addEventListener('online', () => {
     document.body.classList.remove('is-offline');

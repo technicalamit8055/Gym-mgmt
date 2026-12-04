@@ -20,6 +20,7 @@ import {
   sendTrialPass,
   trialQrSvg,
 } from '../trialPasses.js';
+import { deskReferrals, redeemCredit, referrerOfLead, REWARD_TYPES, settleReferralFor } from '../referrals.js';
 import { parse, today } from '../validate.js';
 import { requireModule } from '../verticals.js';
 import { hasTrustedNumber } from '../voiceAdmin.js';
@@ -75,7 +76,15 @@ function stageOf(lead, pass) {
 function leadView(row) {
   const pass = latestPassFor(row.id);
   const view = pass ? passView(pass) : null;
-  return { ...row, wa_needs_staff: Boolean(row.wa_needs_staff), wa_paused: Boolean(row.wa_paused), pass: view, stage: stageOf(row, view) };
+  return {
+    ...row,
+    wa_needs_staff: Boolean(row.wa_needs_staff),
+    wa_paused: Boolean(row.wa_paused),
+    pass: view,
+    stage: stageOf(row, view),
+    // The member whose invite link brought them in (src/referrals.js).
+    invited_by: referrerOfLead(row.id),
+  };
 }
 
 const leadById = (id) => {
@@ -230,6 +239,9 @@ trialRoutes.post('/leads/:id/convert', requireRole(...DESK_WRITERS), (req, res) 
     );
     return mid;
   });
+  // Joined on a member's invite and already paid (linked to an existing
+  // member): the inviter's reward is due now rather than at the next payment.
+  settleReferralFor(memberId);
   res.status(201).json({ lead: leadById(id), member_id: memberId });
 });
 
@@ -359,6 +371,10 @@ const SETTINGS_FIELDS = {
   trial_daily_cap: { type: 'int', min: 0, max: 500 },
   trial_booking_days: { type: 'int', min: 0, max: 30 },
   trial_followups: { type: 'boolean' },
+  referral_enabled: { type: 'boolean' },
+  referral_reward_type: { type: 'enum', values: REWARD_TYPES },
+  referral_reward_days: { type: 'int', min: 1, max: 365 },
+  referral_reward_credit: { type: 'number', min: 1, max: 100000 },
   noshow_template: TEMPLATE,
   visited_template: TEMPLATE,
   expiry_template: TEMPLATE,
@@ -433,6 +449,21 @@ trialRoutes.post('/settings/checkout', requireRole(...MANAGES_BILLING), async (r
 trialRoutes.post('/settings/verify', requireRole(...MANAGES_BILLING), (req, res) => {
   const { settled } = verifyReceptionistPayment({ slug: currentSlug(), body: req.body, now: today() });
   res.json(settingsPayload({ settled }));
+});
+
+/* ── Member referrals ────────────────────────────────────────────────── */
+
+/** Every friend a member invited, what each earned, and any store credit
+ * still to be used — ?reward=credit lists only that. */
+trialRoutes.get('/referrals', (req, res) => {
+  const reward = ['credit', 'held', 'applied', 'redeemed'].includes(req.query.reward) ? req.query.reward : null;
+  res.json({ items: deskReferrals({ rewardStatus: reward }) });
+});
+
+/** The desk took a member's referral credit off a purchase. */
+trialRoutes.post('/referrals/:id/redeem', requireRole(...DESK_WRITERS), (req, res) => {
+  redeemCredit(idParam(req), req.user?.id ?? null);
+  res.json({ items: deskReferrals() });
 });
 
 /** Who a phone number already is, before the desk files a walk-in: an

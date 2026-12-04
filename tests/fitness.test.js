@@ -1768,3 +1768,109 @@ describe('vertical gating', () => {
     }
   });
 });
+
+describe('workouts finished offline', () => {
+  // What the phone queues at Finish (public/js/workoutOutbox.js): the session's
+  // own id, and when it was finished.
+  const queued = (clientId, extra = {}) => ({
+    client_id: clientId,
+    workout_name: 'Basement push',
+    duration_seconds: 1200,
+    sets: [
+      { exercise_name: 'Incline Dumbbell Press', muscle_group: 'chest', set_type: 'normal', weight_kg: 30, reps: 10 },
+      { exercise_name: 'Incline Dumbbell Press', muscle_group: 'chest', set_type: 'normal', weight_kg: 32, reps: 8 },
+    ],
+    ...extra,
+  });
+  const historyCount = async () =>
+    (await call('GET', '/api/portal/workouts/logs', undefined, { token: memberToken })).body.stats.total_workouts;
+
+  it('logs a workout sent twice — a retry after a lost reply — only once', async () => {
+    const before = await historyCount();
+    const first = await call('POST', '/api/portal/workouts/logs', queued('retry-0001-abcd'), { token: memberToken });
+    assert.equal(first.status, 201);
+    assert.equal(first.body.log.client_id, 'retry-0001-abcd');
+    assert.equal(first.body.prs.length, 1, 'a first incline press is a record');
+
+    const again = await call('POST', '/api/portal/workouts/logs', queued('retry-0001-abcd'), { token: memberToken });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.duplicate, true);
+    assert.equal(again.body.log.id, first.body.log.id);
+    assert.equal(again.body.sets.length, 2);
+    // The replay still tells the phone what the session earned.
+    assert.deepEqual(
+      again.body.prs.map((pr) => [pr.exercise_name, pr.weight_kg, pr.reps]),
+      first.body.prs.map((pr) => [pr.exercise_name, pr.weight_kg, pr.reps]),
+    );
+    assert.equal(await historyCount(), before + 1);
+  });
+
+  it('keeps one log when two copies arrive at once (two tabs, two phones)', async () => {
+    const before = await historyCount();
+    const [a, b] = await Promise.all([
+      call('POST', '/api/portal/workouts/logs', queued('race-0002-abcd'), { token: memberToken }),
+      call('POST', '/api/portal/workouts/logs', queued('race-0002-abcd'), { token: memberToken }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 201]);
+    assert.equal(a.body.log.id, b.body.log.id);
+    assert.equal(await historyCount(), before + 1);
+  });
+
+  it('files a workout synced late under the day it was done', async () => {
+    const finished = new Date(Date.now() - 24 * 3600_000);
+    const res = await call(
+      'POST',
+      '/api/portal/workouts/logs',
+      queued('late-0003-abcd', { ended_at: finished.toISOString(), duration_seconds: 1800 }),
+      { token: memberToken },
+    );
+    assert.equal(res.status, 201);
+    assert.equal(res.body.log.log_date, addDays(today(), -1));
+    assert.equal(res.body.log.ended_at, finished.toISOString().slice(0, 19).replace('T', ' '));
+    assert.equal(
+      res.body.log.started_at,
+      new Date(finished.getTime() - 1800_000).toISOString().slice(0, 19).replace('T', ' '),
+    );
+  });
+
+  it('never puts a session in the future for a phone clock running fast', async () => {
+    const res = await call(
+      'POST',
+      '/api/portal/workouts/logs',
+      queued('fast-0004-abcd', { ended_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }),
+      { token: memberToken },
+    );
+    assert.equal(res.status, 201);
+    assert.equal(res.body.log.log_date, today());
+    assert.ok(Date.parse(`${res.body.log.ended_at.replace(' ', 'T')}Z`) <= Date.now());
+  });
+
+  it('refuses a malformed id, an unreadable time or a workout queued too long ago', async () => {
+    const badId = await call('POST', '/api/portal/workouts/logs', queued('no spaces allowed!'), { token: memberToken });
+    assert.equal(badId.status, 400);
+    assert.ok(badId.body.details.client_id);
+
+    const badTime = await call('POST', '/api/portal/workouts/logs', queued('time-0005-abcd', { ended_at: 'yesterday-ish' }), {
+      token: memberToken,
+    });
+    assert.equal(badTime.status, 400);
+    assert.ok(badTime.body.details.ended_at);
+
+    const stale = await call(
+      'POST',
+      '/api/portal/workouts/logs',
+      queued('stale-0006-abcd', { ended_at: new Date(Date.now() - 90 * 86_400_000).toISOString() }),
+      { token: memberToken },
+    );
+    assert.equal(stale.status, 400);
+    assert.ok(stale.body.details.ended_at);
+  });
+
+  it('still takes a finish from an app too old to send an id', async () => {
+    const before = await historyCount();
+    const { client_id: _ignored, ...legacy } = queued('unused-id');
+    assert.equal((await call('POST', '/api/portal/workouts/logs', legacy, { token: memberToken })).status, 201);
+    assert.equal((await call('POST', '/api/portal/workouts/logs', legacy, { token: memberToken })).status, 201);
+    assert.equal(await historyCount(), before + 2);
+  });
+});

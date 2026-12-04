@@ -836,6 +836,9 @@ export const api = {
   // A pay link from a WhatsApp reminder: no sign-in, the token is the credential.
   payLink: (token) => request('GET', `/pay/${encodeURIComponent(token)}`, undefined, { anonymous: true }),
   claimPayLink: (token, utr) => request('POST', `/pay/${encodeURIComponent(token)}/claim`, { utr }, { anonymous: true }),
+  // A member's invite link, opened by a friend (views/invite.js). Public.
+  invite: (code) => request('GET', `/invite/${encodeURIComponent(code)}`, undefined, { anonymous: true }),
+  claimInvite: (code, payload) => request('POST', `/invite/${encodeURIComponent(code)}/claim`, payload, { anonymous: true }),
 
   attendance: (params) => request('GET', `/attendance${query(params)}`),
   checkIn: (payload) => request('POST', '/attendance/check-in', payload),
@@ -880,6 +883,8 @@ export const api = {
   pauseTrialLeadAssistant: (id, paused) => request('POST', `/trials/leads/${id}/whatsapp/assistant`, { paused }),
   trialSettings: () => request('GET', '/trials/settings'),
   updateTrialSettings: (payload) => request('PATCH', '/trials/settings', payload),
+  trialReferrals: (params) => request('GET', `/trials/referrals${query(params)}`),
+  redeemTrialReferral: (id) => request('POST', `/trials/referrals/${id}/redeem`, {}),
   trialAssistantCheckout: (months) => request('POST', '/trials/settings/checkout', { months }),
   trialAssistantVerify: (payment) => request('POST', '/trials/settings/verify', payment),
 
@@ -1103,6 +1108,8 @@ export const api = {
     sessions: () => request('GET', '/portal/sessions', undefined, { member: true }),
     endSession: (id) => request('DELETE', `/portal/sessions/${encodeURIComponent(id)}`, undefined, { member: true }),
     endOtherSessions: () => request('POST', '/portal/sessions/sign-out-others', {}, { member: true }),
+    // Profile → Invite a friend: the member's invite link and their referrals.
+    referrals: () => request('GET', '/portal/referrals', undefined, { member: true }),
     // Profile → Delete account: { password, confirm: 'DELETE' }.
     deleteAccount: (payload) => request('POST', '/portal/account/delete', payload, { member: true }),
     // Device-side state mirrored to the account (see memberSync.js).

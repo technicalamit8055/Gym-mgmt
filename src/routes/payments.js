@@ -6,6 +6,7 @@ import { badRequest, forbidden, notFound } from '../errors.js';
 import { parse, today, toInt } from '../validate.js';
 import { generateReceiptPdf } from '../receiptPdf.js';
 import { getWhatsAppStatus, receiptMessage, sendWhatsAppMessage } from '../whatsapp.js';
+import { settleReferralFor } from '../referrals.js';
 
 export const paymentRoutes = Router();
 paymentRoutes.use(requireAuth);
@@ -88,6 +89,10 @@ paymentRoutes.post('/', requirePermission('fees'), (req, res) => {
     `INSERT INTO payments (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
     columns.map((c) => body[c]),
   );
+
+  // A referred friend's first payment toward their membership earns the
+  // member who invited them their reward (src/referrals.js).
+  if (body.subscription_id) settleReferralFor(body.member_id);
 
   const paymentRecord = get(`${PAYMENT_SELECT} WHERE pay.id = ?`, [info.lastInsertRowid]);
 

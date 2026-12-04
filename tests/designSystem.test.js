@@ -201,7 +201,7 @@ describe('design system: ratchets (lower these as debt is paid; never raise them
   const important = (d) => /!important/.test(d);
 
   const BASELINE = {
-    'public/css/app.css': { literalColour: 1083, pxFont: 755, important: 39 },
+    'public/css/app.css': { literalColour: 1066, pxFont: 745, important: 39 },
     'public/css/coaching.css': { literalColour: 142, pxFont: 53, important: 0 },
     'public/css/site.css': { literalColour: 144, pxFont: 37, important: 16 },
     // The search field's four !important resets beat app.css's global input chrome.

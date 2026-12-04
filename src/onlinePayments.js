@@ -5,6 +5,7 @@ import { all, get, getBusinessType, run, tenantStorage, tx } from './db.js';
 import { badRequest, conflict, notFound } from './errors.js';
 import { membershipPrice, sellMembership } from './memberships.js';
 import { notifyMember } from './notifications.js';
+import { settleReferralFor } from './referrals.js';
 import { alertPaymentClaim } from './staffAlerts.js';
 import { DEFAULT_TENANT_SLUG } from './config.js';
 import { tenantPublicUrl, tenantUrl } from './tenant.js';
@@ -379,6 +380,7 @@ export function confirmRequest(id, { userId = null } = {}) {
         note,
       ]);
       pid = Number(info.lastInsertRowid);
+      settleReferralFor(request.member_id);
     } else {
       ({ payment_id: pid } = collectPayment(request.fee_plan_id, {
         amount: request.amount,
