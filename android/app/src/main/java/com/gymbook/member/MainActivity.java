@@ -1,5 +1,7 @@
 package com.gymbook.member;
 
+import android.app.Activity;
+import android.content.pm.ActivityInfo;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebView;
@@ -21,6 +23,10 @@ public class MainActivity extends BridgeActivity {
         // Before super: the launch theme's splash (the app icon on black) is
         // handed to BrandSplash, which turns it into "GymVym × <gym>" for a
         // signed-in member whose gym has a logo.
+        // Phones stay upright; tablets and unfolded foldables turn freely.
+        // Not in the manifest: Play flags a fixed orientation there, and
+        // Android 16 ignores it on large screens anyway.
+        setRequestedOrientation(defaultOrientation(this));
         SplashScreen splash = SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
         BrandSplash.install(this, splash);
@@ -56,5 +62,12 @@ public class MainActivity extends BridgeActivity {
                 );
             }
         });
+    }
+
+    /** Portrait on a phone-sized screen (under 600dp across), else the device's own rotation. */
+    static int defaultOrientation(Activity activity) {
+        return activity.getResources().getConfiguration().smallestScreenWidthDp < 600
+            ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     }
 }

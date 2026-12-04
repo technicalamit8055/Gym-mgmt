@@ -8,7 +8,6 @@ import {
   confirmDialog,
   currencyInfo,
   date,
-  dateField,
   exerciseMedia,
   goBack,
   h,
@@ -56,6 +55,7 @@ import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreStat
 import { machinePage, openMachineScanner } from './portalMachine.js';
 import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
 import { openDietSetup, openNutritionSettings } from './portalNutrition.js';
+import { openWeighIn } from './portalWeighIn.js';
 import { buildNutritionInsights } from './portalInsights.js';
 import { celebrateRankUp, openRanksGuide, rankLine, rankMap, rankProgressBlock, ranksScreen } from './portalRanks.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
@@ -6623,42 +6623,6 @@ function supplyLine(supply) {
                 : 'Estimated for 70 kg — log your weight on the Diet tab for a closer number.',
             ),
             addBtn,
-          ),
-        });
-      }
-
-      function openWeightSheet({ latest, onSaved }) {
-        const unit = weightUnit.get();
-        const input = numberInput(latest ? toDisplayWeight(latest.weight_kg) : '', { step: 0.1, placeholder: unit });
-        const dateIn = dateField({ value: today(), class: 'portal-date', max: today() });
-        const saveBtn = h('button', { class: 'btn primary block', type: 'button' }, 'Save weigh-in');
-        saveBtn.addEventListener('click', async () => {
-          const value = Number(input.value);
-          if (!value) {
-            toast('Enter your weight', 'error');
-            return;
-          }
-          saveBtn.disabled = true;
-          try {
-            await api.portal.logWeight({ weight_kg: toKg(value), log_date: dateIn.value || today() });
-            closeModal();
-            sound.playSaved();
-            toast('Weigh-in saved');
-            await onSaved();
-          } catch (err) {
-            toast(err.message || 'Could not save that', 'error');
-            saveBtn.disabled = false;
-          }
-        });
-
-        openModal({
-          title: 'Log weight',
-          body: h(
-            'div',
-            { class: 'portal-nutri' },
-            h('div', { class: 'portal-nutri-grid' }, nutriField(`Weight (${unit})`, input), nutriField('Date', dateIn)),
-            h('small', { class: 'portal-nutri-hint' }, 'Weigh in at the same time of day — first thing in the morning is most consistent. A second weigh-in on the same day replaces the first.'),
-            saveBtn,
           ),
         });
       }
@@ -13673,7 +13637,7 @@ function supplyLine(supply) {
                   : h('div', { class: 'portal-ex-empty' }, 'Log another weigh-in to start your trend line.'),
                 h(
                   'button',
-                  { class: 'portal-add-food', type: 'button', onclick: fromSheet(() => openWeightSheet({ latest: latestWeight, onSaved: reload })) },
+                  { class: 'portal-add-food', type: 'button', onclick: fromSheet(() => openWeighIn({ weights, onSaved: reload })) },
                   h('span', { class: 'portal-add-ico' }, renderIcon('plus', { size: 13, stroke: 2.4 })),
                   'Log weight',
                 ),
@@ -13729,7 +13693,7 @@ function supplyLine(supply) {
                   value: latestWeight ? weightLabel(latestWeight.weight_kg) : 'Not logged',
                   note: weightChange !== null ? signed(weightChange) : latestWeight ? shortDate(latestWeight.log_date) : 'Tap to log',
                   // Nothing to chart yet: straight to the weigh-in.
-                  onclick: latestWeight ? openWeightTrend : () => openWeightSheet({ latest: null, onSaved: reload }),
+                  onclick: latestWeight ? openWeightTrend : () => openWeighIn({ weights, onSaved: reload }),
                 })
                 : null,
               targetsTile,

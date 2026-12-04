@@ -68,8 +68,16 @@ android {
             // Unsigned without a key, which Play refuses: android:bundle
             // checks for one before it builds.
             if (releaseStoreFile) signingConfig signingConfigs.release
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8: shrinks, optimizes and obfuscates the release DEX (Play
+            // Console flags an unminified app as "DEX code optimization: Low").
+            // Capacitor's consumer rules keep @CapacitorPlugin classes and
+            // their @PluginMethod methods, which the bridge calls by name.
+            minifyEnabled true
+            shrinkResources true
+            // Native debug symbols for the bundled third-party .so libraries,
+            // so Play Console can name functions in native crashes and ANRs.
+            ndk { debugSymbolLevel 'SYMBOL_TABLE' }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     // Two store apps from one web bundle. GymVym serves every business on the

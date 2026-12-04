@@ -218,7 +218,7 @@ const RULER_TICK = 10;
  * flinging; it settles on the nearest tick once it stops. Arrow keys, the
  * mouse wheel and a mouse drag work too, for the desktop browser.
  */
-function ruler({ min, max, step, value, major, mid = 0, labelEvery = major, label = String, onChange }) {
+export function ruler({ min, max, step, value, major, mid = 0, labelEvery = major, label = String, onChange }) {
   const count = Math.round((max - min) / step);
   const decimals = (String(step).split('.')[1] || '').length;
   const valueAt = (i) => Number((min + i * step).toFixed(decimals));

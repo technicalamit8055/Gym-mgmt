@@ -147,9 +147,12 @@
    *   stat    session totals: duration, volume, sets
    *   done    a logged set's figures, once ticked
    *   streak  the count that rolls up on the door's streak screen
+   *   scale   the body weight on the weigh-in sheet, rolling like a scale
    */
   --num-size-streak: 96px;
   --num-weight-streak: 900;
+  --num-size-scale: 56px;
+  --num-weight-scale: 800;
   --num-size-timer: 26px;
   --num-size-input: var(--text-lead);
   --num-size-stat: 17px;
@@ -385,6 +388,7 @@ body[data-vertical='gym'][data-theme='steel'] {
   --num-weight-input: 700;
   --num-weight-stat: 700;
   --num-weight-done: 800;
+  --num-weight-scale: 900;
   --num-tracking: -0.02em;
   --num-accent: var(--brand-ink);
   --sheet-glow: transparent;
@@ -51673,7 +51677,8 @@ body.is-scrolled .topbar {
  * ========================================================================= */
 
 .ds-flow,
-.ds-settings {
+.ds-settings,
+.wi {
   --ds-card: var(--surface);
   --ds-line: color-mix(in srgb, var(--text) 10%, var(--border));
   --ds-tick: color-mix(in srgb, var(--text) 22%, transparent);
@@ -52192,6 +52197,297 @@ body.ds-flow-open {
   background: var(--ds-card);
   color: var(--text);
   box-shadow: 0 2px 8px -3px rgba(0, 0, 0, 0.25);
+}
+
+/* ── Weigh-in sheet (js/views/portalWeighIn.js) ──
+   The tape and −/+ buttons are the diet setup's; the readout rolls its digits
+   like a scale, and the trend's live point follows the tape. */
+.modal.wi-sheet {
+  width: min(460px, 100%);
+}
+
+/* The tape's track is thousands of px wide; without containment it would
+   widen the modal backdrop's grid column and push the sheet off screen. */
+.wi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  contain: inline-size;
+}
+
+.wi-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.wi-value {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.wi-number {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.wi-figure {
+  display: inline-flex;
+  font-size: var(--num-size-scale);
+  font-weight: var(--num-weight-scale);
+  line-height: 1.1;
+  letter-spacing: var(--num-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--num-accent);
+}
+
+.wi-slot {
+  display: inline-block;
+  height: 1.1em;
+  overflow: hidden;
+}
+
+.wi-strip {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--d, 0) * -10%));
+  transition: transform 0.42s var(--ease);
+}
+
+.wi-strip > span {
+  height: 1.1em;
+}
+
+.wi-unit {
+  font-size: var(--text-title-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The change since the last weigh-in: green towards the goal, amber away. */
+.wi-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 26px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  transition: color 0.2s var(--ease), background-color 0.2s var(--ease);
+}
+
+.wi-delta[data-tone='good'] {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+
+.wi-delta[data-tone='off'] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+
+.wi-arrow {
+  display: inline-flex;
+  transition: transform 0.28s var(--ease), opacity 0.2s var(--ease);
+}
+
+.wi-delta[data-dir='down'] .wi-arrow {
+  transform: rotate(180deg);
+}
+
+.wi-delta[data-dir='flat'] .wi-arrow {
+  width: 0;
+  opacity: 0;
+  transform: rotate(90deg);
+}
+
+/* Recent weigh-ins, with this one as the live point. */
+.wi-trend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+  border: 1px solid var(--ds-line);
+  border-radius: var(--radius);
+  background: var(--ds-card);
+}
+
+.wi-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.wi-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 55%, transparent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: wi-draw 0.7s var(--ease) 0.1s forwards;
+}
+
+.wi-dot {
+  fill: var(--ds-card);
+  stroke: color-mix(in srgb, var(--text) 55%, transparent);
+  stroke-width: 2;
+  opacity: 0;
+  animation: wi-dot 0.2s var(--ease) forwards;
+  animation-delay: calc(0.1s + var(--i, 0) * 0.06s);
+}
+
+/* --brand-ink, not --brand: a light accent (Dark Steel's lime) vanishes on a light sheet. */
+.wi-link {
+  fill: none;
+  stroke: var(--brand-ink);
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+}
+
+.wi-ghost {
+  fill: var(--brand-ink);
+  stroke: var(--ds-card);
+  stroke-width: 3;
+}
+
+.wi-goal {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.wi-goal-text {
+  fill: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+
+.wi-trend-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--text-label);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes wi-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wi-dot {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Today / Yesterday / Earlier: a thumb slides under the chosen day. */
+.wi-days {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border: 1px solid var(--ds-line);
+  border-radius: var(--btn-radius);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.wi-days-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border: 1px solid var(--ds-line);
+  border-radius: calc(var(--btn-radius) - 3px);
+  background: var(--ds-card);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(calc(var(--at, 0) * 100%));
+  transition: transform 0.28s var(--ease);
+}
+
+.wi-day {
+  position: relative;
+  min-height: var(--control-h);
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--muted);
+  transition: color 0.2s var(--ease);
+}
+
+.wi-day[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.wi-date {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.wi-date[hidden] {
+  display: none;
+}
+
+.wi-note {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.wi-save {
+  gap: var(--space-sm);
+}
+
+/* Saved: the tick draws itself before the sheet closes. */
+.wi-save.is-done svg path,
+.wi-save.is-done svg polyline {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: wi-draw 0.4s var(--ease) forwards;
+}
+
+.wi-save.is-done:disabled {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wi-strip,
+  .wi-arrow,
+  .wi-days-thumb {
+    transition: none;
+  }
+
+  .wi-line,
+  .wi-dot,
+  .wi-save.is-done svg path,
+  .wi-save.is-done svg polyline {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
 }
 
 /* ── Birthday wheels ── */

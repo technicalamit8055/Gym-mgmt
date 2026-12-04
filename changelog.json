@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "8d3194ec5740",
+      "date": "2026-12-05T00:52:31+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add weigh-in view, nutrition and portal updates, Android orientation changes"
+    },
+    {
       "key": "38a08a8dfa56",
       "date": "2026-12-04T22:44:23+05:30",
       "type": "improved",
