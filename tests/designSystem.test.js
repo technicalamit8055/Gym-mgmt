@@ -119,6 +119,31 @@ describe('design system: every palette passes WCAG 2.2 AA contrast', () => {
     }
   }
 
+  // Rank tiers are fixed roles (one colour in every preset), so each has to
+  // read as text on every palette's surfaces and on its own 16% chip.
+  const TIERS = ['silver', 'gold', 'platinum', 'emerald', 'diamond', 'master', 'grandmaster', 'radiant'];
+  it('rank-tier colours pass 4.5:1 on every palette, both modes', () => {
+    const failed = [];
+    for (const vertical of Object.keys(VERTICALS)) {
+      for (const theme of VERTICALS[vertical].themes) {
+        for (const mode of ['dark', 'light']) {
+          const p = palette(vertical, theme, mode);
+          for (const tier of TIERS) {
+            const c = p.get(`--tier-${tier}`);
+            assert.match(c || '', /^#[0-9a-f]{6}$/i, `--tier-${tier} (${mode}) should be a hex colour`);
+            for (const s of [p.get('--surface'), p.get('--surface-2')]) {
+              for (const [where, bg] of [['surface', s], ['chip', over(c, 0.16, s)]]) {
+                const r = contrast(c, bg);
+                if (r < 4.5) failed.push(`${vertical}/${theme}/${mode} ${tier} on ${where} ${s}: ${r}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    assert.deepEqual(failed, []);
+  });
+
   it('every theme has its own --on-brand label colour', () => {
     for (const vertical of Object.keys(VERTICALS)) {
       const f = vertical === 'coaching' ? 'public/css/coaching.css' : 'public/css/app.css';
@@ -201,7 +226,7 @@ describe('design system: ratchets (lower these as debt is paid; never raise them
   const important = (d) => /!important/.test(d);
 
   const BASELINE = {
-    'public/css/app.css': { literalColour: 1066, pxFont: 745, important: 39 },
+    'public/css/app.css': { literalColour: 1060, pxFont: 743, important: 39 },
     'public/css/coaching.css': { literalColour: 142, pxFont: 53, important: 0 },
     'public/css/site.css': { literalColour: 144, pxFont: 37, important: 16 },
     // The search field's four !important resets beat app.css's global input chrome.

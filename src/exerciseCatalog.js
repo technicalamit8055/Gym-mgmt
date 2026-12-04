@@ -7,7 +7,7 @@ import { config } from './config.js';
 import { tenantStorage } from './db.js';
 import { badRequest, conflict, notFound } from './errors.js';
 import { EQUIPMENT_TYPES, MUSCLE_GROUPS, muscleGroupOf, muscleLabel } from './fitness.js';
-import { EXERCISES } from './fitnessSeed.js';
+import { EXERCISES, SECONDARY_MUSCLES } from './fitnessSeed.js';
 import { getRegistryDb } from './tenants.js';
 
 /**
@@ -138,12 +138,13 @@ function db() {
   const seeded = handle.prepare("SELECT value FROM platform_meta WHERE key = 'catalog_seeded'").get();
   if (!seeded) {
     const insert = handle.prepare(
-      'INSERT OR IGNORE INTO catalog_exercises (name, muscle_group, equipment) VALUES (?, ?, ?)',
+      'INSERT OR IGNORE INTO catalog_exercises (name, muscle_group, secondary_muscles, equipment) VALUES (?, ?, ?, ?)',
     );
-    for (const [name, group, equipment] of EXERCISES) insert.run(name, group, equipment);
+    for (const [name, group, equipment] of EXERCISES) insert.run(name, group, JSON.stringify(SECONDARY_MUSCLES[name] ?? []), equipment);
     handle.prepare("INSERT INTO platform_meta (key, value) VALUES ('catalog_seeded', '1')").run();
   }
   remapLegacyMuscles(handle);
+  backfillSecondaryMuscles(handle);
 
   initialised.add(handle);
   return handle;
@@ -161,6 +162,17 @@ function remapLegacyMuscles(handle) {
     update.run(primary, JSON.stringify(secondary), row.id);
   }
   handle.prepare("INSERT INTO platform_meta (key, value) VALUES ('muscles_v2', '1')").run();
+}
+
+/** Gives the starter exercises their assisting muscles on a catalogue seeded
+ * before they were listed (muscle ranks award those muscles half points).
+ * Only an exercise that still has none is touched, so an operator's own list
+ * is never overwritten; once, on a marker, like the seed. */
+function backfillSecondaryMuscles(handle) {
+  if (handle.prepare("SELECT value FROM platform_meta WHERE key = 'secondary_v1'").get()) return;
+  const update = handle.prepare("UPDATE catalog_exercises SET secondary_muscles = ? WHERE name = ? AND secondary_muscles = '[]'");
+  for (const [name, muscles] of Object.entries(SECONDARY_MUSCLES)) update.run(JSON.stringify(muscles), name);
+  handle.prepare("INSERT INTO platform_meta (key, value) VALUES ('secondary_v1', '1')").run();
 }
 
 const asArray = (text) => {

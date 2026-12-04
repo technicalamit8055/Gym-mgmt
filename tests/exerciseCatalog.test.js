@@ -109,7 +109,9 @@ describe('catalogue access', () => {
     assert.equal(res.status, 200);
     assert.ok(res.body.total >= 60);
     assert.ok(res.body.items.find((e) => e.name === 'Deadlift'));
-    assert.deepEqual(res.body.items[0].secondary_muscles, []);
+    const bench = res.body.items.find((e) => e.name === 'Barbell Bench Press');
+    assert.deepEqual(bench.secondary_muscles, ['triceps', 'shoulders'], 'starter exercises come with their assisting muscles');
+    assert.deepEqual(res.body.items.find((e) => e.name === 'Cable Crunch').secondary_muscles, []);
     assert.equal(res.body.items[0].media_url, null);
   });
 });

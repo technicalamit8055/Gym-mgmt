@@ -26,6 +26,7 @@ These stay the same in every preset, so a meaning learned once never moves. They
 - The verified-food tick (`--verified`), the store tab bar's blue (`.portal-tabbar.is-store`).
 - The Plans page's blue header action and plan-form dialog (`.pl-new`, `.pf-modal`, `.pf-form`, `.cl-page-btn.active`), and the Classes page's orange "New class" (`.cl-new`).
 - The landing, operator console and coach-chat surfaces, which carry their own palettes.
+- Rank tiers: `--tier-silver` … `--tier-radiant` (Silver, Gold, Platinum, Emerald, Diamond, Master, Grandmaster, Radiant), a bright set in dark mode and a deep set in light mode, each 4.5:1 on every preset's surfaces and its own 16% chip (`.rank-chip[data-tier]`).
 
 A fixed role still has to pass contrast: in light mode its text is deepened (`color-mix(in srgb, <tone> 55–60%, #000)`).
 

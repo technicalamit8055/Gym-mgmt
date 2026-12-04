@@ -1148,6 +1148,7 @@ export const api = {
     machine: (id) => request('GET', `/portal/machines/${id}`, undefined, { member: true }),
     reportMachineIssue: (id, payload) => request('POST', `/portal/machines/${id}/issues`, payload, { member: true }),
     workoutStats: (range) => request('GET', `/portal/workouts/stats${query({ range })}`, undefined, { member: true }),
+    workoutRanks: () => request('GET', '/portal/workouts/ranks', undefined, { member: true }),
     mainExercises: () => request('GET', '/portal/workouts/stats/exercises', undefined, { member: true }),
     monthlyReport: (month) => request('GET', `/portal/workouts/stats/monthly${query({ month })}`, undefined, { member: true }),
     leaderboardSettings: () => request('GET', '/portal/leaderboard/settings', undefined, { member: true }),

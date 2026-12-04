@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "5f93d918e95a",
+      "date": "2026-12-04T16:58:17+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add muscle ranks: engine, ranks screen, rank-up celebration, tier emblems, Dark Steel theme, art-requests skill"
+    },
+    {
       "key": "cd9ad38506fa",
       "date": "2026-12-04T14:52:40+05:30",
       "type": "new",

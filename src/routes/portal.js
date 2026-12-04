@@ -145,6 +145,8 @@ import {
 } from '../monetization.js';
 import { portalNavBadges } from '../navBadges.js';
 import { mainExercises, monthlyReport, workoutStatistics } from '../workoutStats.js';
+import { muscleRankSummary } from '../muscleRanks.js';
+import { rankChanges } from '../muscleRankEngine.js';
 import { exportMeasurementsCsv, exportWorkoutsCsv, importHevyCsv, transferSummary } from '../hevy.js';
 import { verifyPaymentSignature } from '../razorpay.js';
 import {
@@ -1608,6 +1610,11 @@ portalRoutes.post('/workouts/logs', requireMemberAuth, requireModule('fitness'),
     intensity: nutritionProfile(req.member.id).training_intensity,
   });
 
+  // The ranks either side of this workout, for the finish screen's rank-up.
+  // A celebration is never worth a lost workout, so a failure here only
+  // leaves it out.
+  const ranksBefore = safeRanks(req.member.id);
+
   const result = tx(() => {
     const logId = run(
       `INSERT INTO workout_logs
@@ -1644,8 +1651,28 @@ portalRoutes.post('/workouts/logs', requireMemberAuth, requireModule('fitness'),
     sets: all('SELECT * FROM workout_log_sets WHERE log_id = ? ORDER BY sort_order, id', [result.logId]),
     prs: result.prs,
     summary: totals,
+    ranks: ranksBefore ? diffRanks(ranksBefore, safeRanks(req.member.id)) : null,
   });
 });
+
+function safeRanks(memberId) {
+  try {
+    return muscleRankSummary(memberId);
+  } catch (err) {
+    console.error('[ranks] could not rank member', memberId, err);
+    return null;
+  }
+}
+
+function diffRanks(before, after) {
+  if (!after) return null;
+  try {
+    return rankChanges(before, after);
+  } catch (err) {
+    console.error('[ranks] could not compare ranks', err);
+    return null;
+  }
+}
 
 portalRoutes.get('/workouts/logs', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   const limit = Math.min(toInt(req.query.limit, 30), 200);
@@ -1797,6 +1824,12 @@ portalRoutes.get('/workouts/stats', requireMemberAuth, requireModule('fitness'),
     ...workoutStatistics(req.member.id, { range: String(req.query.range ?? 'week') }),
     leaderboard_enabled: leaderboardConfig().enabled,
   });
+});
+
+/** Muscle ranks: points per working set, a rank per muscle, per pillar and
+ * overall, with decay and the comeback boost (see src/muscleRankEngine.js). */
+portalRoutes.get('/workouts/ranks', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
+  res.json(muscleRankSummary(req.member.id));
 });
 
 portalRoutes.get('/workouts/stats/exercises', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {

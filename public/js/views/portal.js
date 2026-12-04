@@ -57,6 +57,7 @@ import { machinePage, openMachineScanner } from './portalMachine.js';
 import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
 import { openDietSetup, openNutritionSettings } from './portalNutrition.js';
 import { buildNutritionInsights } from './portalInsights.js';
+import { celebrateRankUp, openRanksGuide, rankProgressBlock, ranksCard, ranksScreen } from './portalRanks.js';
 import { canInstall, installPrimerDue, isIos, onInstallChange, promptInstall, snoozeInstallPrimer } from '../pwa.js';
 import * as push from '../push.js';
 import * as sound from '../sound.js';
@@ -8950,11 +8951,23 @@ function supplyLine(supply) {
               distance_duration: () => [distanceInput(), timeInput],
             }[type]();
 
-            // The suggestion chip, on the next working set only — one number to
-            // look at, not one per row. When the boxes already hold it (a set that
-            // inherited the last one's load, or a tapped chip) it stays as "On
-            // target", so a prefilled row still says the numbers are the right ones.
-            let suggestNode = null;
+            // The row's lane: one line under the row, on the table's own columns.
+            // An estimated max that beats last time sits under PREVIOUS (what it
+            // beat); the next-set suggestion is a dashed "ghost" of the input
+            // boxes, each number under the box it would fill, with its reason
+            // under RPE. Only the next working set gets a suggestion. When the
+            // boxes already hold it, the ghost gives way to a quiet "On target".
+            const laneParts = [];
+            if (oneRm > 0 && beatsPrevious) {
+              laneParts.push(
+                h(
+                  'span',
+                  { class: 'portal-set-lane-1rm', title: 'Estimated one-rep max — beats last session' },
+                  h('strong', {}, weightLabel(oneRm)),
+                  h('span', { class: 'portal-set-lane-cap' }, renderIcon('trendUp', { size: 12, stroke: 2.4 }), '1RM'),
+                ),
+              );
+            }
             if (!set.completed && index === suggestionIndex(exercise)) {
               const suggestion = suggestionFor(exercise);
               const alreadyIn =
@@ -8962,44 +8975,53 @@ function supplyLine(supply) {
                 Number(set.reps) === suggestion.reps &&
                 (type !== 'weight_reps' || Math.abs((Number(set.weight_kg) || 0) - suggestion.weight_kg) < 0.05);
               if (suggestion) {
-                const numbers = type === 'weight_reps' ? `${weightLabel(suggestion.weight_kg)} × ${suggestion.reps}` : `${suggestion.reps} reps`;
-                suggestNode = h(
-                  'div',
-                  { class: `portal-set-suggest${alreadyIn ? ' is-match' : ''}` },
+                const spoken =
+                  type === 'weight_reps' ? `${weightLabel(suggestion.weight_kg)} for ${suggestion.reps} reps` : `${suggestion.reps} reps`;
+                if (!laneParts.length && !alreadyIn) {
+                  laneParts.push(h('span', { class: 'portal-set-lane-cap is-try' }, 'Try'));
+                }
+                laneParts.push(
                   alreadyIn
                     ? h(
                       'span',
-                      { class: 'portal-set-suggest-use', title: 'These are the suggested numbers' },
-                      renderIcon('check', { size: 13, stroke: 2.4 }),
-                      h('span', { class: 'portal-set-suggest-label' }, 'On target'),
-                      h('strong', {}, numbers),
+                      { class: 'portal-set-lane-match', title: 'These are the suggested numbers' },
+                      renderIcon('check', { size: 13, stroke: 2.6 }),
+                      'On target',
                     )
                     : h(
                       'button',
                       {
-                        class: 'portal-set-suggest-use',
+                        class: 'portal-set-ghost',
                         type: 'button',
                         title: 'Fill in the suggested set',
+                        'aria-label': `Use suggested set: ${spoken}`,
                         onclick: () => fillSet(exercise, suggestion),
                       },
-                      renderIcon('sparkle', { size: 13, stroke: 2 }),
-                      h('span', { class: 'portal-set-suggest-label' }, 'Try'),
-                      h('strong', {}, numbers),
+                      type === 'weight_reps'
+                        ? h(
+                          'span',
+                          { class: 'portal-set-ghost-cell' },
+                          h('strong', {}, String(toDisplayWeight(suggestion.weight_kg))),
+                          h('small', {}, weightUnit.get()),
+                        )
+                        : null,
+                      h('span', { class: 'portal-set-ghost-cell' }, h('strong', {}, String(suggestion.reps)), h('small', {}, 'reps')),
                     ),
                   h(
                     'button',
                     {
-                      class: 'portal-set-suggest-why',
+                      class: 'portal-set-lane-why',
                       type: 'button',
                       title: 'Why this suggestion?',
                       'aria-label': 'Why this suggestion?',
                       onclick: () => openSuggestionWhy(exercise, suggestion),
                     },
-                    '?',
+                    renderIcon('info', { size: 17, stroke: 2 }),
                   ),
                 );
               }
             }
+            const laneNode = laneParts.length ? h('div', { class: 'portal-set-lane' }, ...laneParts) : null;
 
             const row = h(
               'div',
@@ -9026,21 +9048,9 @@ function supplyLine(supply) {
               ...inputs,
               counted ? rpeCell : null,
               check,
-              // Only a set that beats last time earns the line: an estimate on every
+              // Only a set that beats last time earns a 1RM: an estimate on every
               // row is noise between the numbers the member is actually typing.
-              oneRm > 0 && beatsPrevious
-                ? h(
-                  'div',
-                  {
-                    class: `portal-set-1rm${beatsPrevious ? ' beats' : ''}`,
-                    title: beatsPrevious ? 'Estimated one-rep max — beats last session' : 'Estimated one-rep max',
-                  },
-                  beatsPrevious ? renderIcon('trophy', { size: 11, stroke: 2.2 }) : null,
-                  h('span', { class: 'portal-set-1rm-label' }, 'Est. 1RM'),
-                  h('strong', {}, weightLabel(oneRm)),
-                )
-                : null,
-              suggestNode,
+              laneNode,
             );
 
             // Like Hevy, swiping a set left reveals Delete; a long swipe deletes it
@@ -9916,8 +9926,14 @@ function supplyLine(supply) {
             }
 
             reportWorkoutEnded();
-            sound.playWorkoutComplete(Boolean(res?.prs?.length));
-            openSummary(res ?? offlineSummary(payload));
+            // A rank-up gets its own moment first (with its own sound), then the
+            // summary. A workout still queued on the phone has no ranks yet.
+            if (res?.ranks?.celebrate) {
+              celebrateRankUp(res.ranks).then(() => openSummary(res));
+            } else {
+              sound.playWorkoutComplete(Boolean(res?.prs?.length));
+              openSummary(res ?? offlineSummary(payload));
+            }
             await onFinish();
           }
 
@@ -10004,6 +10020,7 @@ function supplyLine(supply) {
                     summaryTicks(),
                   )
                   : null,
+                rankProgressBlock(res.ranks),
                 res.prs.length
                   ? h(
                     'div',
@@ -11352,15 +11369,17 @@ function supplyLine(supply) {
             return openPlanEditor(planDraft.plan_id ? { id: planDraft.plan_id } : null, { restored: planDraft.draft });
           }
 
-          let current, history, prs, routines, weekStats;
+          let current, history, prs, routines, weekStats, ranks;
           try {
-            [current, history, prs, routines, weekStats] = await Promise.all([
+            [current, history, prs, routines, weekStats, ranks] = await Promise.all([
               api.portal.currentWorkout(),
               api.portal.workoutLogs({ limit: 200 }),
               api.portal.personalRecords(),
               api.portal.routines(),
               // Only feeds the muscle map, so the tab still opens without it.
               api.portal.workoutStats('week').catch(() => null),
+              // Only feeds the ranks card, likewise.
+              api.portal.workoutRanks().catch(() => null),
             ]);
           } catch (err) {
             // The signal went between the status check and here.
@@ -11502,6 +11521,7 @@ function supplyLine(supply) {
 
           if (logs.length) {
             body.append(progressCard({ logs, lifetime: history.stats, records: prs.items.length, fmt, onMore: openStatistics }));
+            if (ranks) body.append(ranksCard({ ranks, onOpen: openRanks }));
             if (weekStats) {
               body.append(
                 musclesCard({
@@ -11644,6 +11664,31 @@ function supplyLine(supply) {
           }
         }
 
+        /** Muscle ranks (views/portalRanks.js). The guide reads the rules from
+         * the last load, so the header button waits for one. */
+        function openRanks() {
+          let loaded = null;
+          const guide = h(
+            'button',
+            {
+              class: 'portal-screen-action',
+              type: 'button',
+              'aria-label': 'How ranks work',
+              onclick: () => loaded && openRanksGuide(loaded),
+            },
+            renderIcon('info', { size: 20 }),
+          );
+          openScreen({
+            title: 'Muscle ranks',
+            action: guide,
+            render: () =>
+              statsRender(async () => {
+                loaded = await api.portal.workoutRanks();
+                return ranksScreen(loaded);
+              }),
+          });
+        }
+
         function openStatistics() {
           openScreen({
             title: 'Statistics',
@@ -11732,6 +11777,7 @@ function supplyLine(supply) {
               row('target', 'purple', 'Muscle distribution (Chart)', 'Compare your current and previous muscle distributions.', openMuscleChart),
               row('muscleArm', 'blue', 'Muscle distribution (Body)', 'Heat map of muscles worked.', openMuscleHeatmap),
               row('dumbbell', 'green', 'Main exercises', 'List of exercises you do most often.', openMainExercises),
+              row('crown', 'purple', 'Muscle ranks', 'Rank for every muscle, pillar and your overall athlete rank.', openRanks),
               stats.leaderboard_enabled
                 ? row('trophy', 'orange', 'Leaderboard exercises', 'List of the leaderboard-eligible exercises.', openLeaderboardHub)
                 : null,

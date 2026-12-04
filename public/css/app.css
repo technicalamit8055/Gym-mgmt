@@ -137,6 +137,41 @@
   --space-2xl: 32px;
   --space-3xl: 48px;
 
+  /*
+   * Workout numbers: the figures read mid-set, at arm's length, often with a
+   * sweaty thumb hovering. One role per kind of number so a preset can make
+   * them heavier or larger without restyling each screen. The defaults are
+   * the sizes these screens always had; the Dark Steel preset tunes them up.
+   *   timer   the rest countdown (the one number that must read from a bench)
+   *   input   weight and reps typed into a set row
+   *   stat    session totals: duration, volume, sets
+   *   done    a logged set's figures, once ticked
+   */
+  --num-size-timer: 26px;
+  --num-size-input: var(--text-lead);
+  --num-size-stat: 17px;
+  --num-weight-timer: 800;
+  --num-weight-input: 600;
+  --num-weight-stat: 500;
+  --num-weight-done: 650;
+  --num-tracking: 0;
+
+  /*
+   * Rank tiers, lowest to highest. Fixed roles like the check-in colours: a
+   * tier means the same colour in every preset, so members learn it once.
+   * The dark-mode set is light enough for 4.5:1 as text on any preset's
+   * --surface-2 and on its own 16% chip; light mode swaps in a deep set (see
+   * "light mode" below). tests/designSystem.test.js checks both.
+   */
+  --tier-silver: #c4ccd6;
+  --tier-gold: #f3c64f;
+  --tier-platinum: #8fe0dc;
+  --tier-emerald: #41d99a;
+  --tier-diamond: #85c6ff;
+  --tier-master: #cfaeff;
+  --tier-grandmaster: #ff9494;
+  --tier-radiant: #ffa3da;
+
   /* Label colour on a brand fill. Each preset sets its own, because "readable
      on this brand colour" is not a function of the colour alone. */
   --on-brand: #1a1005;
@@ -320,6 +355,42 @@ body[data-vertical='gym'][data-theme='gold'] {
   --muted: #bfa57a;
 }
 
+/* Preset 6: Dark Steel. Low glare for a dim gym floor: untinted charcoal
+   surfaces stepped a shade apart, crisp borders doing the work shadows do
+   elsewhere, off-white text, and one signal accent kept for what is live
+   (the primary action, timers, key numbers). The modal glow and backdrop
+   wash are switched off, and overlays become frosted sheets. */
+body[data-vertical='gym'][data-theme='steel'] {
+  --on-brand: #131a00;
+  --brand: #c6f432;
+  --brand-soft: rgba(198, 244, 50, 0.12);
+  --brand-glow: rgba(198, 244, 50, 0.06);
+  --bg: #0b0c0e;
+  --bg-alt: #101215;
+  --surface: #141619;
+  --surface-2: #1b1e22;
+  --border: #2b2f35;
+  --text: #e6e8eb;
+  --muted: #9299a3;
+  --hairline: rgba(255, 255, 255, 0.05);
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.45), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 20px 44px -20px rgba(0, 0, 0, 0.7);
+  --num-size-timer: var(--text-display-sm);
+  --num-size-input: var(--text-title-sm);
+  --num-size-stat: var(--text-title-sm);
+  --num-weight-input: 700;
+  --num-weight-stat: 700;
+  --num-weight-done: 800;
+  --num-tracking: -0.02em;
+  --num-accent: var(--brand-ink);
+  --sheet-glow: transparent;
+  --backdrop-glow: transparent;
+  --sheet-surface: color-mix(in srgb, var(--surface) 84%, transparent);
+  --sheet-blur: blur(24px) saturate(1.1);
+  --sheet-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 24px 48px -24px rgba(0, 0, 0, 0.7), inset 0 1px 0 var(--hairline);
+}
+
 /* The member app's dark mode is true black, whatever the gym's preset: the
    presets above tint every surface with the brand hue (Ultramarine reads as
    navy), which looks washed out on a phone. Only the accent keeps the gym's
@@ -333,6 +404,19 @@ body[data-app='member'][data-mode='dark'][data-vertical] {
   --text: #f5f5f5;
   --muted: #a3a3a3;
   --hairline: rgba(255, 255, 255, 0.06);
+}
+
+/* Dark Steel's surfaces are already untinted, and they are the preset: keep
+   them in the member app rather than the true-black set above. */
+body[data-app='member'][data-mode='dark'][data-vertical='gym'][data-theme='steel'] {
+  --bg: #0b0c0e;
+  --bg-alt: #101215;
+  --surface: #141619;
+  --surface-2: #1b1e22;
+  --border: #2b2f35;
+  --text: #e6e8eb;
+  --muted: #9299a3;
+  --hairline: rgba(255, 255, 255, 0.05);
 }
 
 body[data-app='member'][data-mode='dark'][data-vertical] .portal-app {
@@ -351,12 +435,817 @@ body[data-app='member'][data-mode='dark'][data-vertical] .portal-app {
  *   --focus      keyboard focus colour: 3:1 against every surface.
  *   --ring       the same focus as a box-shadow, for fields whose focus
  *                follows the border; everything else uses outline.
+ *   --num-accent colour of the key live number (the rest countdown): plain
+ *                text by default; Dark Steel spends its accent here.
+ *   --sheet-*    dialogs and bottom sheets: the brand wash inside the
+ *                sheet, its fill, a frost behind it, and its shadow.
+ *   --backdrop-glow  the brand wash on the dimmed page under a sheet.
  */
 body,
 [data-brand] {
   --brand-ink: var(--brand);
   --focus: var(--brand-ink);
   --ring: 0 0 0 var(--focus-width) var(--focus);
+  --num-accent: var(--text);
+  --sheet-glow: color-mix(in srgb, var(--brand) 13%, transparent);
+  --backdrop-glow: color-mix(in srgb, var(--brand) 16%, transparent);
+  --sheet-surface: var(--surface);
+  --sheet-blur: none;
+  --sheet-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.35),
+    0 40px 90px -20px rgba(0, 0, 0, 0.7),
+    0 12px 32px -12px color-mix(in srgb, var(--brand) 30%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent);
+}
+
+/* Rank-tier chip: <span class="rank-chip" data-tier="gold">Gold</span>. The
+   tier colour is the text and a 16% tint of it the fill, the pairing the
+   tier tokens are tuned for. */
+.rank-chip {
+  --tier: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  height: 24px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--btn-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--tier) 35%, transparent);
+  background: color-mix(in srgb, var(--tier) 16%, transparent);
+  color: var(--tier);
+  font-size: var(--text-label);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+:is(.rank-chip, .rk-tier)[data-tier='silver'] { --tier: var(--tier-silver); }
+:is(.rank-chip, .rk-tier)[data-tier='gold'] { --tier: var(--tier-gold); }
+:is(.rank-chip, .rk-tier)[data-tier='platinum'] { --tier: var(--tier-platinum); }
+:is(.rank-chip, .rk-tier)[data-tier='emerald'] { --tier: var(--tier-emerald); }
+:is(.rank-chip, .rk-tier)[data-tier='diamond'] { --tier: var(--tier-diamond); }
+:is(.rank-chip, .rk-tier)[data-tier='master'] { --tier: var(--tier-master); }
+:is(.rank-chip, .rk-tier)[data-tier='grandmaster'] { --tier: var(--tier-grandmaster); }
+:is(.rank-chip, .rk-tier)[data-tier='radiant'] { --tier: var(--tier-radiant); }
+
+/* ═══════════════════════════════════════ member portal: Muscle ranks ══
+   views/portalRanks.js: the Workout tab's summary card and the ranks screen.
+   Anything carrying a tier (.rk-tier[data-tier]) gets --tier from the map
+   above; tier colour goes on text, outlines and thin bars only, with a 16%
+   tint behind text. The athlete's points are the one accented number. */
+.rk-tier {
+  --tier: var(--muted);
+}
+
+.rk-tier-text {
+  color: var(--tier);
+}
+
+.rk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-bottom: var(--space-xl);
+}
+
+.rk-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 var(--hairline), var(--shadow-sm);
+}
+
+.rk-emblem {
+  flex: none;
+  display: block;
+}
+
+.rk-emblem .rk-shield {
+  fill: color-mix(in srgb, var(--tier) 16%, transparent);
+  stroke: var(--tier);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.rk-emblem .rk-chev {
+  fill: none;
+  stroke: var(--tier);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rk-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.rk-bar b {
+  display: block;
+  width: calc(var(--p, 0) * 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tier);
+}
+
+.rk-points {
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Athlete hero */
+.rk-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+
+.rk-hero-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.rk-hero-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rk-caption {
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rk-hero-label {
+  font-size: var(--text-headline);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.rk-hero-points {
+  font-size: var(--num-size-stat);
+  font-weight: var(--num-weight-stat);
+  letter-spacing: var(--num-tracking);
+  color: var(--num-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-hero-points small {
+  margin-left: var(--space-xs);
+  font-size: var(--text-label);
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+
+.rk-hero .rk-bar {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.rk-hero-next {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  font-size: var(--text-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-balance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+  margin: 0;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-balance strong {
+  font-weight: 650;
+  color: var(--text);
+}
+
+.rk-note,
+.rk-empty {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-empty {
+  padding: 0 var(--space-xs);
+  font-size: var(--text-body);
+}
+
+/* Comeback boost: a live state, so it may carry the accent. */
+.rk-boost {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+}
+
+.rk-boost-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.rk-boost strong {
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.rk-boost p {
+  margin: 2px 0 0;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-boost-tag,
+.rk-boost-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 650;
+  color: var(--brand-ink);
+}
+
+/* Pillars, each opening to its muscles */
+.rk-section {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--text-lead);
+  font-weight: 650;
+}
+
+.rk-pillars {
+  overflow: hidden;
+}
+
+.rk-pillar + .rk-pillar {
+  border-top: 1px solid var(--border);
+}
+
+/* The bar spans the name and chip columns, so every pillar's bar is the
+   same length whatever its chip or points say. */
+.rk-pillar summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'emblem name chip chev'
+    'emblem bar bar chev';
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  min-height: 64px;
+  padding: var(--space-md) var(--space-lg);
+  list-style: none;
+  cursor: pointer;
+}
+
+.rk-pillar summary::-webkit-details-marker {
+  display: none;
+}
+
+.rk-pillar summary :is(.rk-emblem, .rk-art) { grid-area: emblem; }
+.rk-pillar summary .rank-chip { grid-area: chip; }
+.rk-pillar summary .rk-bar { grid-area: bar; }
+
+.rk-pillar-top {
+  grid-area: name;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  min-width: 0;
+  font-size: var(--text-body-lg);
+}
+
+.rk-pillar-top strong {
+  font-weight: 650;
+}
+
+.rk-pillar-top .rk-points,
+.rk-muscle-name .rk-points {
+  margin-left: var(--space-xs);
+}
+
+.rk-pillar-chevron {
+  grid-area: chev;
+  color: var(--muted);
+  transition: transform 0.2s var(--ease);
+}
+
+.rk-pillar[open] .rk-pillar-chevron {
+  transform: rotate(180deg);
+}
+
+.rk-muscles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  margin: 0;
+  padding: var(--space-md) var(--space-lg) var(--space-lg) calc(var(--space-lg) + 44px);
+  list-style: none;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.rk-muscle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.rk-muscle-name {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.rk-muscle-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rk-muscle .rk-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.rk-muscle-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  font-size: var(--text-label);
+  color: var(--muted);
+}
+
+/* Workout tab summary card */
+.rk-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-lg);
+  width: 100%;
+  padding: var(--space-lg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rk-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.rk-summary-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.rk-summary-top strong {
+  font-size: var(--text-title-sm);
+  font-weight: 750;
+}
+
+.rk-summary small {
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-summary-go {
+  color: var(--muted);
+}
+
+/* How ranks work */
+.rk-guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.rk-guide-part h4 {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+
+.rk-guide-part p {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.rk-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rk-ladder li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.rk-art {
+  flex: none;
+  display: block;
+  object-fit: contain;
+}
+
+/* Rank-up after a workout: a takeover over the whole app. The card takes the
+   --sheet-* overlay tokens and the backdrop --backdrop-glow, like every
+   dialog; the new tier colours only the kicker, the title, the card's edge
+   and the one expanding ring as the new emblem lands. Timeline: the old
+   emblem shows, gives way at ~0.8 s, the new one lands at ~0.85 s (with the
+   sound), then the text and the list follow. */
+.rk-up {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-celebrate);
+  overflow: hidden auto;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--space-xl) + var(--safe-top, 0px)) var(--space-lg) calc(var(--space-xl) + var(--safe-bottom, 0px));
+  background:
+    radial-gradient(900px 480px at 50% 100%, var(--backdrop-glow), transparent 70%),
+    color-mix(in srgb, var(--bg) 80%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  animation: rk-up-fade 0.25s var(--ease) both;
+}
+
+.rk-up.is-leaving {
+  animation: rk-up-fade 0.22s var(--ease) reverse both;
+}
+
+.rk-up-card {
+  position: relative;
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-xl) var(--space-lg) var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--tier) 40%, var(--border));
+  background:
+    radial-gradient(120% 70% at 50% -10%, var(--sheet-glow), transparent 62%),
+    var(--sheet-surface);
+  backdrop-filter: var(--sheet-blur);
+  -webkit-backdrop-filter: var(--sheet-blur);
+  box-shadow: var(--sheet-shadow);
+  text-align: center;
+  animation: rk-up-rise 0.4s var(--ease) both;
+}
+
+.rk-up-kicker {
+  font-size: var(--text-label);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--tier);
+}
+
+.rk-up-stage {
+  position: relative;
+  width: 160px;
+  height: 150px;
+  display: grid;
+  place-items: center;
+}
+
+.rk-up-from,
+.rk-up-to {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+}
+
+.rk-up-from {
+  animation: rk-up-leave 0.3s 0.75s var(--ease) both;
+}
+
+.rk-up-to {
+  animation: rk-up-land 0.6s 0.85s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+.rk-up-wave {
+  grid-area: 1 / 1;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 2px solid var(--tier);
+  opacity: 0;
+  animation: rk-up-wave 0.9s 0.85s var(--ease) both;
+}
+
+.rk-up-title {
+  margin: 0;
+  font-size: var(--text-display-sm);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.rk-up-sub {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--muted);
+}
+
+.rk-up-title,
+.rk-up-sub {
+  animation: rk-up-rise 0.4s 1s var(--ease) both;
+}
+
+.rk-up-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-md) 0 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+  animation: rk-up-fade 0.3s 1.1s var(--ease) both;
+}
+
+.rk-up-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: 28px;
+  text-align: left;
+  animation: rk-up-rise 0.35s calc(1.15s + var(--i, 0) * 0.07s) var(--ease) both;
+}
+
+.rk-up-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.rk-up-row-change {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.rk-up-arrow {
+  color: var(--muted);
+}
+
+.rk-up-back {
+  font-size: var(--text-label);
+  font-weight: 650;
+  color: var(--brand-ink);
+}
+
+.rk-up-list .rk-up-more {
+  justify-content: flex-start;
+  font-size: var(--text-small);
+  color: var(--muted);
+}
+
+.rk-up-earned {
+  margin: var(--space-xs) 0 var(--space-sm);
+  font-size: var(--text-small);
+  color: var(--muted);
+  animation: rk-up-rise 0.35s 1.3s var(--ease) both;
+}
+
+.rk-up-earned strong {
+  font-size: var(--num-size-stat);
+  font-weight: var(--num-weight-stat);
+  letter-spacing: var(--num-tracking);
+  color: var(--num-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-up-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rk-up-confetti i {
+  position: absolute;
+  top: -16px;
+  left: var(--x);
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--c);
+  animation: cs-fall var(--dur) var(--delay) cubic-bezier(0.25, 0.6, 0.5, 1) both;
+}
+
+.rk-up-confetti i:nth-child(3n) {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* Reduced motion (set from JS as .is-still, and by the media query): the
+   new rank is simply there. */
+.rk-up.is-still,
+.rk-up.is-still * {
+  animation: none;
+}
+
+.rk-up.is-still .rk-up-from,
+.rk-up.is-still .rk-up-wave {
+  display: none;
+}
+
+@keyframes rk-up-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rk-up-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes rk-up-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes rk-up-land {
+  from {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes rk-up-wave {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+
+  8% {
+    opacity: 0.9;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+/* The workout summary's rank block */
+.rk-gain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  text-align: left;
+}
+
+.rk-gain-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.rk-gain-total {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.rk-gain-total strong {
+  font-size: var(--num-size-stat);
+  font-weight: var(--num-weight-stat);
+  letter-spacing: var(--num-tracking);
+  color: var(--num-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-gain-total small,
+.rk-gain-athlete small {
+  font-size: var(--text-label);
+  color: var(--muted);
+}
+
+.rk-gain-athlete {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.rk-gain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-sm) 0 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.rk-gain-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 28px;
+}
+
+.rk-gain-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.rk-gain-pts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--text-small);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-gain-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.rk-gain-up {
+  display: inline-grid;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-pillar-chevron {
+    transition: none;
+  }
+
+  .rk-up,
+  .rk-up * {
+    animation: none;
+  }
+
+  .rk-up .rk-up-from,
+  .rk-up .rk-up-wave,
+  .rk-up-confetti {
+    display: none;
+  }
 }
 
 
@@ -9298,6 +10187,18 @@ body[data-mode='light'] {
      mode draws the micro-border as the faintest possible shade instead. */
   --hairline: rgba(15, 23, 42, 0.05);
   --btn-drop: rgba(15, 23, 42, 0.12);
+  --backdrop-glow: color-mix(in srgb, var(--brand) 14%, transparent);
+  --sheet-shadow: 0 0 0 1px rgba(15, 23, 42, 0.05), 0 40px 80px -24px rgba(15, 23, 42, 0.35), inset 0 1px 0 #fff;
+  /* Rank tiers, deep set: 4.5:1 as text on white, --surface-2 and the tier's
+     own 16% chip. */
+  --tier-silver: #4a5461;
+  --tier-gold: #715000;
+  --tier-platinum: #085e62;
+  --tier-emerald: #05644a;
+  --tier-diamond: #1a51ab;
+  --tier-master: #6034b0;
+  --tier-grandmaster: #a01f1f;
+  --tier-radiant: #911d65;
   color-scheme: light;
 }
 
@@ -9325,6 +10226,25 @@ body[data-vertical='gym'][data-theme='gold'][data-mode='light'] {
   color-scheme: light;
 }
 
+/* Dark Steel in daylight: cool steel greys rather than the shared near-white,
+   cards a step lighter than the page and outlined, shadows nearly gone. */
+body[data-vertical='gym'][data-theme='steel'][data-mode='light'] {
+  --bg: #eceef1;
+  --bg-alt: #f6f7f8;
+  --surface: #ffffff;
+  --surface-2: #e5e8ec;
+  --border: #d0d5db;
+  --text: #101215;
+  --muted: #4d545d;
+  --shadow-sm: 0 1px 0 rgba(15, 23, 42, 0.06);
+  --shadow: 0 1px 0 rgba(15, 23, 42, 0.06), 0 8px 20px -12px rgba(15, 23, 42, 0.18);
+  --shadow-lg: 0 20px 44px -20px rgba(15, 23, 42, 0.28);
+  --hairline: rgba(15, 23, 42, 0.05);
+  --sheet-surface: color-mix(in srgb, var(--surface) 92%, transparent);
+  --sheet-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 24px 48px -24px rgba(15, 23, 42, 0.3);
+  color-scheme: light;
+}
+
 /* Brand ink per preset in light mode: the brand darkened just enough for
    4.6:1 on --surface-2 under a 20% brand tint (the --brand-soft chips), so brand-coloured text, icons and
    focus rings stay readable on white. Raw --brand stays the fill colour.
@@ -9335,6 +10255,7 @@ body[data-vertical='gym'][data-theme='crimson'][data-mode='light'] { --brand-ink
 body[data-vertical='gym'][data-theme='cyber'][data-mode='light'] { --brand-ink: #49700c; }
 body[data-vertical='gym'][data-theme='ultramarine'][data-mode='light'] { --brand-ink: #2a5caf; }
 body[data-vertical='gym'][data-theme='gold'][data-mode='light'] { --brand-ink: #815f00; }
+body[data-vertical='gym'][data-theme='steel'][data-mode='light'] { --brand-ink: #475700; }
 body[data-vertical='library'][data-mode='light'],
 body[data-vertical='library'][data-theme='emerald'][data-mode='light'] { --brand-ink: #0a6f4d; }
 body[data-vertical='library'][data-theme='sapphire'][data-mode='light'] { --brand-ink: #1f6a8b; }
@@ -10125,11 +11046,6 @@ body[data-mode='light'] .login {
 .navbar-tab.active {
   color: var(--brand-ink);
   font-weight: 700;
-}
-
-/* On white the raw brand is fainter than the idle labels beside it. */
-body[data-mode='light'] .navbar-tab.active {
-  color: color-mix(in srgb, var(--brand) 72%, #000);
 }
 
 .navbar-tab.active .navbar-svg {
@@ -20807,7 +21723,7 @@ button.portal-set-prev:hover {
 .portal-set-row.completed .portal-set-input {
   background: transparent;
   border-color: transparent;
-  font-weight: 650;
+  font-weight: var(--num-weight-done);
 }
 
 /* The spinners are unusable at this size and steal the tap target. */
@@ -20866,128 +21782,161 @@ button.portal-set-prev:hover {
   }
 }
 
-/* A small pill tucked under the KG / Reps columns it is computed from. */
-.portal-set-1rm {
-  grid-column: 3 / 5;
+/*
+ * A set row's lane (public/js/nextSet.js for the suggestion): one quiet line
+ * under the row that reuses the table's own columns, so nothing floats.
+ *   PREVIOUS -> a 1RM that beats last time, or the "Try" caption
+ *   KG/REPS  -> a dashed ghost of the input boxes, each number under its box
+ *   RPE      -> why this suggestion
+ * Old WebViews without subgrid get the same parts in a centred line.
+ */
+.portal-set-lane {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 32px;
+  margin-top: calc(var(--space-xs) * -1);
+}
+
+@supports not (grid-template-columns: subgrid) {
+  .portal-set-lane {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-sm);
+  }
+}
+
+.portal-set-lane>* {
+  grid-row: 1;
+}
+
+.portal-set-lane-cap {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.portal-set-lane-cap.is-try {
+  grid-column: 1;
   justify-self: center;
-  margin-top: -1px;
+}
+
+/* Stacked so a three-digit max still fits the narrow PREVIOUS column. */
+.portal-set-lane-1rm {
+  grid-column: 1;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-set-lane-1rm .portal-set-lane-cap {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: var(--text-caption);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  gap: 2px;
 }
 
-.portal-set-1rm-label {
-  font-size: 9.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.85;
+.portal-set-lane-1rm svg {
+  flex: none;
+  color: var(--amber);
 }
 
-.portal-set-1rm strong {
-  color: var(--text);
+.portal-set-lane-1rm strong {
+  font-size: var(--text-small);
   font-weight: 700;
+  color: var(--text);
 }
 
-.portal-set-row.completed .portal-set-1rm {
-  background: color-mix(in srgb, var(--set-done) 22%, var(--surface));
-  color: color-mix(in srgb, var(--set-done) 70%, var(--text));
-}
-
-.portal-set-row.completed .portal-set-1rm strong {
-  color: color-mix(in srgb, var(--set-done) 55%, var(--text));
-}
-
-.portal-set-1rm.beats,
-.portal-set-row.completed .portal-set-1rm.beats {
-  background: color-mix(in srgb, var(--amber) 18%, var(--surface));
-  color: color-mix(in srgb, var(--amber) 75%, var(--text));
-}
-
-.portal-set-1rm.beats strong,
-.portal-set-row.completed .portal-set-1rm.beats strong {
-  color: color-mix(in srgb, var(--amber) 60%, var(--text));
-}
-
-/*
- * The next-set suggestion (public/js/nextSet.js): a pill under the next
- * working set's Previous and input columns, with a "?" for the reason.
- */
-.portal-set-suggest {
-  grid-column: 2 / -2;
-  justify-self: center;
-  margin-top: 1px;
-  display: inline-flex;
-  align-items: stretch;
-  height: 24px;
-  border-radius: 999px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
-  background: color-mix(in srgb, var(--brand) 9%, var(--surface));
-}
-
-.portal-set-suggest button {
+/* The ghost: dashed copies of the KG / REPS boxes. One tap fills them. */
+.portal-set-ghost {
+  grid-column: 2 / -3;
+  display: grid;
+  grid-template-columns: subgrid;
+  padding: 0;
   border: none;
   background: none;
   font: inherit;
   color: var(--brand-ink);
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
 }
 
-.portal-set-suggest-use {
+@supports not (grid-template-columns: subgrid) {
+  .portal-set-ghost {
+    display: flex;
+    gap: var(--space-sm);
+  }
+}
+
+.portal-set-ghost-cell {
   display: inline-flex;
-  align-items: center;
-  color: var(--brand-ink);
-  gap: 5px;
-  padding: 0 10px 0 9px;
-  font-size: var(--text-label);
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 32px;
+  line-height: 30px;
+  border: 1px dashed color-mix(in srgb, var(--brand-ink) 45%, var(--border));
+  border-radius: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
 }
 
-.portal-set-suggest-label {
-  font-size: 10px;
+.portal-set-ghost-cell strong {
+  font-size: var(--text-body-lg);
   font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.85;
+  letter-spacing: var(--num-tracking);
 }
 
-.portal-set-suggest-use strong {
-  font-weight: 700;
-  color: var(--text);
+.portal-set-ghost-cell small {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--muted);
 }
 
-.portal-set-suggest-why {
-  padding: 0 9px;
+.portal-set-ghost:hover .portal-set-ghost-cell,
+.portal-set-ghost:active .portal-set-ghost-cell {
+  border-style: solid;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+
+/* The boxes already hold the suggestion: a check, not a second copy. */
+.portal-set-lane-match {
+  grid-column: 2 / -3;
+  justify-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
   font-size: var(--text-label);
-  font-weight: 700;
-  border-left: 1px solid color-mix(in srgb, var(--brand) 25%, var(--border)) !important;
-}
-
-.portal-set-suggest button:hover {
-  background: color-mix(in srgb, var(--brand) 12%, transparent);
-}
-
-/* The boxes already hold the suggestion: a quieter green confirmation. */
-.portal-set-suggest.is-match {
-  border-color: color-mix(in srgb, var(--green) 35%, var(--border));
-  background: color-mix(in srgb, var(--green) 9%, var(--surface));
-}
-
-.portal-set-suggest.is-match .portal-set-suggest-use {
+  font-weight: 600;
   color: var(--green);
+}
+
+.portal-set-lane-why {
+  grid-column: -3 / -2;
+  justify-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--btn-radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.portal-set-lane-why:hover {
+  color: var(--brand-ink);
+  background: var(--surface-2);
 }
 
 .portal-suggest-why {
@@ -27154,8 +28103,9 @@ body:not([data-mode='light']) .coach-plan-extras .pc-sug {
   flex: 1;
   min-width: 0;
   text-align: center;
-  font-size: 26px;
-  font-weight: 800;
+  color: var(--num-accent);
+  font-size: var(--num-size-timer);
+  font-weight: var(--num-weight-timer);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -42955,8 +43905,9 @@ button.portal-pr-card:hover {
 }
 
 .portal-session-totals .portal-session-stat strong {
-  font-size: 17px;
-  font-weight: 500;
+  font-size: var(--num-size-stat);
+  font-weight: var(--num-weight-stat);
+  letter-spacing: var(--num-tracking);
   color: var(--text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -43163,8 +44114,9 @@ button.portal-pr-card:hover {
   border-radius: 10px;
   border: 1px solid var(--border);
   background: transparent;
-  font-size: var(--text-lead);
-  font-weight: 600;
+  font-size: var(--num-size-input);
+  font-weight: var(--num-weight-input);
+  letter-spacing: var(--num-tracking);
 }
 
 .portal-set-input:focus {
@@ -44389,7 +45341,7 @@ button.portal-lb-row:hover {
 
 .modal-backdrop {
   background:
-    radial-gradient(900px 480px at 50% 100%, color-mix(in srgb, var(--brand) 16%, transparent), transparent 70%),
+    radial-gradient(900px 480px at 50% 100%, var(--backdrop-glow), transparent 70%),
     rgba(2, 4, 9, 0.72);
   backdrop-filter: blur(14px) saturate(1.2);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
@@ -44397,30 +45349,23 @@ button.portal-lb-row:hover {
 
 body[data-mode='light'] .modal-backdrop {
   background:
-    radial-gradient(900px 480px at 50% 100%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 70%),
+    radial-gradient(900px 480px at 50% 100%, var(--backdrop-glow), transparent 70%),
     rgba(15, 23, 42, 0.42);
 }
 
+/* Fill, wash, frost and shadow come from the --sheet-* tokens (see "Derived
+   theme tokens"), so a preset restyles every dialog without a per-theme rule. */
 .modal {
   position: relative;
   border-radius: 28px;
   border: 1px solid color-mix(in srgb, var(--text) 9%, var(--border));
   background:
-    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--brand) 13%, transparent), transparent 62%),
-    var(--surface);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.35),
-    0 40px 90px -20px rgba(0, 0, 0, 0.7),
-    0 12px 32px -12px color-mix(in srgb, var(--brand) 30%, transparent),
-    inset 0 1px 0 color-mix(in srgb, #fff 9%, transparent);
+    radial-gradient(120% 70% at 50% -10%, var(--sheet-glow), transparent 62%),
+    var(--sheet-surface);
+  backdrop-filter: var(--sheet-blur);
+  -webkit-backdrop-filter: var(--sheet-blur);
+  box-shadow: var(--sheet-shadow);
   animation: modal-in 0.34s cubic-bezier(0.2, 0.9, 0.25, 1.08);
-}
-
-body[data-mode='light'] .modal {
-  box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.05),
-    0 40px 80px -24px rgba(15, 23, 42, 0.35),
-    inset 0 1px 0 #fff;
 }
 
 @keyframes modal-in {
@@ -48542,6 +49487,8 @@ body.is-scrolled .topbar {
 
 .dt-fuel {
   --f-accent: var(--d-protein, var(--blue));
+  /* Label on an --f-accent fill. */
+  --f-on-accent: #fff;
   --f-boost: var(--d-protein, var(--blue));
   display: flex;
   flex-direction: column;
@@ -48562,6 +49509,7 @@ body.is-scrolled .topbar {
 
 .dt-fuel.tone-desk {
   --f-accent: var(--brand);
+  --f-on-accent: var(--on-brand);
 }
 
 .dt-fuel.is-hit {
@@ -48935,7 +49883,7 @@ body:not([data-mode='light']) .dt-fuel-badge {
 
 .dt-fuel-mult button.is-on {
   background: var(--f-accent);
-  color: #fff;
+  color: var(--f-on-accent);
   box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--f-accent) 80%, transparent);
 }
 
@@ -48945,13 +49893,6 @@ body:not([data-mode='light']) .dt-fuel-badge {
 
 body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-mult button.is-on,
 body:not([data-mode='light']) .dt-fuel.tone-express .dt-fuel-cta:not(.is-done) {
-  color: #1a1005;
-}
-
-body[data-theme='cyber']:not([data-mode='light']) .dt-fuel.tone-desk .dt-fuel-mult button.is-on,
-body[data-theme='cyber']:not([data-mode='light']) .dt-fuel.tone-desk .dt-fuel-cta:not(.is-done),
-body[data-theme='gold'] .dt-fuel.tone-desk .dt-fuel-mult button.is-on,
-body[data-theme='gold'] .dt-fuel.tone-desk .dt-fuel-cta:not(.is-done) {
   color: #1a1005;
 }
 
@@ -49062,7 +50003,7 @@ body[data-theme='gold'] .dt-fuel.tone-desk .dt-fuel-cta:not(.is-done) {
   font-size: var(--text-small);
   font-weight: 650;
   white-space: nowrap;
-  color: #fff;
+  color: var(--f-on-accent);
   background: var(--f-accent);
   box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--f-accent) 85%, transparent);
   transition: transform 0.12s ease, filter 0.15s ease;

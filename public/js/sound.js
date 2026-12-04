@@ -420,6 +420,16 @@ export function playCheckIn(level = 'visit') {
   triggerHaptic([60, 40, 110]);
 }
 
+/** A rank-up after a workout (views/portalRanks.js): a rising run that lands
+ * as the new emblem appears (~0.85 s in), and for a new tier a fuller chord
+ * and a shimmer on top. */
+export function playRankUp({ tierUp = false } = {}) {
+  playChord([392, 493.88, 587.33, 783.99], { duration: 0.22, staggerMs: 140, type: 'triangle', gain: 0.18 });
+  playChord(tierUp ? [783.99, 987.77, 1174.66, 1567.98] : [880, 1108.73, 1318.51], { duration: tierUp ? 1.5 : 1, type: 'triangle', gain: 0.19, startOffset: 0.85 });
+  if (tierUp) playChord([2349.32, 3135.96], { duration: 1.1, staggerMs: 110, type: 'sine', gain: 0.07, startOffset: 1.05 });
+  triggerHaptic(tierUp ? [40, 100, 40, 100, 40, 260, 380] : [40, 120, 40, 260, 220]);
+}
+
 /* ------------------------------------------------- onboarding & pickers */
 
 /** The detent of a scroll wheel or measuring tape passing a mark. A fling

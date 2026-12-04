@@ -101,7 +101,7 @@ export function noteGoal(memberId, on = today()) {
   );
 }
 
-function goalLookup(memberId, on) {
+export function goalLookup(memberId, on) {
   const goal = currentGoal(memberId);
   const thisWeek = weekStart(on);
   if (on === today()) noteGoal(memberId, on);

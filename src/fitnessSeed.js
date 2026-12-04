@@ -94,6 +94,73 @@ export const EXERCISES = [
   ["Farmer's Walk", 'full_body', 'dumbbell'],
 ];
 
+/**
+ * The muscles that assist each starter exercise, filed on the same Hevy list
+ * as the primary group. The platform catalogue is seeded from these (and
+ * back-filled once where an exercise still has none, see exerciseCatalog.js);
+ * muscle ranks award these muscles half points per working set
+ * (src/muscleRankEngine.js). Not listed = assisted by nothing worth ranking.
+ */
+export const SECONDARY_MUSCLES = {
+  // chest
+  'Barbell Bench Press': ['triceps', 'shoulders'],
+  'Incline Barbell Bench Press': ['shoulders', 'triceps'],
+  'Dumbbell Bench Press': ['triceps', 'shoulders'],
+  'Incline Dumbbell Press': ['shoulders', 'triceps'],
+  'Chest Dip': ['triceps', 'shoulders'],
+  'Cable Fly': ['shoulders'],
+  'Pec Deck Machine': ['shoulders'],
+  'Push-Up': ['triceps', 'shoulders', 'abdominals'],
+  // back
+  Deadlift: ['glutes', 'hamstrings', 'quadriceps', 'traps', 'forearms'],
+  'Barbell Row': ['lats', 'biceps', 'lower_back'],
+  'Pull-Up': ['biceps', 'upper_back'],
+  'Chin-Up': ['biceps', 'upper_back'],
+  'Lat Pulldown': ['biceps', 'upper_back'],
+  'Seated Cable Row': ['lats', 'biceps'],
+  'T-Bar Row': ['lats', 'biceps', 'lower_back'],
+  'One-Arm Dumbbell Row': ['upper_back', 'biceps'],
+  'Straight-Arm Pulldown': ['upper_back'],
+  'Rack Pull': ['traps', 'glutes', 'hamstrings', 'forearms'],
+  // legs
+  'Back Squat': ['glutes', 'adductors', 'hamstrings', 'lower_back'],
+  'Front Squat': ['glutes', 'abdominals', 'upper_back'],
+  'Leg Press': ['glutes', 'hamstrings', 'adductors'],
+  'Romanian Deadlift': ['glutes', 'lower_back', 'forearms'],
+  'Bulgarian Split Squat': ['glutes', 'hamstrings', 'adductors'],
+  'Walking Lunge': ['glutes', 'hamstrings', 'adductors'],
+  'Lying Leg Curl': ['calves'],
+  'Hip Thrust': ['hamstrings', 'abductors'],
+  'Goblet Squat': ['glutes', 'adductors', 'abdominals'],
+  // shoulders
+  'Overhead Press': ['triceps', 'traps', 'abdominals'],
+  'Seated Dumbbell Shoulder Press': ['triceps', 'traps'],
+  'Arnold Press': ['triceps'],
+  'Lateral Raise': ['traps'],
+  'Front Raise': ['chest'],
+  'Rear Delt Fly': ['upper_back', 'traps'],
+  'Upright Row': ['traps', 'biceps'],
+  'Face Pull': ['upper_back', 'traps'],
+  // arms
+  'Barbell Curl': ['forearms'],
+  'Dumbbell Curl': ['forearms'],
+  'Hammer Curl': ['forearms'],
+  'Preacher Curl': ['forearms'],
+  'Cable Curl': ['forearms'],
+  'Close-Grip Bench Press': ['chest', 'shoulders'],
+  'Triceps Dip': ['chest', 'shoulders'],
+  // core
+  'Hanging Leg Raise': ['forearms'],
+  'Ab Wheel Rollout': ['lats', 'shoulders'],
+  'Side Plank': ['abductors'],
+  // full body
+  'Barbell Clean': ['quadriceps', 'glutes', 'hamstrings', 'traps', 'shoulders'],
+  'Kettlebell Swing': ['glutes', 'hamstrings', 'lower_back', 'shoulders'],
+  Burpee: ['chest', 'quadriceps', 'shoulders', 'abdominals'],
+  Thruster: ['quadriceps', 'shoulders', 'glutes', 'triceps'],
+  "Farmer's Walk": ['forearms', 'traps', 'abdominals'],
+};
+
 /** [name, category, serving_unit, calories, protein_g, carbs_g, fats_g] */
 export const FOODS = [
   // protein
