@@ -18740,18 +18740,24 @@ body:not([data-mode='light']) .portal-pay {
 /* ------------------------------------------------------------------ login */
 
 /*
- * A fixed dark-and-gold poster rather than a themed surface: the photo behind
- * it is dark, so the screen keeps these colours in light mode too. The art
- * (login-bg.webp, login-dumbbell.webp) is optional — without it the stage
- * falls back to the gold glow underneath, and a study hall never loads it.
+ * The sign-in shell, built like an athlete app's: a full-bleed photo under a
+ * scrim, the wordmark top-left, one heavy uppercase line and a pill button at
+ * the thumb (the welcome step), then plain dark steps with big left-aligned
+ * titles. It is always dark, photo or not, so it carries its own fixed
+ * near-black palette in light mode too; only the accent follows the gym's
+ * theme. The photos are optional: welcome-1..3.webp, else login-bg.webp,
+ * else the plain canvas.
  */
 .portal-login {
-  --lg-gold: #ffc51f;
-  --lg-gold-hi: #ffdb4d;
-  --lg-gold-lo: #f2ad0a;
-  --lg-ink: #0a0a0b;
-  --lg-text: #fff;
-  --lg-muted: rgba(255, 255, 255, 0.62);
+  --lg-ink: #0b0c0c;
+  --lg-surface: #1b1d1e;
+  --lg-field: #202323;
+  --lg-line: #303334;
+  --lg-text: #f3f5ef;
+  --lg-muted: #a7aaa9;
+  --lg-error: #ff9388;
+  --lg-accent: var(--brand);
+  --lg-on-accent: var(--on-brand);
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
@@ -18761,205 +18767,114 @@ body:not([data-mode='light']) .portal-pay {
   color: var(--lg-text);
 }
 
-/* Exactly one screen tall and scrolls inside itself: a scroll container's
-   background stays put while its content moves, which background-attachment:
-   fixed can't do on mobile (WebView and phone browsers ignore it). */
+/* The form steps: one screen tall, scrolling inside itself. */
 .portal-login-stage {
   position: relative;
   overflow-x: hidden;
   overflow-y: auto;
-  isolation: isolate;
   overscroll-behavior: none;
   -webkit-overflow-scrolling: touch;
   width: min(100%, 520px);
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: clamp(12px, 2.6dvh, 22px);
-  /* Sizes below follow the screen height so the sign-in steps fit one screen
-     on short phones instead of scrolling. */
+  gap: var(--space-xl);
   padding:
-    calc(clamp(48px, 30dvh - 90px, 330px) + var(--safe-top)) calc(clamp(12px, 4vw, 20px) + var(--safe-right)) calc(clamp(16px, 14dvh - 60px, 190px) + var(--safe-bottom)) calc(clamp(12px, 4vw, 20px) + var(--safe-left));
-  background:
-    radial-gradient(520px 420px at 50% 8%, rgba(255, 186, 20, 0.22), transparent 70%),
-    radial-gradient(420px 320px at 50% 100%, rgba(255, 170, 0, 0.12), transparent 70%),
-    var(--lg-ink);
-}
-
-.portal-login.has-art .portal-login-stage {
-  background:
-    linear-gradient(180deg, transparent 26%, rgba(8, 8, 9, 0.5) 44%, rgba(8, 8, 9, 0.62) 72%, rgba(8, 8, 9, 0.1) 92%),
-    url('/images/portal/login-bg.webp') center top / cover no-repeat,
-    radial-gradient(520px 420px at 50% 8%, rgba(255, 186, 20, 0.22), transparent 70%),
-    var(--lg-ink);
-  /* "cover" against the full screen height (photo is 922x1706), so the photo
-     doesn't zoom out when the keyboard shrinks the viewport. */
-  background-size: 100% 100%, max(100%, calc(100lvh * 922 / 1706)) auto, auto, auto;
+    calc(var(--space-lg) + var(--safe-top)) calc(var(--space-xl) + var(--safe-right)) calc(var(--space-xl) + var(--safe-bottom)) calc(var(--space-xl) + var(--safe-left));
+  background: var(--lg-ink);
 }
 
 @media (min-width: 560px) {
-  .portal-login-stage {
-    box-shadow: 0 0 80px rgba(0, 0, 0, 0.9);
+
+  .portal-login-stage,
+  .portal-welcome {
+    border-inline: 1px solid var(--lg-line);
   }
 }
 
-/* Gold diagonal bands — top-left corner and the right edge behind the card */
-.portal-login-stripe {
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  width: 40px;
-  height: 520px;
-  transform: rotate(33deg);
-  background: linear-gradient(180deg, var(--lg-gold-hi), var(--lg-gold-lo));
-  box-shadow: 0 0 34px rgba(255, 190, 20, 0.35);
-}
-
-.portal-login-stripe::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -24px;
-  width: 12px;
-  background: inherit;
-  opacity: 0.75;
-}
-
-.portal-login-stripe-tl {
-  top: -250px;
-  left: 18px;
-}
-
-.portal-login-stripe-r {
-  top: 28%;
-  right: -34px;
-  height: 380px;
-  opacity: 0.9;
-}
-
+/* Wordmark: the gym's logo and name, or GymVym's */
 .portal-login-brand {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 1.8dvh, 14px);
-  text-align: center;
+  gap: var(--space-sm);
+  min-height: 44px;
+  min-width: 0;
 }
 
 .portal-login-logo,
 .portal-login-logo-img {
-  width: clamp(56px, 9dvh, 78px);
-  height: clamp(56px, 9dvh, 78px);
-  border-radius: 20px;
-  border: 2.5px solid var(--lg-gold);
-  box-shadow: 0 0 26px rgba(255, 190, 20, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5);
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
 }
 
 .portal-login-logo {
   display: grid;
   place-items: center;
-  background: #151515;
-  color: var(--lg-gold);
+  color: var(--lg-text);
+  background: var(--lg-surface);
+  border: 1px solid var(--lg-line);
 }
 
 .portal-login-logo-img {
   object-fit: cover;
-  background: #151515;
+  background: var(--lg-surface);
 }
 
 .portal-login-gymname {
   margin: 0;
-  max-width: 30ch;
-  font-size: clamp(18px, 5.1vw, 25px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-title);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
   color: var(--lg-text);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
-}
-
-.portal-login-gymname em {
-  font-style: normal;
-  color: var(--lg-gold);
 }
 
 .portal-login-card-wrap {
-  position: relative;
-  width: min(400px, 100%);
-}
-
-.portal-login-dumbbell {
-  position: absolute;
-  z-index: 2;
-  top: 8px;
-  right: 6px;
-  width: 32%;
-  max-width: 136px;
-  height: auto;
-  pointer-events: none;
-  filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.6));
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  width: 100%;
 }
 
 .portal-login-card {
-  position: relative;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: clamp(10px, 1.9dvh, 16px);
-  padding: clamp(18px, 3.6dvh, 30px) clamp(14px, 4.6vw, 22px) clamp(20px, 4.2dvh, 36px);
-  border-radius: 26px;
-  border: 1.5px solid rgba(255, 197, 31, 0.78);
-  background: linear-gradient(165deg, rgba(34, 34, 36, 0.86), rgba(12, 12, 13, 0.9));
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow:
-    0 0 32px rgba(255, 180, 0, 0.22), 0 26px 60px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  gap: var(--space-lg);
 }
 
-/* The card's own corner stripes */
-.portal-login-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 150px;
-  height: 150px;
-  pointer-events: none;
-  background: linear-gradient(135deg,
-      transparent 0 24%, rgba(255, 197, 31, 0.92) 24% 31%, transparent 31% 35%,
-      rgba(255, 197, 31, 0.55) 35% 39%, transparent 39%);
+.portal-login-title {
+  margin: 0;
+  font-size: var(--text-display-sm);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--lg-text);
 }
 
-.portal-login-card>* {
-  position: relative;
-}
-
-.portal-login-avatar {
-  align-self: center;
-  width: clamp(56px, 9.6dvh, 84px);
-  height: clamp(56px, 9.6dvh, 84px);
-  margin-bottom: clamp(0px, 1dvh, 8px);
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--lg-gold);
-  border: 1.5px solid rgba(255, 197, 31, 0.6);
-  background: radial-gradient(circle at 50% 40%, #1f1f20, #0e0e0f 70%);
-  box-shadow: 0 0 24px rgba(255, 190, 20, 0.32), inset 0 0 18px rgba(255, 190, 20, 0.14);
+.portal-login-sub {
+  margin: calc(var(--space-sm) * -1) 0 var(--space-xs);
+  font-size: var(--text-body-lg);
+  line-height: 1.45;
+  color: var(--lg-muted);
 }
 
 .portal-login-field {
   align-items: center;
-  gap: clamp(10px, 3vw, 14px);
-  height: clamp(48px, 6.8dvh, 60px);
-  padding: 0 clamp(12px, 4vw, 18px);
-  border-radius: 14px;
-  color: #cfcfd3;
-  background: rgba(40, 40, 43, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  gap: var(--space-md);
+  height: 56px;
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-lg);
+  color: var(--lg-muted);
+  background: var(--lg-field);
+  border: 1px solid var(--lg-line);
+  transition: border-color 0.15s var(--ease);
 }
 
 .portal-login-field svg {
@@ -18967,8 +18882,7 @@ body:not([data-mode='light']) .portal-pay {
 }
 
 .portal-login-field:focus-within {
-  border-color: var(--lg-gold);
-  box-shadow: 0 0 0 3px rgba(255, 197, 31, 0.18);
+  border-color: var(--lg-accent);
 }
 
 .portal-login-field .portal-input,
@@ -18981,78 +18895,76 @@ body:not([data-mode='light']) .portal-pay {
   box-shadow: none;
   background: transparent;
   color: var(--lg-text);
-  font-size: clamp(16px, 4.4vw, 17px);
+  font-size: var(--text-lead);
 }
 
 .portal-login-field .portal-input::placeholder {
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--lg-muted);
 }
 
+/* The one primary: a full-width pill in the accent */
 .portal-login-cta {
-  position: relative;
   flex: none;
   width: 100%;
-  height: clamp(48px, 6.8dvh, 60px);
+  min-height: 60px;
+  padding: 0 var(--space-xl);
   border: none;
-  border-radius: var(--btn-radius-lg);
+  border-radius: 999px;
   cursor: pointer;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
-  font-size: var(--text-title-sm);
+  font-size: var(--text-lead);
   font-weight: 700;
-  color: #111;
-  background: var(--lg-gold-lo);
-  transition: transform 0.1s ease, filter 0.15s ease, opacity 0.15s ease;
-}
-
-.portal-login-cta svg {
-  position: absolute;
-  right: 22px;
-  top: 50%;
-  translate: 0 -50%;
+  color: var(--lg-on-accent);
+  background: var(--lg-accent);
+  transition: filter 0.15s var(--ease), opacity 0.15s var(--ease);
 }
 
 .portal-login-cta:hover {
-  filter: brightness(1.05);
+  filter: brightness(1.06);
 }
 
 .portal-login-cta:active {
-  transform: scale(var(--press));
+  filter: brightness(0.94);
 }
 
 .portal-login-cta:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--lg-text);
   outline-offset: 3px;
 }
 
 .portal-login-cta:disabled {
   cursor: default;
   opacity: 0.45;
-  box-shadow: none;
-  transform: none;
   filter: none;
 }
 
-.portal-login-title {
-  margin: 0;
-  font-size: 21px;
-  text-align: center;
+/* The quiet second way: plain text under the pill */
+.portal-login-alt {
+  flex: none;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 var(--space-lg);
+  border: none;
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-lead);
+  font-weight: 700;
   color: var(--lg-text);
 }
 
-.portal-login-sub {
-  margin: -8px 0 0;
-  color: var(--lg-muted);
-  font-size: var(--text-small);
-  text-align: center;
+.portal-login-alt:hover {
+  background: color-mix(in srgb, var(--lg-text) 6%, transparent);
 }
 
 .portal-login-error {
   margin: 0;
-  color: #ff7a7a;
-  font-size: var(--text-small);
-  text-align: center;
+  color: var(--lg-error);
+  font-size: var(--text-body);
 }
 
 .portal-back-link {
@@ -19070,20 +18982,20 @@ body:not([data-mode='light']) .portal-pay {
   color: var(--text);
 }
 
+/* On the sign-in steps, Back is a round icon button above the title */
 .portal-login-card .portal-back-link {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  z-index: 1;
-  padding: 5px 11px;
-  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 0 -10px;
+  border-radius: 50%;
   color: var(--lg-text);
-  background: rgba(10, 10, 11, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .portal-login-card .portal-back-link:hover {
   color: var(--lg-text);
+  background: var(--lg-surface);
 }
 
 /* Password steps: show/hide eye, "signing in as" chip, links and hints */
@@ -19091,11 +19003,11 @@ body:not([data-mode='light']) .portal-pay {
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-right: -8px;
+  width: 44px;
+  height: 44px;
+  margin-right: calc(var(--space-md) * -1);
   border: none;
-  border-radius: 10px;
+  border-radius: 50%;
   background: none;
   color: var(--lg-muted);
   cursor: pointer;
@@ -19104,29 +19016,30 @@ body:not([data-mode='light']) .portal-pay {
 .portal-login-eye:hover,
 .portal-login-eye:focus-visible {
   color: var(--lg-text);
-  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--lg-text) 6%, transparent);
 }
 
 .portal-login-who {
-  align-self: center;
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-sm);
   max-width: 100%;
-  margin-top: -6px;
-  padding: 6px 12px;
+  min-height: 40px;
+  margin-top: calc(var(--space-sm) * -1);
+  padding: 0 var(--space-lg) 0 var(--space-md);
   border-radius: 999px;
   cursor: pointer;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-body);
   color: var(--lg-text);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--lg-surface);
+  border: 1px solid var(--lg-line);
 }
 
 .portal-login-who svg {
-  color: var(--lg-gold);
   flex: none;
+  color: var(--lg-muted);
 }
 
 .portal-login-who span {
@@ -19138,29 +19051,29 @@ body:not([data-mode='light']) .portal-pay {
 
 .portal-login-who em {
   font-style: normal;
-  color: var(--lg-gold);
-  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lg-accent);
 }
 
 .portal-login-who:hover {
-  border-color: rgba(255, 197, 31, 0.5);
+  border-color: var(--lg-muted);
 }
 
 .portal-login-row {
   display: flex;
   justify-content: flex-end;
-  margin: -6px 0 -2px;
+  margin: calc(var(--space-sm) * -1) 0 0;
 }
 
 .portal-login-link {
   border: none;
   background: none;
-  padding: 2px 0;
+  padding: var(--space-xs) 0;
   cursor: pointer;
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--lg-gold);
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--lg-accent);
 }
 
 a.portal-login-link {
@@ -19181,13 +19094,13 @@ a.portal-login-link {
 .portal-login-note {
   margin: 0;
   text-align: center;
-  font-size: var(--text-small);
+  font-size: var(--text-body);
   color: var(--lg-muted);
 }
 
 .portal-login-hint {
-  margin: -8px 2px 0;
-  font-size: 12.5px;
+  margin: calc(var(--space-sm) * -1) var(--space-xs) 0;
+  font-size: var(--text-small);
   color: var(--lg-muted);
 }
 
@@ -19196,66 +19109,216 @@ a.portal-login-link {
   font-variant-numeric: tabular-nums;
 }
 
-/* Room for the Back pill above the avatar on the side steps */
-.portal-login-card:has(> .portal-back-link) {
-  padding-top: clamp(50px, 6.6dvh, 54px);
+/* Under the form: the gym-code way in, "Not your gym?", the privacy link */
+.portal-login-gymcode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: 64px;
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--lg-line);
+  background: var(--lg-surface);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  color: var(--lg-muted);
 }
 
-/* The side steps (setup code, new password, WhatsApp) hold more, so the card
-   rides higher over the photo and sheds its decorative icon on shorter phones. */
-.portal-login:not(.findgym) .portal-login-stage:has(.portal-login-card > .portal-back-link) {
-  padding-top: calc(clamp(20px, 30dvh - 200px, 330px) + var(--safe-top));
-  padding-bottom: calc(16px + var(--safe-bottom));
+.portal-login-gymcode:hover {
+  border-color: var(--lg-muted);
 }
 
-@media (max-height: 800px) {
+.portal-login-gymcode-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  color: var(--lg-text);
+  background: var(--lg-field);
+}
 
-  .portal-login:not(.findgym) .portal-login-card:has(> .portal-back-link)>.portal-login-avatar,
-  .portal-login:not(.findgym) .portal-login-card-wrap:has(> .portal-login-card > .portal-back-link)>.portal-login-dumbbell {
-    display: none;
+.portal-login-gymcode-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-login-gymcode-text strong {
+  font-size: var(--text-body-lg);
+  color: var(--lg-text);
+}
+
+.portal-login-gymcode-text small {
+  font-size: var(--text-small);
+}
+
+.portal-login-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--lg-muted);
+}
+
+.portal-login-legal {
+  margin-top: auto;
+}
+
+/* ── The welcome step: photo, wordmark, slide copy, two buttons ── */
+.portal-welcome {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: min(100%, 520px);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-xl);
+  padding:
+    calc(var(--space-lg) + var(--safe-top)) calc(var(--space-xl) + var(--safe-right)) calc(var(--space-lg) + var(--safe-bottom)) calc(var(--space-xl) + var(--safe-left));
+  background: var(--lg-ink);
+  touch-action: pan-y;
+}
+
+.portal-welcome-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  opacity: 0;
+  transition: opacity 0.8s var(--ease);
+}
+
+.portal-welcome-photo.is-active {
+  opacity: 1;
+}
+
+/* Darkens the top for the wordmark and fades the lower half to the canvas,
+   so the copy and buttons sit on near-black whatever the photo. */
+.portal-welcome-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg,
+      color-mix(in srgb, var(--lg-ink) 55%, transparent) 0%,
+      transparent 20%,
+      transparent 40%,
+      color-mix(in srgb, var(--lg-ink) 72%, transparent) 62%,
+      var(--lg-ink) 88%);
+}
+
+.portal-welcome .portal-login-gymname {
+  font-size: var(--text-display-sm);
+  letter-spacing: -0.04em;
+}
+
+.portal-welcome-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.portal-welcome-dots {
+  display: flex;
+  margin: 0 0 var(--space-xs) calc(var(--space-xs) * -1);
+}
+
+.portal-welcome-dot {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  padding: 0 var(--space-xs);
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.portal-welcome-dot span {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lg-text) 45%, transparent);
+  transition: width 0.3s var(--ease), background-color 0.3s var(--ease);
+}
+
+.portal-welcome-dot[aria-current='true'] span {
+  width: 26px;
+  background: var(--lg-accent);
+}
+
+.portal-welcome-title {
+  margin: 0;
+  white-space: pre-line;
+  text-transform: uppercase;
+  font-size: clamp(40px, 12.5vw, 58px);
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  color: var(--lg-text);
+}
+
+/* Two lines held for every slide, so the headline doesn't jump between them. */
+.portal-welcome-sub {
+  margin: 0 0 var(--space-sm);
+  min-height: 2.8em;
+  font-size: var(--text-lead);
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--lg-text) 86%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .portal-welcome-photo,
+  .portal-welcome-dot span {
+    transition: none;
   }
 }
 
 /* ------------------------------------------------------------ find your gym */
 
-/* The member app's first screen (views/findGym.js), on the sign-in shell. Less
-   top padding than sign-in: there is no gym photo to frame yet, and the card
-   holds a camera viewfinder. */
-.findgym .portal-login-stage {
-  padding-top: calc(clamp(56px, 12dvh, 140px) + var(--safe-top));
-  padding-bottom: calc(40px + var(--safe-bottom));
+/* The member app's first screen (views/findGym.js), on the sign-in shell:
+   the app's tile, a big left-aligned title and one line, then the finder. */
+.findgym .portal-login-brand {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
 }
 
-/* GymVym's own tile, not a gym's: it carries its rounded dark square, so it
-   drops the gold frame for a glow in the logo's orange. */
+.findgym .portal-login-gymname {
+  white-space: normal;
+  font-size: var(--text-display-sm);
+}
+
 .findgym-brand {
-  width: 78px;
-  height: 78px;
-  border-radius: 18px;
-  box-shadow: 0 0 26px rgba(255, 110, 30, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5);
-}
-
-/* The CoachBook app's tile glows in its cap's indigo instead. */
-.findgym-brand-coachbook {
-  box-shadow: 0 0 26px rgba(129, 140, 248, 0.45), 0 10px 24px rgba(0, 0, 0, 0.5);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
 }
 
 .findgym-tagline {
-  margin: -4px 0 0;
-  max-width: 34ch;
-  font-size: var(--text-body);
+  margin: calc(var(--space-xs) * -1) 0 0;
+  max-width: 36ch;
+  font-size: var(--text-body-lg);
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.86);
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.9);
+  color: var(--lg-muted);
 }
 
 .findgym-card {
-  gap: 14px;
-  padding: 18px 16px 22px;
-}
-
-.findgym-card::before {
-  display: none;
+  gap: var(--space-md);
 }
 
 .findgym-lead {
@@ -19294,11 +19357,11 @@ a.portal-login-link {
 
 .findgym-tab.active {
   color: #111;
-  background: linear-gradient(180deg, var(--lg-gold-hi), var(--lg-gold-lo));
+  background: linear-gradient(180deg, var(--lg-accent), var(--lg-accent));
 }
 
 .findgym-tab:focus-visible {
-  outline: 2px solid var(--lg-gold);
+  outline: 2px solid var(--lg-accent);
   outline-offset: 2px;
 }
 
@@ -19314,11 +19377,11 @@ a.portal-login-link {
   font: inherit;
   color: var(--lg-text);
   background: rgba(255, 255, 255, 0.04);
-  border: 1.5px dashed rgba(255, 197, 31, 0.6);
+  border: 1.5px dashed var(--lg-line);
 }
 
 .findgym-scan-start svg {
-  color: var(--lg-gold);
+  color: var(--lg-accent);
 }
 
 .findgym-scan-start strong {
@@ -19331,7 +19394,7 @@ a.portal-login-link {
 }
 
 .findgym-scan-start:hover {
-  border-color: var(--lg-gold);
+  border-color: var(--lg-accent);
 }
 
 .findgym-viewfinder {
@@ -19356,7 +19419,7 @@ a.portal-login-link {
   position: absolute;
   inset: 16%;
   pointer-events: none;
-  --c: var(--lg-gold);
+  --c: var(--lg-accent);
   --l: 34px;
   --w: 4px;
   background:
@@ -19439,7 +19502,7 @@ a.portal-login-link {
 
 .findgym-row:hover,
 .findgym-row:focus-visible {
-  border-color: rgba(255, 197, 31, 0.7);
+  border-color: var(--lg-accent);
 }
 
 .findgym-row:focus-visible {
@@ -19496,9 +19559,9 @@ a.portal-login-link {
   display: grid;
   place-items: center;
   object-fit: cover;
-  color: var(--lg-gold);
+  color: var(--lg-accent);
   background: #151515;
-  border: 1.5px solid rgba(255, 197, 31, 0.6);
+  border: 1px solid var(--lg-line);
 }
 
 .findgym-logo-sm {
@@ -19511,8 +19574,6 @@ a.portal-login-link {
   width: 88px;
   height: 88px;
   border-radius: 22px;
-  border-width: 2.5px;
-  box-shadow: 0 0 26px rgba(255, 190, 20, 0.35);
 }
 
 .findgym-found {
@@ -19536,7 +19597,7 @@ a.portal-login-link {
   display: inline-block;
   vertical-align: -3px;
   margin-right: 4px;
-  color: var(--lg-gold);
+  color: var(--lg-accent);
 }
 
 .findgym-code-chip {
@@ -19549,7 +19610,7 @@ a.portal-login-link {
 }
 
 .findgym-code-chip strong {
-  color: var(--lg-gold);
+  color: var(--lg-accent);
   letter-spacing: 0.12em;
 }
 
@@ -19671,8 +19732,8 @@ a.portal-login-link {
 
 .findgym-day[aria-checked='true'],
 .findgym-plan[aria-checked='true'] {
-  border-color: var(--lg-gold);
-  background: color-mix(in srgb, var(--lg-gold) 10%, transparent);
+  border-color: var(--lg-accent);
+  background: color-mix(in srgb, var(--lg-accent) 10%, transparent);
 }
 
 .findgym-plans {
@@ -19780,7 +19841,7 @@ button.findgym-plan {
 }
 
 .findgym-done svg {
-  color: var(--lg-gold);
+  color: var(--lg-accent);
 }
 
 .findgym-done p {
@@ -19798,11 +19859,11 @@ button.findgym-plan {
   --surface: color-mix(in srgb, var(--lg-text) 6%, transparent);
   --surface-2: color-mix(in srgb, var(--lg-text) 10%, transparent);
   --border: color-mix(in srgb, var(--lg-text) 16%, transparent);
-  --brand: var(--lg-gold-lo);
-  --brand-ink: var(--lg-gold);
+  --brand: var(--lg-accent);
+  --brand-ink: var(--lg-accent);
   --on-brand: var(--lg-ink);
-  --focus: var(--lg-gold);
-  --ring: 0 0 0 3px color-mix(in srgb, var(--lg-gold) 35%, transparent);
+  --focus: var(--lg-accent);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--lg-accent) 35%, transparent);
   color: var(--lg-text);
 }
 
@@ -19851,88 +19912,6 @@ button.findgym-plan {
   font-size: var(--text-title);
   letter-spacing: 0.16em;
   font-variant-numeric: tabular-nums;
-}
-
-/* Personal Mode (GymVym with no gym): "Create an account" is the card's
-   second button, outlined so the gold Sign in stays the one primary. */
-.portal-login-alt {
-  flex: none;
-  width: 100%;
-  min-height: 48px;
-  padding: 0 var(--space-lg);
-  border-radius: var(--btn-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--lg-text) 22%, transparent);
-  background: transparent;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-body-lg);
-  font-weight: 600;
-  color: var(--lg-text);
-}
-
-.portal-login-alt:hover {
-  border-color: var(--lg-gold);
-}
-
-/* …and under the card, the way in for someone whose gym runs GymVym. */
-.portal-login-gymcode {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  width: 100%;
-  min-height: 64px;
-  margin-top: var(--space-md);
-  padding: var(--space-md) var(--space-lg);
-  border-radius: var(--radius-lg);
-  border: 1px solid color-mix(in srgb, var(--lg-text) 14%, transparent);
-  background: color-mix(in srgb, var(--lg-ink) 82%, transparent);
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-  color: var(--lg-muted);
-}
-
-.portal-login-gymcode:hover {
-  border-color: color-mix(in srgb, var(--lg-gold) 60%, transparent);
-}
-
-.portal-login-gymcode-ico {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-sm);
-  color: var(--lg-gold);
-  background: color-mix(in srgb, var(--lg-text) 6%, transparent);
-}
-
-.portal-login-gymcode-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.portal-login-gymcode-text strong {
-  font-size: var(--text-body-lg);
-  color: var(--lg-text);
-}
-
-.portal-login-gymcode-text small {
-  font-size: var(--text-small);
-}
-
-/* "Not your gym?" under the member sign-in card, in the store app */
-.portal-login-switch {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 14px;
-  font-size: 13.5px;
-  color: var(--lg-muted);
 }
 
 .portal-field {

@@ -1564,7 +1564,11 @@ function renderPortalLogin(ctx) {
   // 6-digit code, pick a password) and choose (replace a temporary password
   // from the front desk), plus whatsapp/sent (a temporary password sent from
   // the gym's WhatsApp, once a day). `desk` is the dead end — "ask at the desk".
-  let step = 'identifier';
+  // A gym's member app opens on the welcome slides; a study hall or an
+  // institute goes straight to the form.
+  const hasWelcome = !isLibrary() && !isCoaching();
+  let step = hasWelcome ? 'welcome' : 'identifier';
+  let welcomeTimer = null;
   let identifier = '';
   let password = '';
   let code = '';
@@ -1583,6 +1587,8 @@ function renderPortalLogin(ctx) {
   let pending = null;
 
   const card = h('div', { class: 'portal-login-card' });
+  const root = h('div', { class: 'portal-login' });
+  let formStage = null; // built once, after the painters below are defined
 
   function go(next) {
     step = next;
@@ -1594,6 +1600,12 @@ function renderPortalLogin(ctx) {
 
   function paint() {
     clearInterval(resendTimer);
+    clearInterval(welcomeTimer);
+    if (step === 'welcome') {
+      root.replaceChildren(buildWelcome());
+      return;
+    }
+    if (formStage.parentNode !== root) root.replaceChildren(formStage);
     clear(card);
     const painters = {
       identifier: paintIdentifier,
@@ -1630,20 +1642,18 @@ function renderPortalLogin(ctx) {
     paint();
   };
 
-  const avatar = (icon) => h('div', { class: 'portal-login-avatar' }, renderIcon(icon, { size: 28, stroke: 1.6 }));
   const title = (text) => h('h2', { class: 'portal-login-title' }, text);
   const sub = (text) => h('p', { class: 'portal-login-sub' }, text);
   const errorLine = () => (error ? h('p', { class: 'portal-login-error', role: 'alert' }, error) : null);
-  const backTo = (target, label = '‹ Back') =>
-    h('button', { class: 'portal-back-link', type: 'button', onclick: () => go(target) }, label);
-  const link = (label, onclick) => h('button', { class: 'portal-login-link', type: 'button', onclick }, label);
-  const cta = (label, onclick) =>
+  const backTo = (target, label = 'Back') =>
     h(
       'button',
-      { class: 'portal-login-cta', type: 'button', disabled: busy, onclick },
-      h('span', {}, busy ? 'Please wait…' : label),
-      busy ? null : renderIcon('arrowRight', { size: 22, stroke: 2 }),
+      { class: 'portal-back-link', type: 'button', 'aria-label': label, onclick: () => go(target) },
+      renderIcon('chevronLeft', { size: 24, stroke: 2 }),
     );
+  const link = (label, onclick) => h('button', { class: 'portal-login-link', type: 'button', onclick }, label);
+  const cta = (label, onclick) =>
+    h('button', { class: 'portal-login-cta', type: 'button', disabled: busy, onclick }, busy ? 'Please wait…' : label);
   const onEnter = (input, fn) =>
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
@@ -1713,17 +1723,12 @@ function renderPortalLogin(ctx) {
     // Personal Mode is GymVym's first screen: sign in, or make an account
     // right here. Someone joining through their gym uses the row under the card.
     append(card, [
-      personal ? null : h('div', { class: 'portal-login-avatar' }, renderIcon('member', { size: 30, stroke: 1.6 })),
-      personal ? title('Sign in to GymVym') : null,
-      personal ? sub('Track workouts, food and activity, with or without a gym.') : null,
+      hasWelcome ? backTo('welcome') : null,
+      title(personal ? 'Welcome back' : 'Sign in'),
+      sub(personal ? 'Use the email or phone number on your account.' : `Use the ${idWords} your ${t('org')} has for you.`),
       h('label', { class: 'portal-field portal-login-field' }, renderIcon('member', { size: 20 }), input),
       errorLine(),
-      h(
-        'button',
-        { class: 'portal-login-cta', type: 'button', onclick: toPassword },
-        h('span', {}, personal ? 'Sign in' : 'Continue'),
-        renderIcon('arrowRight', { size: 22, stroke: 2 }),
-      ),
+      h('button', { class: 'portal-login-cta', type: 'button', onclick: toPassword }, personal ? 'Sign in' : 'Continue'),
       personal
         ? h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('signup') }, 'New to GymVym? Create an account')
         : null,
@@ -1763,7 +1768,7 @@ function renderPortalLogin(ctx) {
     for (const [from, to] of [[first, last], [last, phone], [phone, email]]) onEnter(from.input, () => to.input.focus());
     onEnter(email.input, () => field.querySelector('input').focus());
     append(card, [
-      backTo('identifier'),
+      backTo(hasWelcome ? 'welcome' : 'identifier'),
       title('Create your account'),
       sub('Your workouts, food log and weight stay with you, with or without a gym.'),
       first.field,
@@ -1809,7 +1814,6 @@ function renderPortalLogin(ctx) {
   function paintPassword() {
     const { field, input } = passwordField({ placeholder: 'Password', autocomplete: 'current-password', onSubmit: signIn });
     append(card, [
-      avatar('lock'),
       title('Welcome back'),
       whoChip(),
       field,
@@ -1853,7 +1857,6 @@ function renderPortalLogin(ctx) {
     const fresh = setupReason === 'new';
     append(card, [
       backTo('password'),
-      avatar('key'),
       title(fresh ? 'Set up your password' : 'Forgot your password?'),
       sub(
         fresh
@@ -1915,7 +1918,6 @@ function renderPortalLogin(ctx) {
 
     append(card, [
       backTo('setup'),
-      avatar('mail'),
       title('Check your email'),
       sub(`We sent a 6-digit code to ${emailHint}. It works for 15 minutes.`),
       h('label', { class: 'portal-field portal-login-field' }, renderIcon('key', { size: 20 }), codeInput),
@@ -1943,7 +1945,6 @@ function renderPortalLogin(ctx) {
     const { field, input } = passwordField({ placeholder: 'New password', autocomplete: 'new-password', onSubmit: choose });
     append(card, [
       backTo('identifier', '‹ Cancel'),
-      avatar('key'),
       title('Choose your password'),
       sub(`Hi ${pending.member.first_name}, you signed in with a temporary password. Pick your own to keep your account safe.`),
       field,
@@ -1972,7 +1973,6 @@ function renderPortalLogin(ctx) {
   function paintWhatsApp() {
     append(card, [
       backTo('setup'),
-      avatar('whatsapp'),
       title('Get it on WhatsApp'),
       sub(
         whatsappReason === 'no_email'
@@ -2005,7 +2005,6 @@ function renderPortalLogin(ctx) {
 
   function paintSent() {
     append(card, [
-      avatar('whatsapp'),
       title('Check your WhatsApp'),
       sub(
         `We sent your login details to ${phoneHint}. Sign in with the password in the message, then choose your own.`,
@@ -2024,97 +2023,172 @@ function renderPortalLogin(ctx) {
     };
     append(card, [
       backTo('password'),
-      avatar('member'),
       title('Ask the front desk'),
       sub(copy[deskReason]),
       cta('Back to sign in', () => go('password')),
     ]);
   }
 
-  paint();
-
-  // The gym photo and the 3D dumbbell are gym art; a study hall keeps the
-  // same card on the plain gold-glow backdrop.
-  const showArt = !isLibrary();
-
-  return h(
-    'div',
-    { class: `portal-login${showArt ? ' has-art' : ''}` },
+  /** The wordmark: the gym's logo and name, or GymVym's own. */
+  const brand = () =>
     h(
       'div',
-      { class: 'portal-login-stage' },
-      h('span', { class: 'portal-login-stripe portal-login-stripe-tl', 'aria-hidden': 'true' }),
-      h('span', { class: 'portal-login-stripe portal-login-stripe-r', 'aria-hidden': 'true' }),
+      { class: 'portal-login-brand' },
+      logoUrl || personal
+        ? h('img', { class: 'portal-login-logo-img', src: logoUrl || GYMVYM_MARK, alt: '' })
+        : h('div', { class: 'portal-login-logo' }, renderIcon(isCoaching() ? 'graduation' : isLibrary() ? 'book' : 'dumbbell', { size: 20 })),
+      h('h1', { class: 'portal-login-gymname' }, gymName),
+    );
+
+  // The store app serves every gym: a member who picked the wrong one must be
+  // able to get back to the finder before signing in.
+  const canChangeGym = !personal && isNativeApp && !gymLocked;
+
+  /* ── 0. Welcome: photo slides, Get started / I have an account ── */
+
+  function buildWelcome() {
+    let index = 0;
+    const photos = WELCOME_SLIDES.map((slide, i) =>
+      h('img', {
+        class: `portal-welcome-photo${i === 0 ? ' is-active' : ''}`,
+        src: slide.photo,
+        alt: '',
+        // Until a slide has its own photo it shows the gym photo; without
+        // that too, the plain canvas.
+        onerror: (event) => {
+          const img = event.currentTarget;
+          if (img.dataset.fallback) img.remove();
+          else {
+            img.dataset.fallback = '1';
+            img.src = WELCOME_FALLBACK_PHOTO;
+          }
+        },
+      }));
+    const heading = h('h2', { class: 'portal-welcome-title' });
+    const line = h('p', { class: 'portal-welcome-sub' });
+    const dots = WELCOME_SLIDES.map((_, i) =>
+      h(
+        'button',
+        { class: 'portal-welcome-dot', type: 'button', 'aria-label': `Slide ${i + 1} of ${WELCOME_SLIDES.length}`, onclick: () => { show(i); restart(); } },
+        h('span', {}),
+      ));
+
+    function show(i) {
+      index = (i + WELCOME_SLIDES.length) % WELCOME_SLIDES.length;
+      photos.forEach((img, n) => img.classList.toggle('is-active', n === index));
+      dots.forEach((dot, n) => dot.setAttribute('aria-current', String(n === index)));
+      heading.textContent = WELCOME_SLIDES[index].title;
+      line.textContent = WELCOME_SLIDES[index].line;
+    }
+
+    // Advances every few seconds while on screen; stops once the screen is gone.
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    function restart() {
+      clearInterval(welcomeTimer);
+      if (still) return;
+      let seen = false;
+      welcomeTimer = setInterval(() => {
+        if (!view.isConnected) {
+          if (seen) clearInterval(welcomeTimer);
+          return;
+        }
+        seen = true;
+        show(index + 1);
+      }, 5000);
+    }
+
+    const view = h(
+      'div',
+      { class: 'portal-welcome' },
+      ...photos,
+      h('div', { class: 'portal-welcome-scrim', 'aria-hidden': 'true' }),
+      brand(),
       h(
         'div',
-        { class: 'portal-login-brand' },
-        logoUrl || personal
-          ? h('img', { class: 'portal-login-logo-img', src: logoUrl || GYMVYM_MARK, alt: '' })
-          : h('div', { class: 'portal-login-logo' }, renderIcon(isCoaching() ? 'graduation' : isLibrary() ? 'book' : 'dumbbell', { size: 30 })),
-        h('h1', { class: 'portal-login-gymname' }, ...loginHeadline(gymName)),
-      ),
-      h(
-        'div',
-        { class: 'portal-login-card-wrap' },
-        // Personal Mode's card opens with its title, which the dumbbell would cover.
-        showArt && !personal
-          ? h('img', {
-            class: 'portal-login-dumbbell',
-            src: '/images/portal/login-dumbbell.webp',
-            alt: '',
-            onerror: (event) => event.currentTarget.remove(),
-          })
-          : null,
-        card,
-        // Personal Mode: the second way in, for a member whose gym runs
-        // GymVym. It opens the finder (scan the desk poster, or type the code).
+        { class: 'portal-welcome-foot' },
+        h('div', { class: 'portal-welcome-dots' }, ...dots),
+        heading,
+        line,
+        h('button', { class: 'portal-login-cta', type: 'button', onclick: () => go(personal ? 'signup' : 'identifier') }, personal ? 'Get started' : 'Sign in'),
         personal
-          ? h(
-            'button',
-            {
-              class: 'portal-login-gymcode',
-              type: 'button',
-              onclick: () => (isNativeApp ? forgetGym() : window.location.assign('/#/portal/find-gym')),
-            },
-            h('span', { class: 'portal-login-gymcode-ico' }, renderIcon('scan', { size: 22 })),
-            h(
-              'span',
-              { class: 'portal-login-gymcode-text' },
-              h('strong', {}, 'Have a gym code or poster QR?'),
-              h('small', {}, 'Sign in with the login your gym gave you'),
-            ),
-            renderIcon('chevronRight', { size: 18 }),
-          )
-          // The store app serves every gym: a member who picked the wrong one
-          // must be able to get back to the finder before signing in.
-          : isNativeApp && !gymLocked
-            ? h(
-              'p',
-              { class: 'portal-login-switch' },
-              `Not your ${t('org')}?`,
-              h('button', { class: 'portal-login-link', type: 'button', onclick: forgetGym }, `Change ${t('org')}`),
-            )
+          ? h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('identifier') }, 'I have an account')
+          : canChangeGym
+            ? h('button', { class: 'portal-login-alt', type: 'button', onclick: forgetGym }, `Not your ${t('org')}? Change it`)
             : null,
-        h(
-          'p',
-          { class: 'portal-login-switch' },
-          h('a', { class: 'portal-login-link', href: publicPageUrl('/privacy'), target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'),
-        ),
+      ),
+    );
+
+    // Swipe left or right to move between slides.
+    let startX = null;
+    view.addEventListener('pointerdown', (event) => { startX = event.clientX; });
+    view.addEventListener('pointerup', (event) => {
+      if (startX === null) return;
+      const dx = event.clientX - startX;
+      startX = null;
+      if (Math.abs(dx) < 40) return;
+      show(index + (dx < 0 ? 1 : -1));
+      restart();
+    });
+
+    show(0);
+    restart();
+    return view;
+  }
+
+  formStage = h(
+    'div',
+    { class: 'portal-login-stage' },
+    brand(),
+    h(
+      'div',
+      { class: 'portal-login-card-wrap' },
+      card,
+      // Personal Mode: the second way in, for a member whose gym runs
+      // GymVym. It opens the finder (scan the desk poster, or type the code).
+      personal
+        ? h(
+          'button',
+          {
+            class: 'portal-login-gymcode',
+            type: 'button',
+            onclick: () => (isNativeApp ? forgetGym() : window.location.assign('/#/portal/find-gym')),
+          },
+          h('span', { class: 'portal-login-gymcode-ico' }, renderIcon('scan', { size: 22 })),
+          h(
+            'span',
+            { class: 'portal-login-gymcode-text' },
+            h('strong', {}, 'Have a gym code or poster QR?'),
+            h('small', {}, 'Sign in with the login your gym gave you'),
+          ),
+          renderIcon('chevronRight', { size: 18 }),
+        )
+        : canChangeGym
+          ? h(
+            'p',
+            { class: 'portal-login-switch' },
+            `Not your ${t('org')}?`,
+            h('button', { class: 'portal-login-link', type: 'button', onclick: forgetGym }, `Change ${t('org')}`),
+          )
+          : null,
+      h(
+        'p',
+        { class: 'portal-login-switch portal-login-legal' },
+        h('a', { class: 'portal-login-link', href: publicPageUrl('/privacy'), target: '_blank', rel: 'noopener noreferrer' }, 'Privacy policy'),
       ),
     ),
   );
+
+  paint();
+  return root;
 }
 
-/**
- * The gym name with one word picked out in the accent colour, the way the
- * login art reads: "The <gold's> standard fitness gym". That is the first
- * word that is not a leading "The"; a one-word name is highlighted whole.
- */
-function loginHeadline(name) {
-  const words = String(name).trim().split(/\s+/);
-  const pick = words.length > 1 && /^the$/i.test(words[0]) ? 1 : 0;
-  return words.flatMap((word, i) => [i ? ' ' : null, i === pick ? h('em', {}, word) : word]);
-}
+/* The welcome slides. Each photo is optional (see buildWelcome). */
+const WELCOME_FALLBACK_PHOTO = '/images/portal/login-bg.webp';
+const WELCOME_SLIDES = [
+  { photo: '/images/portal/welcome-1.webp', title: 'Train with\na plan', line: 'Workouts for your goal, logged set by set.' },
+  { photo: '/images/portal/welcome-2.webp', title: 'Eat for\nyour goal', line: 'Calories and protein, tracked meal by meal.' },
+  { photo: '/images/portal/welcome-3.webp', title: 'Earn your\nrank', line: 'Every muscle ranks up, from Silver to Radiant.' },
+];
 
 /* ══════════════════════════════════════════════ Diet & workout tracking ══ */
 

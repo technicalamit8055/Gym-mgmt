@@ -1056,11 +1056,10 @@ export function renderFindGym() {
     'div',
     // The gym photo is gym art: CoachBook's finder keeps the plain backdrop,
     // like an institute's own sign-in screen.
-    { class: `portal-login${coachBookApp ? '' : ' has-art'} findgym` },
+    { class: 'portal-login findgym' },
     h(
       'div',
       { class: 'portal-login-stage findgym-stage' },
-      h('span', { class: 'portal-login-stripe portal-login-stripe-tl', 'aria-hidden': 'true' }),
       h(
         'div',
         { class: 'portal-login-brand' },
@@ -1069,7 +1068,7 @@ export function renderFindGym() {
           src: coachBookApp ? '/icons/coaching/icon-192.png' : '/images/brand/gymvym-icon.webp',
           alt: nativeAppName,
         }),
-        h('h1', { class: 'portal-login-gymname' }, 'Find your ', h('em', {}, PLACE)),
+        h('h1', { class: 'portal-login-gymname' }, `Find your ${PLACE}`),
         h('p', { class: 'findgym-tagline' }, `Scan the QR at your ${PLACE}’s front desk, enter its code, or search by name.`),
       ),
       h('div', { class: 'portal-login-card-wrap' }, card),

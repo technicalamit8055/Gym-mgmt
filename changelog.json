@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "cabba79ba040",
+      "date": "2026-12-05T21:52:06+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Add member-app welcome slides and simplify the sign-in screens"
+    },
+    {
       "key": "a68ca2456148",
       "date": "2026-12-05T21:23:23+05:30",
       "type": "improved",
