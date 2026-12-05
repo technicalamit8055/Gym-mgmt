@@ -122,7 +122,7 @@ import { issuePasswordReset } from '../passwordReset.js';
 import { createLimiter } from '../rateLimit.js';
 import { s3Configured } from '../s3.js';
 import { tenantPlatformUrl, tenantUrl } from '../tenant.js';
-import { BUSINESS_TYPES } from '../verticals.js';
+import { BUSINESS_TYPES, verticalFor } from '../verticals.js';
 import {
   deleteTenant,
   expireOverdueTrials,
@@ -404,6 +404,8 @@ platformAdminRoutes.patch('/tenants/:slug', (req, res) => {
     gym_name: { type: 'string', min: 2, max: 120 },
     currency: { type: 'string', min: 1, max: 8 },
     timezone: { type: 'string', max: 64 },
+    // Colour is operator-only: the owner's own PATCH does not accept it.
+    theme: { type: 'enum', values: verticalFor(tenant.business_type).themes },
   });
 
   if (body.timezone) {
@@ -415,6 +417,7 @@ platformAdminRoutes.patch('/tenants/:slug', (req, res) => {
   }
 
   const updated = updateTenantProfile(tenant.slug, {
+    theme: body.theme,
     gymName: body.gym_name,
     currency: body.currency ? body.currency.toUpperCase() : undefined,
     timezone: body.timezone,

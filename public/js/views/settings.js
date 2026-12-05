@@ -2,7 +2,7 @@ import { ApiError, api, gymPathUrl, pathSlug, session } from '../api.js';
 import { buildForm, date, h, isFullscreen, openModal, relativeDays, renderIcon, setCurrency, toast, toggleFullscreen } from '../ui.js';
 import { cropAndResizeImage, makeAppIcon } from '../photo.js';
 import { appPosterNode, downloadAppPosterPng, printAppPoster } from '../qrcard.js';
-import { getAppMode, getAppTheme, isCoaching, isLibrary, setAppMode, setAppTheme, t, tl } from '../vertical.js';
+import { getAppMode, isCoaching, isLibrary, setAppMode, t, tl } from '../vertical.js';
 import { customDomainCard } from './customDomains.js';
 import { instituteLandingSettingsCard } from './coaching/landingPage.js';
 
@@ -653,30 +653,6 @@ export async function renderSettings({ reload }) {
     );
   };
 
-  const palettes = isCoaching()
-    ? [
-      { id: 'indigo', name: 'Scholar Indigo', color: '#818cf8' },
-      { id: 'ocean', name: 'Ocean Teal', color: '#2dd4bf' },
-      { id: 'plum', name: 'Royal Plum', color: '#e879f9' },
-      { id: 'saffron', name: 'Saffron', color: '#fb923c' },
-    ]
-    : isLibrary()
-    ? [
-      { id: 'emerald', name: 'Emerald Lounge', color: '#10b981' },
-      { id: 'sapphire', name: 'Sapphire Night', color: '#38bdf8' },
-      { id: 'violet', name: 'Nordic Violet', color: '#a78bfa' },
-      { id: 'mocha', name: 'Mocha Academic', color: '#f59e0b' },
-    ]
-    : [
-      { id: 'flame', name: 'Flame Orange', color: '#f97316' },
-      { id: 'crimson', name: 'Crimson Power', color: '#ef4444' },
-      { id: 'cyber', name: 'Cyber Volt Lime', color: '#84cc16' },
-      { id: 'ultramarine', name: 'Ultramarine Blue', color: '#3b82f6' },
-      { id: 'gold', name: 'Golden Amber', color: '#f4b400' },
-      { id: 'steel', name: 'Dark Steel', color: '#c6f432' },
-    ];
-  const currentTheme = getAppTheme() || (isCoaching() ? 'indigo' : isLibrary() ? 'emerald' : 'flame');
-
   const grid = h(
     'div',
     { class: 'grid cols-2 stg-grid' },
@@ -711,57 +687,6 @@ export async function renderSettings({ reload }) {
         art('display-mode.svg', 'top-right stg-art-mode'),
         cardHead('monitor', 'violet', 'Display Mode', 'Switch between a dark and light interface.'),
         h('div', { class: 'row stg-options' }, modeButton('dark', 'moon', 'Dark'), modeButton('light', 'sun', 'Light')),
-      ),
-      h(
-        'div',
-        { class: 'card stg-card' },
-        cardHead(
-          'palette',
-          'brand',
-          'Aesthetic Theme Palette',
-          `Pick a color palette for your ${noun}. It applies on every device, including the ${t('member').toLowerCase()} app.`,
-        ),
-        isAdmin
-          ? null
-          : h('p', { class: 'muted', style: 'margin:0 0 12px;font-size:13px' }, 'Only an admin can change this.'),
-        h(
-          'div',
-          { class: 'stg-swatches' },
-          palettes.map((t) => {
-            const active = currentTheme === t.id;
-            // The active swatch is the live theme, so .btn.primary already has
-            // the right label colour for it; the rest are tinted from their own
-            // colour over the current surface, which reads in both modes.
-            return h(
-              'button',
-              {
-                class: `btn stg-swatch${active ? ' primary' : ''}`,
-                type: 'button',
-                style: `--swatch:${t.color}`,
-                'aria-pressed': String(active),
-                disabled: !isAdmin,
-                onclick: async () => {
-                  if (active) return;
-                  // Saved on the gym, not this browser: every other device
-                  // picks it up on its next open (see setVertical()).
-                  let updated;
-                  try {
-                    ({ tenant: updated } = await api.updateGym({ theme: t.id }));
-                  } catch (err) {
-                    toast(err.message || 'Could not change the theme', 'error');
-                    return;
-                  }
-                  setAppTheme(updated.theme);
-                  window.dispatchEvent(new CustomEvent('gymbook:gym-updated', { detail: updated }));
-                  toast(`Switched to ${t.name} theme for everyone`);
-                  await reload();
-                },
-              },
-              h('span', { class: 'stg-swatch-dot' }),
-              h('span', {}, t.name),
-            );
-          }),
-        ),
       ),
       subscriptionCard(tenant, billing, reload),
       payments ? onlinePaymentsCard(payments, { reload }) : null,

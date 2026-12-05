@@ -204,7 +204,7 @@ function buildRoutes() {
       pattern: /^\/settings$/,
       title: t('settings'),
       icon: 'settings',
-      subtitle: `Manage your ${isLibrary() ? 'library' : 'gym'} details, appearance and system preferences`,
+      subtitle: `Manage your ${isLibrary() ? 'library' : 'gym'} details and system preferences`,
       view: renderSettings,
     },
     {

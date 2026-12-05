@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "key": "a68ca2456148",
+      "date": "2026-12-05T21:23:23+05:30",
+      "type": "improved",
+      "products": [
+        "gym",
+        "library",
+        "coaching"
+      ],
+      "title": "Make the colour theme operator-only, default gyms to Turf Green"
+    },
+    {
       "key": "1ddfa6585aae",
       "date": "2026-12-05T17:43:22+05:30",
       "type": "new",

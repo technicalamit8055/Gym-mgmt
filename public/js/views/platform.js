@@ -326,6 +326,34 @@ function aiCard(tenant, onChange) {
   );
 }
 
+const THEMES = {
+  gym: [
+    ['turf', 'Turf Green'],
+    ['flame', 'Flame Orange'],
+    ['crimson', 'Crimson Power'],
+    ['cyber', 'Cyber Volt Lime'],
+    ['ultramarine', 'Ultramarine Blue'],
+    ['gold', 'Golden Amber'],
+    ['steel', 'Dark Steel'],
+  ],
+  library: [
+    ['emerald', 'Emerald Lounge'],
+    ['sapphire', 'Sapphire Night'],
+    ['violet', 'Nordic Violet'],
+    ['mocha', 'Mocha Academic'],
+  ],
+  coaching: [
+    ['indigo', 'Scholar Indigo'],
+    ['ocean', 'Ocean Teal'],
+    ['plum', 'Royal Plum'],
+    ['saffron', 'Saffron'],
+  ],
+};
+
+function themeOptions(tenant) {
+  return (THEMES[tenant.business_type] || THEMES.gym).map(([value, label]) => ({ value, label }));
+}
+
 /** Edits a gym's identity on its owner's behalf — the support case where a
  * name was typed wrong at signup or a timezone was never set. */
 function openEditModal(tenant, onSaved) {
@@ -341,11 +369,20 @@ function openEditModal(tenant, onSaved) {
           value: tenant.timezone || '',
           hint: 'IANA name, e.g. Asia/Kolkata. Blank uses the server’s own.',
         },
+        {
+          name: 'theme',
+          label: 'Colour theme',
+          type: 'select',
+          value: tenant.theme || themeOptions(tenant)[0].value,
+          options: themeOptions(tenant),
+          hint: 'Applies to the staff app and the member app. Owners cannot change it.',
+          full: true,
+        },
       ],
       {
         submitLabel: 'Save changes',
         onSubmit: async (values) => {
-          const payload = { gym_name: values.gym_name, currency: values.currency };
+          const payload = { gym_name: values.gym_name, currency: values.currency, theme: values.theme };
           // Sent only when non-blank: the server treats an empty string as
           // "not supplied" and COALESCEs it away, so clearing is a no-op
           // rather than an error.

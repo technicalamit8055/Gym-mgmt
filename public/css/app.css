@@ -400,6 +400,42 @@ body[data-vertical='gym'][data-theme='steel'] {
   --sheet-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 24px 48px -24px rgba(0, 0, 0, 0.7), inset 0 1px 0 var(--hairline);
 }
 
+/* Preset 7: Turf Green, the gym default. Dark Steel's low-glare build with a
+   warmer finish: near-black canvas, neutral graphite cards a clear step up,
+   warm off-white text, hairline rules instead of shadows, and one vivid green
+   kept for what is live (the primary action, timers, today's numbers). */
+body[data-vertical='gym'][data-theme='turf'] {
+  --on-brand: #072411;
+  --brand: #42e66c;
+  --brand-soft: rgba(66, 230, 108, 0.12);
+  --brand-glow: rgba(66, 230, 108, 0.06);
+  --bg: #0b0c0c;
+  --bg-alt: #121414;
+  --surface: #1b1d1e;
+  --surface-2: #252829;
+  --border: #303334;
+  --text: #f3f5ef;
+  --muted: #a7aaa9;
+  --hairline: rgba(243, 245, 239, 0.05);
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, 0.45);
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.45), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 20px 44px -20px rgba(0, 0, 0, 0.7);
+  --num-size-timer: var(--text-display-sm);
+  --num-size-input: var(--text-title-sm);
+  --num-size-stat: var(--text-title-sm);
+  --num-weight-input: 700;
+  --num-weight-stat: 700;
+  --num-weight-done: 800;
+  --num-weight-scale: 900;
+  --num-tracking: -0.02em;
+  --num-accent: var(--brand-ink);
+  --sheet-glow: transparent;
+  --backdrop-glow: transparent;
+  --sheet-surface: color-mix(in srgb, var(--surface) 90%, transparent);
+  --sheet-blur: blur(16px);
+  --sheet-shadow: 0 0 0 1px rgba(243, 245, 239, 0.08), 0 32px 96px -24px rgba(0, 0, 0, 0.6);
+}
+
 /* The member app's dark mode is true black, whatever the gym's preset: the
    presets above tint every surface with the brand hue (Ultramarine reads as
    navy), which looks washed out on a phone. Only the accent keeps the gym's
@@ -426,6 +462,18 @@ body[data-app='member'][data-mode='dark'][data-vertical='gym'][data-theme='steel
   --text: #e6e8eb;
   --muted: #9299a3;
   --hairline: rgba(255, 255, 255, 0.05);
+}
+
+/* Turf Green's surfaces are untinted too: keep them in the member app. */
+body[data-app='member'][data-mode='dark'][data-vertical='gym'][data-theme='turf'] {
+  --bg: #0b0c0c;
+  --bg-alt: #121414;
+  --surface: #1b1d1e;
+  --surface-2: #252829;
+  --border: #303334;
+  --text: #f3f5ef;
+  --muted: #a7aaa9;
+  --hairline: rgba(243, 245, 239, 0.05);
 }
 
 body[data-app='member'][data-mode='dark'][data-vertical] .portal-app {
@@ -10477,6 +10525,25 @@ body[data-vertical='gym'][data-theme='steel'][data-mode='light'] {
   color-scheme: light;
 }
 
+/* Turf Green in daylight: warm neutral greys under white cards, hairline
+   outlines, shadows nearly gone; the green deepens for text (brand ink). */
+body[data-vertical='gym'][data-theme='turf'][data-mode='light'] {
+  --bg: #eef0ec;
+  --bg-alt: #f6f7f4;
+  --surface: #ffffff;
+  --surface-2: #e7eae5;
+  --border: #d2d6cf;
+  --text: #0b0c0c;
+  --muted: #4f5351;
+  --shadow-sm: 0 1px 0 rgba(11, 12, 12, 0.06);
+  --shadow: 0 1px 0 rgba(11, 12, 12, 0.06), 0 8px 20px -12px rgba(11, 12, 12, 0.18);
+  --shadow-lg: 0 20px 44px -20px rgba(11, 12, 12, 0.28);
+  --hairline: rgba(11, 12, 12, 0.05);
+  --sheet-surface: color-mix(in srgb, var(--surface) 94%, transparent);
+  --sheet-shadow: 0 0 0 1px rgba(11, 12, 12, 0.08), 0 24px 48px -24px rgba(11, 12, 12, 0.3);
+  color-scheme: light;
+}
+
 /* Brand ink per preset in light mode: the brand darkened just enough for
    4.6:1 on --surface-2 under a 20% brand tint (the --brand-soft chips), so brand-coloured text, icons and
    focus rings stay readable on white. Raw --brand stays the fill colour.
@@ -10488,6 +10555,7 @@ body[data-vertical='gym'][data-theme='cyber'][data-mode='light'] { --brand-ink: 
 body[data-vertical='gym'][data-theme='ultramarine'][data-mode='light'] { --brand-ink: #2a5caf; }
 body[data-vertical='gym'][data-theme='gold'][data-mode='light'] { --brand-ink: #815f00; }
 body[data-vertical='gym'][data-theme='steel'][data-mode='light'] { --brand-ink: #475700; }
+body[data-vertical='gym'][data-theme='turf'][data-mode='light'] { --brand-ink: #006b2a; }
 body[data-vertical='library'][data-mode='light'],
 body[data-vertical='library'][data-theme='emerald'][data-mode='light'] { --brand-ink: #0a6f4d; }
 body[data-vertical='library'][data-theme='sapphire'][data-mode='light'] { --brand-ink: #1f6a8b; }
@@ -38737,66 +38805,6 @@ body:not([data-mode='light']) .stg-logo-btn.danger {
   color: var(--brand-ink);
   background: color-mix(in srgb, var(--brand) 16%, var(--surface));
   border-color: color-mix(in srgb, var(--brand) 40%, transparent);
-}
-
-/* Theme palette */
-/* Four across when the card has the room, otherwise an even two-by-two —
-   never the lopsided three-and-one that auto-fit would give. */
-.stg-card:has(.stg-swatches) {
-  container-type: inline-size;
-}
-
-.stg-swatches {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-@container (min-width: 600px) {
-  .stg-swatches {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* Five presets (gym) sit 3 + 2 rather than leaving one stranded under four. */
-@container (min-width: 600px) {
-  .stg-swatches:has(> :nth-child(5)) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.stg-swatch {
-  justify-content: flex-start;
-  gap: 10px;
-  min-height: 38px;
-  padding: 0 12px;
-  font-size: var(--text-small);
-  font-weight: 550;
-  border-radius: 9px;
-}
-
-.stg-swatch:not(.primary) {
-  background: color-mix(in srgb, var(--swatch) 11%, var(--surface));
-  border-color: color-mix(in srgb, var(--swatch) 14%, transparent);
-  box-shadow: none;
-}
-
-.stg-swatch:not(.primary):hover {
-  background: color-mix(in srgb, var(--swatch) 18%, var(--surface));
-  border-color: color-mix(in srgb, var(--swatch) 40%, transparent);
-}
-
-.stg-swatch-dot {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--swatch);
-  box-shadow: 0 0 0 2px color-mix(in srgb, #fff 70%, transparent);
-}
-
-.stg-swatch.primary .stg-swatch-dot {
-  background: color-mix(in srgb, var(--swatch) 55%, #b91c1c);
 }
 
 /* Label/value panel (subscription, address) */

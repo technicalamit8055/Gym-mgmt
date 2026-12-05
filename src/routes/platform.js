@@ -307,7 +307,6 @@ platformRoutes.patch('/tenant', requireAuth, requireRole('admin'), (req, res) =>
     gym_name: { type: 'string', min: 2, max: 120 },
     currency: { type: 'string', min: 1, max: 8 },
     timezone: { type: 'string', max: 64 },
-    theme: { type: 'enum', values: verticalFor(req.tenant.business_type).themes },
     // Sent empty to clear it: COALESCE keeps '' rather than the old value.
     tagline: { type: 'string', max: 60 },
     address_line: { type: 'string', max: 200 },
@@ -352,7 +351,6 @@ platformRoutes.patch('/tenant', requireAuth, requireRole('admin'), (req, res) =>
     gymName: body.gym_name,
     currency: body.currency ? body.currency.toUpperCase() : undefined,
     timezone: body.timezone,
-    theme: body.theme,
     tagline: body.tagline,
     addressLine: body.address_line,
     city: body.city,

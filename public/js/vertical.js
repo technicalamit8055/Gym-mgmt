@@ -43,7 +43,7 @@ systemDark?.addEventListener?.('change', () => {
 
 let currentMode = storedMode();
 
-const DEFAULT_THEME = { gym: 'flame', library: 'emerald', coaching: 'indigo' };
+const DEFAULT_THEME = { gym: 'turf', library: 'emerald', coaching: 'indigo' };
 
 /**
  * The palette the owner saved on this gym (see publicTenant in

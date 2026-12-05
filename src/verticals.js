@@ -37,9 +37,9 @@ export const VERTICALS = {
      * existed. nextMemberCode() binds the offset off this length. */
     memberCodePrefix: 'GM',
     iconDir: '/icons',
-    /** Colour palettes the owner can pick in settings; the first is the
-     * default. Each id has a matching body[data-theme] block in app.css. */
-    themes: ['flame', 'crimson', 'cyber', 'ultramarine', 'gold', 'steel'],
+    /** Colour palettes the operator can set on a gym (owners cannot); the
+     * first is the default. Each id has a matching body[data-theme] block in app.css. */
+    themes: ['turf', 'flame', 'crimson', 'cyber', 'ultramarine', 'gold', 'steel'],
     vocabulary: {
       org: 'gym',
       member: 'member',
