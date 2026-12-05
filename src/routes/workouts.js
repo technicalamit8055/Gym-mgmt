@@ -23,6 +23,7 @@ import {
   fitnessSettings,
   muscleGroupOf,
 } from '../fitness.js';
+import { withMemberData } from '../personal.js';
 import { createLimiter } from '../rateLimit.js';
 import { parse, today, toInt } from '../validate.js';
 import { requireModule } from '../verticals.js';
@@ -338,39 +339,63 @@ workoutRoutes.get('/members/:memberId', (req, res) => {
     [memberId],
   );
 
-  const logs = all(
-    `SELECT * FROM workout_logs WHERE member_id = ? ORDER BY log_date DESC, id DESC LIMIT ?`,
-    [memberId, Math.min(toInt(req.query.limit, 20), 100)],
-  );
-
-  // The plan the member switched to themselves, if any — a trainer reading
-  // this card needs to know their routine is not the one being trained.
-  const ownPlan = get(
-    `SELECT wp.id, wp.name, wp.days_per_week, wp.updated_at
-     FROM members m JOIN workout_plans wp ON wp.id = m.own_workout_plan_id
-     WHERE m.id = ? AND wp.member_id = m.id AND wp.member_created = 1`,
-    [memberId],
-  );
-
-  res.json({
-    assignment: assignment ? { ...assignment, plan: workoutPlanTree(assignment.plan_id, { withMedia: true }) } : null,
-    own_plan: ownPlan ?? null,
-    logs,
-    prs: all('SELECT * FROM exercise_prs WHERE member_id = ? ORDER BY est_1rm_kg DESC', [memberId]),
+  // A member with a GymVym account keeps their history there (src/personal.js).
+  const history = withMemberData(memberId, (id) => ({
+    logs: all(`SELECT * FROM workout_logs WHERE member_id = ? ORDER BY log_date DESC, id DESC LIMIT ?`, [
+      id,
+      Math.min(toInt(req.query.limit, 20), 100),
+    ]),
+    prs: all('SELECT * FROM exercise_prs WHERE member_id = ? ORDER BY est_1rm_kg DESC', [id]),
     stats: get(
       `SELECT COUNT(*) AS total_workouts,
               COALESCE(SUM(total_volume_kg), 0) AS lifetime_volume_kg,
               COALESCE(SUM(duration_seconds), 0) AS lifetime_seconds,
               MAX(log_date) AS last_workout_on
        FROM workout_logs WHERE member_id = ?`,
-      [memberId],
+      [id],
     ),
+    ownPlan: get(
+      `SELECT wp.id, wp.name, wp.days_per_week, wp.updated_at
+       FROM members m JOIN workout_plans wp ON wp.id = m.own_workout_plan_id
+       WHERE m.id = ? AND wp.member_id = m.id AND wp.member_created = 1`,
+      [id],
+    ),
+  }));
+
+  res.json({
+    assignment: assignment ? { ...assignment, plan: workoutPlanTree(assignment.plan_id, { withMedia: true }) } : null,
+    // The plan the member switched to themselves, if any — a trainer reading
+    // this card needs to know their routine is not the one being trained.
+    own_plan: history.ownPlan ?? null,
+    logs: history.logs,
+    prs: history.prs,
+    stats: history.stats,
   });
 });
 
 /** One session, sets included — the drill-down behind a row in the history
  * table, for a trainer checking what a member actually did. */
 workoutRoutes.get('/logs/:id', (req, res) => {
+  // `member_id` names whose session it is: a member with a GymVym account
+  // keeps their sessions in it (src/personal.js), where ids are the account's.
+  const memberId = toInt(req.query.member_id, null);
+  if (memberId) {
+    const member = get('SELECT id, code, first_name, last_name FROM members WHERE id = ?', [memberId]);
+    if (!member) throw notFound('Member not found');
+    const found = withMemberData(memberId, (id) => {
+      const row = get('SELECT * FROM workout_logs WHERE id = ? AND member_id = ?', [Number(req.params.id), id]);
+      return row && { row, sets: all('SELECT * FROM workout_log_sets WHERE log_id = ? ORDER BY sort_order, id', [row.id]) };
+    });
+    if (!found) throw notFound('Workout log not found');
+    return res.json({
+      ...found.row,
+      member_id: member.id,
+      member_code: member.code,
+      first_name: member.first_name,
+      last_name: member.last_name,
+      sets: attachCatalogToExercises(found.sets),
+    });
+  }
   const log = get(
     `SELECT l.*, m.code AS member_code, m.first_name, m.last_name
      FROM workout_logs l JOIN members m ON m.id = l.member_id WHERE l.id = ?`,

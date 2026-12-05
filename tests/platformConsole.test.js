@@ -413,29 +413,46 @@ describe('member app after a gym lapses', () => {
     assert.equal((await suspend()).status, 200);
   });
 
-  it('closes the member app with the rest of the gym by default', async () => {
+  it('keeps members in their own workouts and diet by default, and closes the gym’s screens', async () => {
     const list = await call('GET', '/api/platform/admin/tenants', null, { token: ops });
     assert.equal(list.body.items.find((t) => t.slug === 'lapsed-gym').member_app_after_lapse, false);
-    assert.equal((await call('GET', '/api/portal/me', null, ctx(memberToken))).status, 402);
+    const me = await call('GET', '/api/portal/me', null, ctx(memberToken));
+    assert.equal(me.status, 200);
+    assert.equal(me.body.gym_lapsed, true, 'the app hides the gym’s screens');
+    assert.equal((await call('GET', '/api/portal/fitness/status', null, ctx(memberToken))).status, 200);
+    assert.equal((await call('GET', '/api/portal/sessions', null, ctx(memberToken))).status, 200);
+    // Workouts answer as they would at an open gym: here, the add-on's own
+    // paywall (this member has no tracker), never the gym's lapse.
+    const logs = await call('GET', '/api/portal/workouts/logs', null, ctx(memberToken));
+    assert.ok(logs.status === 200 || logs.body.details?.code === 'fitness_addon_required', JSON.stringify(logs.body));
+    // The gym's own business stays closed until it pays.
+    for (const path of ['/api/portal/pass', '/api/portal/classes', '/api/portal/payments', '/api/portal/store', '/api/portal/leaderboard/hub']) {
+      assert.equal((await call('GET', path, null, ctx(memberToken))).status, 402, path);
+    }
+    assert.equal((await call('GET', '/api/members', null, ctx(staffToken))).status, 402);
   });
 
-  it('lets members back in, and only members, once the operator keeps the app open', async () => {
+  it('opens the whole member app, and only to members, once the operator keeps it open', async () => {
     const res = await setMemberApp(true);
     assert.equal(res.status, 200);
     assert.equal(res.body.tenant.member_app_after_lapse, 1);
     assert.equal(res.body.tenant.logo_bytes, undefined);
 
-    assert.equal((await call('GET', '/api/portal/me', null, ctx(memberToken))).status, 200);
+    const me = await call('GET', '/api/portal/me', null, ctx(memberToken));
+    assert.equal(me.status, 200);
+    assert.equal(me.body.gym_lapsed, false);
     assert.equal((await call('GET', '/api/portal/notifications', null, ctx(memberToken))).status, 200);
+    assert.equal((await call('GET', '/api/portal/pass', null, ctx(memberToken))).status, 200);
     // Staff stay locked out until the gym pays.
     assert.equal((await call('GET', '/api/members', null, ctx(staffToken))).status, 402);
     // A path that merely starts with "portal" is not the member app.
     assert.equal((await call('GET', '/api/portalx', null, ctx(staffToken))).status, 402);
   });
 
-  it('closes it again when the operator restricts the gym', async () => {
+  it('closes the gym’s screens again when the operator restricts the gym', async () => {
     assert.equal((await setMemberApp(false)).status, 200);
-    assert.equal((await call('GET', '/api/portal/me', null, ctx(memberToken))).status, 402);
+    assert.equal((await call('GET', '/api/portal/pass', null, ctx(memberToken))).status, 402);
+    assert.equal((await call('GET', '/api/portal/me', null, ctx(memberToken))).status, 200);
   });
 
   it('never reopens a cancelled gym', async () => {

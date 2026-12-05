@@ -333,11 +333,12 @@ export function alertPaymentClaim(request) {
   });
 }
 
-/** The WhatsApp assistant booked a free trial (gym) or a demo class (coaching). */
-export function alertTrialBooked({ id, name, when, coaching = false }) {
+/** The WhatsApp assistant (or a GymVym account: `by` 'in the GymVym app')
+ * booked a free trial (gym) or a demo class (coaching). */
+export function alertTrialBooked({ id, name, when, coaching = false, by = 'by the WhatsApp assistant' }) {
   notifyStaffQuietly('trial_booked', {
     title: coaching ? `Demo class booked: ${name}` : `Free trial booked: ${name}`,
-    body: `${when} — booked by the WhatsApp assistant.`,
+    body: `${when} — booked ${by}.`,
     link: coaching ? '/admissions' : '/trials',
     dedupeKey: `${coaching ? 'demo' : 'trial'}:${id}:${when}`,
     ttl: 24 * 60 * 60,

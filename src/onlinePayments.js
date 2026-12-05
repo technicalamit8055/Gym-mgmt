@@ -175,7 +175,9 @@ function newRefCode() {
 
 const REQUEST_SELECT = `
   SELECT r.*, m.code AS member_code, m.first_name, m.last_name, m.phone,
-         p.name AS plan_name, u.name AS decided_by_name
+         p.name AS plan_name, u.name AS decided_by_name,
+         -- A membership before this request: buying a plan is then a renewal.
+         EXISTS (SELECT 1 FROM subscriptions s WHERE s.member_id = r.member_id AND s.created_at <= r.created_at) AS renews
   FROM payment_requests r
   JOIN members m ON m.id = r.member_id
   LEFT JOIN plans p ON p.id = r.plan_id
@@ -191,7 +193,8 @@ function present(row) {
 }
 
 function titleFor(row) {
-  if (row.kind === 'membership') return `${row.plan_name || 'Membership'} renewal`;
+  // Someone joining (from GymVym's finder, say) buys a membership; a member renews.
+  if (row.kind === 'membership') return row.renews ? `${row.plan_name || 'Membership'} renewal` : `${row.plan_name ? `${row.plan_name} membership` : 'Membership'}`;
   if (row.kind === 'dues') return `Dues${row.plan_name ? ` on ${row.plan_name}` : ''}`;
   const inst = row.installment_id ? get('SELECT installment_number FROM student_fee_installments WHERE id = ?', [row.installment_id]) : null;
   return inst ? `Fee installment ${inst.installment_number}` : 'Fee installment';

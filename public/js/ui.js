@@ -1862,7 +1862,8 @@ export function exerciseMedia(item, { className = '', still = false } = {}) {
  * Builds a form from field descriptors and wires up server-side field errors.
  * fields: [{ name, label, type, options, value, required, full, placeholder, step, hint }]
  */
-export function buildForm(fields, { onSubmit, submitLabel = 'Save', wide = false }) {
+/** `cancel: false` drops the Cancel button, for a form on a page rather than in a modal. */
+export function buildForm(fields, { onSubmit, submitLabel = 'Save', wide = false, cancel = true }) {
   const inputs = new Map();
   const grid = h('div', { class: 'form-grid' });
 
@@ -1954,7 +1955,7 @@ export function buildForm(fields, { onSubmit, submitLabel = 'Save', wide = false
     h(
       'div',
       { class: 'modal-foot', style: 'padding:8px 0 0;border:none' },
-      h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel'),
+      cancel ? h('button', { class: 'btn ghost', type: 'button', onclick: closeModal }, 'Cancel') : null,
       submit,
     ),
   );

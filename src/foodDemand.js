@@ -1058,17 +1058,17 @@ function storeOffer(item, shelf) {
  * of the same listing (or one alike by name), or a desk sale of the same
  * product, whichever is newer.
  */
-function memberSupply(tenantSlug, memberId, food, store, desk) {
+function memberSupply(tenantSlug, memberId, food, store, desk, inLog = (fn) => fn(memberId)) {
   if (!food) return null;
   const since14 = addDays(today(), -13);
-  const recent = get(
+  const recent = inLog((logId) => get(
     `SELECT COUNT(*) AS logs, COUNT(DISTINCT dl.log_date) AS days,
             COALESCE(SUM(CASE WHEN f.serving_unit IN ('100g', '100ml') THEN e.quantity * 100
                               WHEN f.serving_size_g IS NOT NULL THEN e.quantity * f.serving_size_g ELSE 0 END), 0) AS grams
      FROM diet_log_entries e JOIN diet_logs dl ON dl.id = e.diet_log_id JOIN food_library f ON f.id = e.food_id
      WHERE dl.member_id = ? AND e.food_id = ? AND dl.log_date >= ?`,
-    [memberId, food.id, since14],
-  );
+    [logId, food.id, since14],
+  ));
   const dailyGrams = recent.grams / 14;
 
   // The newest purchase this app saw.
@@ -1141,14 +1141,16 @@ const MATCH_CONTEXTS = ['search', 'scan', 'detail', 'log'];
  * member logs regularly or is about to run out of, so logging a bar once
  * does not turn every meal into an advert.
  */
-export function memberShopMatch({ tenantSlug, memberId, foodId, barcode, q, context = 'detail' }) {
+export function memberShopMatch({ tenantSlug, memberId, foodId, barcode, q, context = 'detail', inLog = (fn) => fn(memberId) }) {
   if (!MATCH_CONTEXTS.includes(context)) throw badRequest(`Context must be one of: ${MATCH_CONTEXTS.join(', ')}`, { context: 'is invalid' });
-  let food = foodId ? get('SELECT * FROM food_library WHERE id = ?', [foodId]) : null;
+  // Foods come from the library the member logs against (their GymVym account
+  // when linked), so food ids and the supply estimate line up with their log.
+  let food = foodId ? inLog(() => get('SELECT * FROM food_library WHERE id = ?', [foodId])) : null;
   let code = null;
   if (!food && barcode) {
     code = normaliseBarcode(barcode);
     const forms = barcodeVariants(code);
-    food = get(`SELECT * FROM food_library WHERE barcode IN (${forms.map(() => '?').join(',')}) LIMIT 1`, forms);
+    food = inLog(() => get(`SELECT * FROM food_library WHERE barcode IN (${forms.map(() => '?').join(',')}) LIMIT 1`, forms));
   }
   let item;
   if (food) {
@@ -1169,7 +1171,7 @@ export function memberShopMatch({ tenantSlug, memberId, foodId, barcode, q, cont
   const desk = deskOffer(item, memberId);
   const store = storeOffer(item, memberShelf(tenantSlug));
   if (!desk && !store) return { match: null };
-  const supply = food ? memberSupply(tenantSlug, memberId, food, store, desk) : null;
+  const supply = food ? memberSupply(tenantSlug, memberId, food, store, desk, inLog) : null;
   if (context === 'log' && !(supply?.recurring || (supply?.days_left !== null && supply?.days_left !== undefined && supply.days_left <= 7))) {
     return { match: null };
   }

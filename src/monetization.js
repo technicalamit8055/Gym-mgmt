@@ -12,6 +12,7 @@ import { notifyMember } from './notifications.js';
 import { findReceptionistPayment, settleReceptionistPayment } from './coaching/receptionistBilling.js';
 import { createOrder, isRazorpayOrdersConfigured } from './razorpay.js';
 import { findTenantBySlug, getRegistryDb, tenantDbPath } from './tenants.js';
+import { inPersonalSpace, isPersonalSlug, PERSONAL_BRAND } from './personal.js';
 import { parse, today } from './validate.js';
 
 /**
@@ -213,6 +214,12 @@ function migrate(handle) {
   ensure('store_orders', 'express_minutes', 'INTEGER');
   // The clock starts when the member pays: paid_at + express_minutes.
   ensure('store_orders', 'promised_by', 'TEXT');
+  // GymVym personal accounts (src/personal.js): the account an order or an
+  // add-on purchase follows, so it stays in the member's history whichever gym
+  // they are with — or none. NULL for a gym login that never linked one.
+  ensure('store_orders', 'account_id', 'INTEGER');
+  ensure('addon_payments', 'account_id', 'INTEGER');
+  handle.exec('CREATE INDEX IF NOT EXISTS idx_store_orders_account ON store_orders(account_id) WHERE account_id IS NOT NULL');
   // Diet-to-store demand (src/foodDemand.js): each gym's last 30 days of
   // packaged foods logged and scanned, and of searches for packs, as counts —
   // never a member — copied here from the gym's own file so partner shops and
@@ -482,6 +489,7 @@ function registryTx(fn) {
  * Razorpay webhook arrives on a fixed URL with no gym in its address.
  */
 function withTenantDb(slug, fn) {
+  if (isPersonalSlug(slug)) return inPersonalSpace(fn);
   if (slug === DEFAULT_TENANT_SLUG) {
     return tenantStorage.run({ slug, dbFile: undefined, businessType: 'gym' }, fn);
   }
@@ -585,15 +593,30 @@ export function addonTiers(settings = monetizationSettings()) {
  * pay button, falls back to the desk instead when Razorpay keys are missing.
  * `store_status` is the switch of the store this tenant's members shop in.
  */
-export function portalMonetization(vertical = storeVerticalOfType(getBusinessType())) {
+export function portalMonetization(vertical = storeVerticalOfType(getBusinessType()), buyer = {}) {
   const settings = monetizationSettings();
   const online = isRazorpayOrdersConfigured();
   return {
     store_status: storeSettings(vertical, settings).store_status,
     online_payments: online,
-    addon_collection_mode: online ? settings.fitness_addon_collection_mode : 'desk',
+    // With no gym there is no desk to fall back to: 'unavailable' until
+    // online payments are set up.
+    addon_collection_mode: online ? addonCollectionMode(settings, buyer) : buyer.noGym ? 'unavailable' : 'desk',
     addon_tiers: addonTiers(settings),
   };
+}
+
+/**
+ * How this member can buy the add-on, before checking Razorpay is set up.
+ * The operator's mode, except that someone with no desk to go to can always
+ * pay in the app: a GymVym account with no gym (`noGym`) buys online only,
+ * and a gym member with no active plan (`hasMembership: false`) gets the
+ * online tiers beside the desk rather than only "ask the front desk".
+ */
+export function addonCollectionMode(settings, { noGym = false, hasMembership = true } = {}) {
+  if (noGym) return 'online';
+  const mode = settings.fitness_addon_collection_mode;
+  return mode === 'desk' && !hasMembership ? 'both' : mode;
 }
 
 /* ── Central catalogue ────────────────────────────────────────────────── */
@@ -1247,6 +1270,7 @@ function requireOnlinePayments() {
  * gym's app, even though the platform takes the money. */
 function checkoutName(tenantSlug) {
   if (tenantSlug === DEFAULT_TENANT_SLUG) return 'GymBook';
+  if (isPersonalSlug(tenantSlug)) return PERSONAL_BRAND;
   const tenant = findTenantBySlug(tenantSlug);
   return tenant?.gym_name || tenant?.display_name || placeOf(storeVerticalOfType(tenant?.business_type)).brand;
 }
@@ -1271,9 +1295,10 @@ function checkoutPayload(order, { tenantSlug, member, description }) {
  * Opens a Razorpay order for one add-on tier. The price comes from the
  * operator's settings, never the request: the portal only names the tier.
  */
-export async function createAddonCheckout({ tenantSlug, member, tier }) {
+export async function createAddonCheckout({ tenantSlug, member, accountId = null, tier, buyer = {} }) {
   const settings = monetizationSettings();
-  if (!['online', 'both'].includes(settings.fitness_addon_collection_mode)) {
+  const mode = addonCollectionMode(settings, { ...buyer, noGym: isPersonalSlug(tenantSlug) || buyer.noGym });
+  if (!['online', 'both'].includes(mode)) {
     throw badRequest('This gym activates the add-on at the front desk');
   }
   requireOnlinePayments();
@@ -1286,9 +1311,12 @@ export async function createAddonCheckout({ tenantSlug, member, tier }) {
     notes: { kind: 'fitness_addon', tenant_slug: tenantSlug, member_id: String(member.id), tier: plan.key },
   });
   exec(
-    `INSERT INTO addon_payments (tenant_slug, member_id, tier, months, amount, commission_pct, razorpay_order_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    tenantSlug, member.id, plan.key, plan.months, plan.price, settings.addon_commission_pct, order.id,
+    `INSERT INTO addon_payments (tenant_slug, member_id, tier, months, amount, commission_pct, razorpay_order_id, account_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    tenantSlug, member.id, plan.key, plan.months, plan.price,
+    // No gym sold it, so no gym earns a cut.
+    isPersonalSlug(tenantSlug) ? 0 : settings.addon_commission_pct,
+    order.id, accountId,
   );
   return {
     tier: plan,
@@ -1321,16 +1349,22 @@ export function settleAddonPayment({ razorpayOrderId, paymentId }) {
   if (!claimed) return { payment: one('SELECT * FROM addon_payments WHERE id = ?', payment.id), settled: false };
 
   try {
-    const earnedOn = withTenantDb(payment.tenant_slug, () => {
+    // A purchase that follows a GymVym account is the account's add-on, kept
+    // whichever gym the member is with; otherwise it is the gym member's.
+    const activate = () =>
       activateFitnessAddon({
-        memberId: payment.member_id,
+        memberId: payment.account_id ?? payment.member_id,
         months: payment.months,
         price: payment.amount,
         channel: 'online',
         note: `Paid in the app · Razorpay ${paymentId}`,
       });
+    if (payment.account_id) inPersonalSpace(activate);
+    const earnedOn = withTenantDb(payment.tenant_slug, () => {
+      if (!payment.account_id) activate();
       return today();
     });
+    if (isPersonalSlug(payment.tenant_slug)) return { payment: one('SELECT * FROM addon_payments WHERE id = ?', payment.id), settled: true };
     exec(
       `INSERT OR IGNORE INTO gym_commissions
          (tenant_slug, source_type, source_id, member_id, description, gross_amount, commission_pct, amount, status, earned_on)
@@ -1381,13 +1415,15 @@ function orderCode(vertical) {
  * fixed onto the order now, so changing the rate later never rewrites what
  * was promised on a sale already made.
  */
-export async function createStoreCheckout({ tenantSlug, member, items, shipping, method = 'delivery' }) {
+export async function createStoreCheckout({ tenantSlug, member, accountId = null, items, shipping, method = 'delivery' }) {
   const { seller, sellerId, vertical } = catalogFor(tenantSlug);
   const settings = monetizationSettings();
   const store = storeSettings(vertical, settings);
   if (store.store_status !== 'live') throw badRequest('The store is not open yet');
   if (!CHECKOUT_METHODS.includes(method)) throw badRequest('Choose delivery, express or pickup', { method: 'is invalid' });
-  if (method === 'pickup' && !store.pickup_enabled) throw badRequest(`Pickup at the ${placeOf(vertical).org} is not available right now`);
+  if (method === 'pickup' && (!store.pickup_enabled || isPersonalSlug(tenantSlug))) {
+    throw badRequest(`Pickup at the ${placeOf(vertical).org} is not available right now`);
+  }
   // Express is the gym's own shop delivering in minutes; only a shop with it
   // switched on (and not paused) can promise that.
   const express = method === 'express' ? expressFor(seller) : null;
@@ -1453,7 +1489,8 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
   const mrpTotal = round2(lines.reduce((sum, l) => sum + l.unit_mrp * l.quantity, 0));
   if (subtotal < 1) throw badRequest('The order total must be at least ₹1');
   const rates = shopRates(seller, settings, vertical);
-  const commissionPct = rates.gym_commission_pct;
+  // An order from a personal account with no gym earns no gym a cut.
+  const commissionPct = isPersonalSlug(tenantSlug) ? 0 : rates.gym_commission_pct;
   const commission = round2((subtotal * commissionPct) / 100);
   // A partner shop's side, fixed now like the gym's: the platform's fee, and
   // what is left for the shop once the gym's cut and the fee are taken.
@@ -1477,8 +1514,8 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
          (order_code, tenant_slug, member_id, member_name, subtotal, mrp_total, total_amount, commission_pct,
           commission_amount, razorpay_order_id, fulfillment_method, shipping_name, shipping_phone, shipping_address,
           shipping_city, shipping_state, shipping_pincode, seller_id, seller_fee_pct, seller_fee_amount, seller_amount, vertical,
-          express, express_fee, express_minutes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          express, express_fee, express_minutes, account_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       code,
       tenantSlug,
       member.id,
@@ -1504,6 +1541,7 @@ export async function createStoreCheckout({ tenantSlug, member, items, shipping,
       express ? 1 : 0,
       expressFee,
       express?.eta_minutes ?? null,
+      accountId,
     );
     const orderId = Number(info.lastInsertRowid);
     for (const l of lines) {
@@ -1621,13 +1659,23 @@ export function settleRazorpayOrder(razorpayOrderId, paymentId) {
   return null;
 }
 
-export function listMemberOrders(tenantSlug, memberId) {
+/** A member's orders: those placed by this gym login, plus — for a GymVym
+ * account — every order the account placed at any gym or with none. */
+export function listMemberOrders(tenantSlug, memberId, accountId = null) {
   const orders = many(
-    `SELECT * FROM store_orders WHERE tenant_slug = ? AND member_id = ? AND payment_status != 'pending'
+    `SELECT * FROM store_orders
+     WHERE ((tenant_slug = ? AND member_id = ?) OR (? IS NOT NULL AND account_id = ?)) AND payment_status != 'pending'
      ORDER BY created_at DESC, id DESC LIMIT 50`,
-    tenantSlug, memberId,
+    tenantSlug, memberId, accountId, accountId,
   );
   return orders.map((o) => ({ ...o, items: many('SELECT * FROM store_order_items WHERE order_id = ? ORDER BY id', o.id) }));
+}
+
+/** On linking a gym login to a GymVym account: its orders and add-on
+ * purchases at this gym follow the account from now on. */
+export function attachPurchasesToAccount(tenantSlug, memberId, accountId) {
+  exec('UPDATE store_orders SET account_id = ? WHERE tenant_slug = ? AND member_id = ? AND account_id IS NULL', accountId, tenantSlug, memberId);
+  exec('UPDATE addon_payments SET account_id = ? WHERE tenant_slug = ? AND member_id = ? AND account_id IS NULL', accountId, tenantSlug, memberId);
 }
 
 /* ── Operator: orders, commissions, payouts ───────────────────────────── */
@@ -1995,7 +2043,8 @@ export function deleteBadge(id) {
 /** Everything the member's store screen draws from, in one read — from the
  * store this tenant's members shop in (the gym store, or the coaching one). */
 export function storefront(tenantSlug) {
-  const tenant = tenantSlug === DEFAULT_TENANT_SLUG ? null : findTenantBySlug(tenantSlug);
+  const personal = isPersonalSlug(tenantSlug);
+  const tenant = tenantSlug === DEFAULT_TENANT_SLUG || personal ? null : findTenantBySlug(tenantSlug);
   const { seller, sellerId, vertical } = catalogFor(tenantSlug);
   const settings = storeSettings(vertical);
   const live = settings.store_status === 'live';
@@ -2009,9 +2058,10 @@ export function storefront(tenantSlug) {
     payments_ready: isRazorpayOrdersConfigured(),
     delivery: {
       eta: seller?.delivery_eta || settings.delivery_eta,
-      pickup_enabled: Boolean(settings.pickup_enabled),
+      // A personal account with no gym has no desk to collect from.
+      pickup_enabled: Boolean(settings.pickup_enabled) && !personal,
       pickup_eta: seller?.pickup_eta || settings.pickup_eta,
-      gym_name: tenant?.gym_name || tenant?.display_name || `your ${placeOf(vertical).org}`,
+      gym_name: personal ? PERSONAL_BRAND : tenant?.gym_name || tenant?.display_name || `your ${placeOf(vertical).org}`,
       // The gym's shop delivering in minutes, when it does right now.
       express: expressFor(seller),
     },

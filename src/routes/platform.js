@@ -17,6 +17,7 @@ import {
 } from '../tenants.js';
 import { addDays, parse, today } from '../validate.js';
 import { parsePhotoDataUrl } from '../photo.js';
+import { PERSONAL_BRAND, PERSONAL_SLUG } from '../personal.js';
 import { BUSINESS_TYPES, verticalFor } from '../verticals.js';
 import { billingRoutes } from './billing.js';
 import { tenantDomainRoutes } from './customDomains.js';
@@ -122,6 +123,35 @@ platformRoutes.get('/tenant', (req, res) => {
       trial_days: config.trialDays,
       url_mode: config.tenantUrlMode,
       platform_admin: isPlatformAdminConfigured(),
+    });
+  }
+
+  // A GymVym personal account's space (src/personal.js): no gym, so nothing
+  // gym-branded — the app paints in its own name and default palette.
+  if (req.personalSpace) {
+    const vertical = verticalFor('gym');
+    return res.json({
+      tenant: {
+        slug: PERSONAL_SLUG,
+        gym_name: PERSONAL_BRAND,
+        personal: true,
+        currency: config.currency,
+        timezone: null,
+        status: 'active',
+        business_type: vertical.key,
+        vertical: { key: vertical.key, brand: PERSONAL_BRAND, tagline: vertical.tagline, modules: [...vertical.modules] },
+        trial_ends_on: null,
+        theme: vertical.themes[0],
+        tagline: null,
+        gym_code: null,
+        listed_in_app: false,
+        logo_url: null,
+        app_icon_url: null,
+      },
+      trial_days: config.trialDays,
+      url_mode: config.tenantUrlMode,
+      platform_admin: false,
+      site: { enabled: false, on_root: false },
     });
   }
 

@@ -344,7 +344,7 @@ const nativeCall = (method, options = {}) => window.Capacitor.nativePromise(PLUG
 
 /** Android's answer — 'granted', 'denied', or a 'prompt…' still to ask —
  * read up front so pushCapability() can stay synchronous. */
-let nativePermission = hasNativePush ? ((await nativeCall('checkPermissions').catch(() => ({}))).receive ?? 'prompt') : 'prompt';
+let nativePermission = hasNativePush ? ((await nativeCall('checkPermissions').catch(() => null))?.receive ?? 'prompt') : 'prompt';
 
 const nativePermissionState = () =>
   nativePermission === 'granted' ? 'granted' : nativePermission === 'denied' ? 'denied' : 'default';
@@ -435,7 +435,7 @@ async function syncNativePush() {
   if (!hasNativePush) return false;
   // Read afresh: the member may have allowed them in Android's settings since
   // the app started.
-  nativePermission = (await nativeCall('checkPermissions').catch(() => ({}))).receive ?? nativePermission;
+  nativePermission = (await nativeCall('checkPermissions').catch(() => null))?.receive ?? nativePermission;
   if (nativePermission !== 'granted') return false;
   const owner = readStore(OWNER_KEY);
   if (owner && owner !== memberId()) {

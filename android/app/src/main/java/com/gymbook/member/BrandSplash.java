@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -42,6 +43,8 @@ import java.lang.ref.WeakReference;
 final class BrandSplash {
 
     private static final String FILE = "brand_splash_logo.png";
+    /** adb logcat -s BrandSplash shows which way a launch went. */
+    private static final String TAG = "BrandSplash";
 
     /** Runner alone in the middle before it moves — the GIF's first frames. */
     private static final long HOLD_MS = 160;
@@ -61,15 +64,53 @@ final class BrandSplash {
         return new File(context.getFilesDir(), FILE);
     }
 
-    /** Called from MainActivity right after installSplashScreen. */
-    static void install(Activity activity, SplashScreen splash) {
+    /**
+     * How long after the page's first frame the system gets to hand its
+     * splash over before the lockup starts without it. Some phone makers'
+     * launchers (seen on an iQOO / vivo phone on Android 16) never call the
+     * exit listener, so without this the co-brand never showed there.
+     */
+    private static final long FALLBACK_MS = 500;
+
+    /**
+     * Called from MainActivity right after installSplashScreen. launch is
+     * false when the activity is being recreated (savedInstanceState), where
+     * only a real system handover may start the lockup.
+     */
+    static void install(Activity activity, SplashScreen splash, boolean launch) {
         File file = logoFile(activity);
-        if (!file.exists()) return;
+        if (!file.exists()) {
+            Log.d(TAG, "no saved logo: plain splash");
+            return;
+        }
         Bitmap logo = BitmapFactory.decodeFile(file.getPath());
-        if (logo == null) return;
+        if (logo == null) {
+            Log.w(TAG, "saved logo did not decode: plain splash");
+            return;
+        }
         BrandSplash brand = new BrandSplash(activity, logo);
         live = new WeakReference<>(brand);
         splash.setOnExitAnimationListener(brand::takeOver);
+        if (launch) brand.armFallback();
+    }
+
+    /** Starts the fallback clock at the page's first frame. */
+    private void armFallback() {
+        View decor = activity.getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                main.postDelayed(BrandSplash.this::fallback, FALLBACK_MS);
+                return true;
+            }
+        });
+    }
+
+    private void fallback() {
+        if (overlay != null || gone) return;
+        Log.d(TAG, "no handover from the system: starting the lockup without it");
+        if (!start(null, null)) Log.w(TAG, "fallback: window not laid out, plain splash");
     }
 
     /** The page's first screen is up. Safe to call when nothing is showing. */
@@ -110,17 +151,31 @@ final class BrandSplash {
         // only: a later handover just drops the system splash, because the
         // page is already up. (Running it again left an overlay that finish()
         // refused to remove, so the app sat on the splash until restarted.)
-        if (overlay != null) {
+        if (overlay != null || gone) {
+            Log.d(TAG, "handover after launch: dropping the system splash");
             provider.remove();
             return;
         }
+        View icon = provider.getIconView();
+        Log.d(TAG, "handover: icon " + (icon == null ? "none" : icon.getWidth() + "x" + icon.getHeight()));
+        if (!start(icon, provider::remove)) {
+            // Not laid out yet: the fallback tries again once it is.
+            Log.w(TAG, "handover: window not laid out yet");
+            provider.remove();
+        }
+    }
+
+    /**
+     * Builds the overlay and plays the lockup. icon is the system splash's
+     * icon view to copy, or null to draw the launcher icon where the splash
+     * spec puts it; removeSystem takes the system splash away once ours is on
+     * screen (null when there is none). False when the window has no size yet.
+     */
+    private boolean start(View icon, Runnable removeSystem) {
         ViewGroup decor = (ViewGroup) activity.getWindow().getDecorView();
         int width = decor.getWidth();
         int height = decor.getHeight();
-        if (width == 0 || height == 0) {
-            provider.remove();
-            return;
-        }
+        if (width == 0 || height == 0) return false;
 
         overlay = new FrameLayout(activity);
         overlay.setBackgroundColor(ContextCompat.getColor(activity, R.color.brand_splash_background));
@@ -136,7 +191,6 @@ final class BrandSplash {
         // system splash had no icon view, the launcher icon at the size the
         // splash spec gives an icon without a background.
         ImageView runner = new ImageView(activity);
-        View icon = provider.getIconView();
         int iconW;
         int iconH;
         int iconLeft;
@@ -231,11 +285,13 @@ final class BrandSplash {
             public boolean onPreDraw() {
                 overlay.getViewTreeObserver().removeOnPreDrawListener(this);
                 align.run();
-                provider.remove();
+                if (removeSystem != null) removeSystem.run();
                 animate(runner, cross, gym, dx);
                 return true;
             }
         });
+        Log.d(TAG, "lockup started" + (removeSystem == null ? " (fallback)" : ""));
+        return true;
     }
 
     private void animate(View runner, View cross, View gym, float dx) {

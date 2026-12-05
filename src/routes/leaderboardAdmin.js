@@ -70,7 +70,8 @@ leaderboardAdminRoutes.get('/board', requireRole(...MODERATES), (req, res) => {
 
 const liftBody = (body) =>
   parse(body, {
-    log_id: { type: 'int', required: true, min: 1 },
+    // Negative: a session a linked member keeps in their GymVym account (leaderboard.js).
+    log_id: { type: 'int', required: true },
     exercise_name: { type: 'string', required: true, min: 1, max: 120 },
   });
 
@@ -78,6 +79,7 @@ const liftBody = (body) =>
  * approve (checked, it's real: stops it being flagged again). */
 leaderboardAdminRoutes.post('/lifts/:action', requireRole(...MODERATES), (req, res) => {
   const { log_id: logId, exercise_name: exerciseName } = liftBody(req.body);
+  if (!logId) throw notFound('That lift was not found');
   const change = { remove: { hidden: true }, restore: { hidden: false, reviewed: true }, approve: { reviewed: true } }[req.params.action];
   if (!change) throw notFound('Unknown action');
   if (!markSessionLift(logId, exerciseName, change)) throw notFound('That lift was not found');

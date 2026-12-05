@@ -35,6 +35,7 @@ import { staffAlertRoutes } from './routes/staffAlerts.js';
 import { planRoutes } from './routes/plans.js';
 import { platformRoutes } from './routes/platform.js';
 import { portalRoutes } from './routes/portal.js';
+import { gymConnectRoutes } from './routes/gymConnect.js';
 import { pwaRoutes } from './routes/pwa.js';
 import { qrRoutes } from './routes/qr.js';
 import { portalReferralRoutes, publicInviteRoutes } from './routes/referrals.js';
@@ -55,7 +56,7 @@ import { biometricRoutes } from './routes/biometric.js';
 import { handleRazorpayWebhook } from './routes/billing.js';
 import { deviceAttendanceRoutes } from './routes/deviceAttendance.js';
 import { deviceRoutes } from './routes/devices.js';
-import { requireActiveSubscription, resolveTenant } from './tenant.js';
+import { personalSpaceGate, requireActiveSubscription, resolveTenant } from './tenant.js';
 import { startReceptionists } from './receptionists.js';
 import { changelogEntries } from './changelog.js';
 
@@ -158,6 +159,8 @@ export function createApp() {
   app.use(legalRoutes);
 
   app.use(resolveTenant);
+  // A GymVym personal account's space answers the member app only.
+  app.use(personalSpaceGate);
 
   // The installed-app manifest, named after whichever gym the address resolved
   // to. Outside /api so the subscription gate below never applies: a lapsed
@@ -210,6 +213,8 @@ export function createApp() {
   app.use('/api/portal/machines', machineRoutes);
   // A member's invite link and the friends who claimed it (src/referrals.js).
   app.use('/api/portal/referrals', portalReferralRoutes);
+  // A GymVym account linking, trialling at, joining or leaving a gym (src/gymConnect.js).
+  app.use('/api/portal/gyms', gymConnectRoutes);
   app.use('/api/portal', portalRoutes);
   app.use('/api/notifications', notificationRoutes);
   // The staff app's bell: every role's own alerts inbox and alert settings.

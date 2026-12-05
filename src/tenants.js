@@ -246,6 +246,8 @@ function plain(row) {
 
 export const RESERVED_SLUGS = new Set([
   'www', 'api', 'app', 'admin', 'static', 'assets', 'mail', 'ns1', 'ns2', 'localhost', 'default',
+  // GymVym personal accounts are served at /g/personal (src/personal.js).
+  'personal',
 ]);
 const SLUG_RE = /^[a-z][a-z0-9-]{2,39}$/;
 

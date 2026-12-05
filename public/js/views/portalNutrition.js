@@ -15,7 +15,7 @@
  * an empty one included, marks the guided setup as done.
  */
 
-import { api } from '../api.js';
+import { PERSONAL_SLUG, api, pathSlug } from '../api.js';
 import { LB_PER_KG, cmToFeetInches, heightUnit, toDisplayWeight, weightUnit } from '../bodyUnits.js';
 import { artIcon } from '../artIcons.js';
 import { append, clear, closeModal, h, openModal, pushBackLayer, removeBackLayer, renderIcon, svg, toast, today } from '../ui.js';
@@ -959,7 +959,13 @@ export async function openDietSetup({ mode = 'first', gymName = '', onDone, onCl
         point('target', 'Protein, carbs and fat', 'In grams, so logging meals is simple'),
         point('droplet', 'Water goal', 'How much to drink on a training day'),
       ),
-      h('p', { class: 'ds-privacy' }, renderIcon('shield', { size: 14 }), 'Only you and your trainer see your answers.'),
+      h(
+        'p',
+        { class: 'ds-privacy' },
+        renderIcon('shield', { size: 14 }),
+        // A GymVym account with no gym has no trainer to share them with.
+        pathSlug === PERSONAL_SLUG ? 'Only you see your answers.' : 'Only you and your trainer see your answers.',
+      ),
     ];
   }
 

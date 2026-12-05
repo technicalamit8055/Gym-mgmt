@@ -3,7 +3,7 @@ import { deviceNameOf, issueMemberToken, requireMemberAuth } from '../auth.js';
 import { config, DEFAULT_TENANT_SLUG } from '../config.js';
 import { ATTENDANCE_SELECT, publicVisit } from '../checkin.js';
 import { checkInCelebration, consistencySummary, FREEZE_REASONS, freezeThisWeek, noteGoal, setWeeklyGoal, unfreezeThisWeek } from '../consistency.js';
-import { all, get, getBusinessType, run, tx } from '../db.js';
+import { all, get, getBusinessType, run, tenantStorage, tx } from '../db.js';
 import { HttpError, badRequest, conflict, notFound, paymentRequired, tooManyRequests, unauthorized } from '../errors.js';
 import {
   COACH_SCREENS,
@@ -70,6 +70,25 @@ import {
   releaseDeskHold,
 } from '../foodDemand.js';
 import { alertDeskHold } from '../staffAlerts.js';
+import {
+  accountGymLinks,
+  accountGyms,
+  accountSummary,
+  disconnectGym,
+  dropGymLink,
+  findAccountMember,
+  inPersonalSpace,
+  inStore,
+  insertAccount,
+  isPersonalSpace,
+  linkGymMember,
+  phoneKey,
+  takenIdentities,
+  unlinkGymMember,
+  updateAccountEmail,
+  validTimezone,
+  withMemberData,
+} from '../personal.js';
 import { expireOverdueSubscriptions } from '../maintenance.js';
 import { deleteMemberAccount } from '../memberDeletion.js';
 import {
@@ -132,6 +151,7 @@ import { addDays, parse, today, toInt } from '../validate.js';
 import { moduleEnabled, requireModule } from '../verticals.js';
 import { gymDateOf, gymOffsetMinutes } from '../clock.js';
 import {
+  attachPurchasesToAccount,
   createAddonCheckout,
   createStoreCheckout,
   findAddonPayment,
@@ -197,12 +217,15 @@ const PHONE_DIGITS_SQL = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''
  * do) and none matches exactly, nobody is guessed. A deleted account
  * (src/memberDeletion.js) keeps only its member number, for the gym's
  * receipts, and is never found to sign in again. */
-function findMemberByIdentifier(identifier) {
+export function findMemberByIdentifier(identifier) {
   const member = lookupMemberByIdentifier(identifier);
   return member?.account_deleted_at ? null : member;
 }
 
 function lookupMemberByIdentifier(identifier) {
+  // A personal account signs in with its email, phone or GV account number,
+  // each unique across GymVym (src/personal.js).
+  if (isPersonalSpace()) return findAccountMember(identifier);
   const byCode = get('SELECT * FROM members WHERE code = ? COLLATE NOCASE', [identifier]);
   if (byCode) return byCode;
   const exact = get('SELECT * FROM members WHERE phone = ?', [identifier]);
@@ -277,7 +300,11 @@ portalRoutes.post('/login', (req, res) => {
   const member = findMemberByIdentifier(body.identifier);
   if (!member) {
     portalLoginLimiter.recordAttempt(limiterKey);
-    throw unauthorized('We could not find a member with that phone number or member ID');
+    throw unauthorized(
+      isPersonalSpace()
+        ? 'There is no GymVym account with that email or phone number'
+        : 'We could not find a member with that phone number or member ID',
+    );
   }
   const matched = checkPassword(member, body.password);
   // The password from "Get it on WhatsApp" only takes over once it's used:
@@ -446,8 +473,197 @@ portalRoutes.post('/account/delete', requireMemberAuth, (req, res) => {
     throw badRequest('Password is incorrect', { password: 'does not match' });
   }
   portalLoginLimiter.recordSuccess(limiterKey);
-  deleteMemberAccount(req.member.id);
+  if (isPersonalSpace()) {
+    // The account's history goes; each gym it was linked to keeps its own
+    // member, now unlinked, so those gym logins carry on as gym-only ones.
+    const links = accountGymLinks(req.member.id);
+    deleteMemberAccount(req.member.id);
+    for (const link of links) unlinkGymMember(link.tenant_slug, link.gym_member_id, req.member.id);
+  } else {
+    const accountId = req.member.account_id;
+    deleteMemberAccount(req.member.id);
+    if (accountId) dropGymLink(tenantSlug, req.member.id);
+  }
   res.json({ ok: true });
+});
+
+/* ── GymVym personal account ──────────────────────────────────────────── */
+
+/** New accounts per IP: each is a row in the shared accounts database. */
+const signupLimiter = createLimiter({
+  maxAttempts: config.signupMaxAttempts,
+  windowMs: config.signupWindowMs,
+  lockoutMs: config.signupLockoutMs,
+});
+
+/**
+ * Creating a GymVym account with no gym: phone, email and a password. Only
+ * in the personal space (/g/personal); a gym's members are created by its
+ * front desk and link an account from inside the app instead.
+ */
+portalRoutes.post('/signup', (req, res) => {
+  if (!isPersonalSpace()) throw notFound('Accounts are created by your gym — ask the front desk');
+  const gate = signupLimiter.check(req.ip);
+  if (gate.locked) {
+    res.set('Retry-After', String(gate.retryAfterSeconds));
+    throw tooManyRequests('Too many sign-ups from this address. Try again later.');
+  }
+  signupLimiter.recordAttempt(req.ip);
+
+  const body = parse(req.body, {
+    first_name: { type: 'string', required: true, min: 1, max: 60 },
+    last_name: { type: 'string', max: 60 },
+    phone: { type: 'string', required: true, max: 20 },
+    email: { type: 'email', required: true },
+    password: { type: 'string', required: true, max: 200 },
+    timezone: { type: 'string', max: 64 },
+  });
+  if (!phoneKey(body.phone)) throw badRequest('Enter a valid phone number', { phone: 'must have at least 10 digits' });
+  assertGoodPassword(body.password, { phone: body.phone, code: '' }, 'password');
+
+  // The account's own day starts where the person is, not on the server's clock.
+  const timezone = validTimezone(body.timezone);
+  const store = tenantStorage.getStore();
+  if (timezone && store) store.timezone = timezone;
+
+  const member = insertAccount({
+    firstName: body.first_name.trim(),
+    lastName: (body.last_name ?? '').trim(),
+    phone: body.phone,
+    email: body.email,
+    timezone,
+    joinedOn: today(),
+  });
+  setMemberPassword(member.id, body.password);
+  res.status(201).json(signedInResponse(req, member));
+});
+
+/** The account linked to this login, or what linking one would use. */
+portalRoutes.get('/account', requireMemberAuth, (req, res) => {
+  if (isPersonalSpace()) {
+    return res.json({ personal: true, linked: true, account: accountSummary(req.member), gyms: accountGyms(req.member.id) });
+  }
+  const member = req.member;
+  if (member.account_id) {
+    const account = inPersonalSpace(() => get('SELECT * FROM members WHERE id = ?', [member.account_id]));
+    if (account && !account.account_deleted_at) {
+      return res.json({ personal: false, linked: true, linked_at: member.account_linked_at, account: accountSummary(account) });
+    }
+  }
+  const taken = inPersonalSpace(() => takenIdentities({ phone: member.phone, email: member.email }));
+  res.json({
+    personal: false,
+    linked: false,
+    upgrade: {
+      phone: member.phone ?? null,
+      email: member.email ?? null,
+      phone_ok: Boolean(phoneKey(member.phone)),
+      // An account already holds this phone or email: link that one instead.
+      account_exists: Boolean(taken.phone || taken.email),
+      temporary_password: Boolean(member.portal_password_temp),
+    },
+  });
+});
+
+/**
+ * Turns a gym login into a portable GymVym account, or links it to one the
+ * member already has, and moves their fitness history into the account.
+ *
+ * - `create`: a new account from this login's name, phone and email, signed
+ *   into with the same password (typed again here to confirm).
+ * - `existing`: the account's own email/phone and password.
+ */
+portalRoutes.post('/account/link', requireMemberAuth, (req, res) => {
+  if (isPersonalSpace()) throw badRequest('This is already your GymVym account');
+  const tenantSlug = req.tenant?.slug ?? DEFAULT_TENANT_SLUG;
+  const member = req.member;
+  if (member.account_id) throw conflict('This login is already linked to a GymVym account', { code: 'already_linked' });
+  const body = parse(req.body, {
+    mode: { type: 'enum', values: ['create', 'existing'], required: true },
+    password: { type: 'string', max: 200 },
+    email: { type: 'email' },
+    phone: { type: 'string', max: 20 },
+    identifier: { type: 'string', max: 120 },
+    account_password: { type: 'string', max: 200 },
+  });
+  const limiterKey = `${tenantSlug}:link:${member.id}`;
+  guardLimiter(portalLoginLimiter, limiterKey, res, 'Too many failed attempts. Try again later.');
+
+  let account;
+  if (body.mode === 'create') {
+    if (!checkPassword(member, body.password)) {
+      portalLoginLimiter.recordAttempt(limiterKey);
+      throw badRequest('Password is incorrect', { password: 'does not match' });
+    }
+    if (member.portal_password_temp) {
+      throw badRequest('Set your own password first, then create your account', { reason: 'temporary_password' });
+    }
+    const phone = member.phone || body.phone;
+    const email = member.email || body.email;
+    if (!phoneKey(phone)) throw badRequest('Add a phone number with at least 10 digits', { phone: 'is required' });
+    if (!email) throw badRequest('Add an email address for your account', { email: 'is required' });
+    account = inPersonalSpace(() => {
+      const created = insertAccount({
+        firstName: member.first_name,
+        lastName: member.last_name,
+        phone,
+        email,
+        gender: member.gender,
+        dateOfBirth: member.date_of_birth,
+        timezone: req.tenant?.timezone ?? null,
+        joinedOn: today(),
+      });
+      setMemberPassword(created.id, body.password);
+      return created;
+    });
+  } else {
+    if (!body.identifier || !body.account_password) {
+      throw badRequest('Enter your GymVym email or phone and password', { identifier: 'is required' });
+    }
+    account = inPersonalSpace(() => {
+      const found = findAccountMember(body.identifier);
+      return found && checkPassword(found, body.account_password) ? found : null;
+    });
+    if (!account) {
+      portalLoginLimiter.recordAttempt(limiterKey);
+      throw badRequest('That GymVym email/phone or password is not right', { account_password: 'does not match' });
+    }
+  }
+  portalLoginLimiter.recordSuccess(limiterKey);
+
+  const moved = linkGymMember({ gymMemberId: member.id, accountId: account.id, gymName: req.tenant?.gym_name ?? null });
+  // Orders and add-on purchases made at this gym follow the account too.
+  attachPurchasesToAccount(tenantSlug, member.id, account.id);
+  res.status(body.mode === 'create' ? 201 : 200).json({ linked: true, account: accountSummary(account), moved });
+});
+
+/**
+ * Profile → Your gym → Disconnect: a gym login leaves this gym for Personal
+ * Mode. Only a login linked to a GymVym account can, since that is where the
+ * history already lives; an unlinked one is told to link first, or its
+ * workouts would stay behind at the gym. Takes the password again, like
+ * deleting the account, so a phone left unlocked cannot do it. A member-own
+ * path (src/tenant.js), so it works while the gym's account has lapsed.
+ * See disconnectGym in src/personal.js for what changes.
+ */
+portalRoutes.post('/account/disconnect', requireMemberAuth, (req, res) => {
+  if (isPersonalSpace()) throw badRequest('Disconnect a gym from Profile → Your gyms');
+  const tenantSlug = req.tenant?.slug ?? DEFAULT_TENANT_SLUG;
+  const member = req.member;
+  const body = parse(req.body, { password: { type: 'string', required: true, max: 200 } });
+  const limiterKey = `${tenantSlug}:disconnect:${member.id}`;
+  guardLimiter(portalLoginLimiter, limiterKey, res, 'Too many failed attempts. Try again later.');
+  if (!checkPassword(member, body.password)) {
+    portalLoginLimiter.recordAttempt(limiterKey);
+    throw badRequest('Password is incorrect', { password: 'does not match' });
+  }
+  portalLoginLimiter.recordSuccess(limiterKey);
+  const account = member.account_id ? inPersonalSpace(() => get('SELECT * FROM members WHERE id = ?', [member.account_id])) : null;
+  if (!account || account.account_deleted_at) {
+    throw conflict('Save your history to a GymVym account first, so it comes with you', { code: 'not_linked' });
+  }
+  const result = disconnectGym({ accountId: account.id, slug: tenantSlug, gymMemberId: member.id });
+  res.json({ disconnected: true, gym_side: result.gym_side, account: accountSummary(account) });
 });
 
 const escapeHtml = (value) =>
@@ -479,11 +695,21 @@ portalRoutes.patch('/me', requireMemberAuth, (req, res) => {
     email: { type: 'email' },
     emergency_contact: { type: 'string', max: 80 },
     emergency_phone: { type: 'string', max: 30 },
+    // A gym member's name is the gym's record, changed at the desk. A GymVym
+    // account has no desk, so its owner edits it here.
+    ...(isPersonalSpace() ? { first_name: { type: 'string', max: 60 }, last_name: { type: 'string', max: 60 } } : {}),
   });
+  if ('first_name' in body && !String(body.first_name ?? '').trim()) {
+    throw badRequest('Enter your first name', { first_name: 'is required' });
+  }
+  if ('last_name' in body) body.last_name = String(body.last_name ?? '').trim();
   const columns = Object.keys(body);
   if (!columns.length) throw badRequest('Nothing to update');
+  // A personal account's email is also how it signs in: unique across GymVym.
+  if (isPersonalSpace() && 'email' in body) updateAccountEmail(req.member.id, body.email);
   run(`UPDATE members SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [
-    ...columns.map((c) => body[c] || null),
+    // last_name is '' rather than NULL when there is none, as at sign-up.
+    ...columns.map((c) => body[c] || (c === 'last_name' ? '' : null)),
     req.member.id,
   ]);
   res.json(publicMember(get(`${MEMBER_SELECT} WHERE m.id = ?`, [req.member.id])));
@@ -665,17 +891,37 @@ portalRoutes.get('/me', requireMemberAuth, (req, res) => {
       streak_days: attendanceStreak(member.id),
     },
     // Weekly streak, freezes and milestone rings — a gym's, not a library's.
-    consistency: getBusinessType() === 'gym' ? consistencySummary(member.id) : null,
+    consistency: getBusinessType() === 'gym' && !isPersonalSpace() ? consistencySummary(member.id) : null,
     vertical: getBusinessType(),
     // Which Store screen and which add-on paywall to draw — the operator's
     // switches, already downgraded where online payments are not set up.
-    monetization: portalMonetization(),
+    monetization: portalMonetization(undefined, req.personalSpace ? { noGym: true } : { hasMembership: Boolean(subscription) }),
+    // The gym's own account has lapsed and the operator has not kept its
+    // member app open: only the member's own screens answer (src/tenant.js),
+    // so the app hides membership, pass, classes and the store.
+    gym_lapsed: req.tenant?.status === 'suspended' && !req.tenant.member_app_after_lapse,
     // The operator's badges on the bottom tabs ("Offer" on Store, "New" on Diet).
     nav_badges: portalNavBadges(),
     // Opens the guided diet setup over the first screen (portalNutrition.js).
-    diet_setup_due: dietSetupDue(member.id),
+    diet_setup_due: dietSetupDueFor(req.member),
+    // A GymVym personal account with no gym (src/personal.js), or a gym login
+    // and whether it keeps its history in a linked account.
+    personal: isPersonalSpace(),
+    account: { linked: isPersonalSpace() || Boolean(req.member.account_id), code: isPersonalSpace() ? member.code : null },
   });
 });
+
+/** dietSetupDue for whoever is asking, where a linked member's nutrition
+ * profile lives in their account and either side may grant the tracker. */
+function dietSetupDueFor(member) {
+  if (isPersonalSpace() || !member.account_id) return dietSetupDue(member.id);
+  if (getBusinessType() !== 'gym' || !moduleEnabled('fitness')) return false;
+  const onboarded = withMemberData(member.id, (id) =>
+    get('SELECT onboarded_at FROM member_nutrition_profiles WHERE member_id = ?', [id])?.onboarded_at,
+  );
+  if (onboarded) return false;
+  return fitnessAccessFor(member.id).has_access || withMemberData(member.id, (id) => fitnessAccessFor(id).has_access);
+}
 
 /**
  * Whether the member app should walk this member through the diet setup:
@@ -936,8 +1182,28 @@ portalRoutes.get('/plans', requireMemberAuth, (_req, res) => {
  * the add-on must not be able to read their plan either, or the paywall is
  * decoration.
  */
+/**
+ * The tracker entitlement of whoever is asking. A linked member's call runs
+ * against their account (src/personal.js), whose add-on is the one they paid
+ * for in the app; their gym can still grant it — free, bundled with the
+ * membership, a trial or sold at the desk — so the gym is asked first.
+ */
+function memberFitnessAccess(req) {
+  const own = fitnessAccessFor(req.member.id);
+  if (!req.gymLink) {
+    // A gym-side route (store matches, machine scans) for a linked member: an
+    // add-on bought on their GymVym account counts too.
+    if (own.has_access) return own;
+    const onAccount = withMemberData(req.member.id, (id) => (id === req.member.id ? null : fitnessAccessFor(id)));
+    return onAccount?.has_access ? onAccount : own;
+  }
+  const atGym = inStore(req.gymLink.store, () => fitnessAccessFor(req.gymLink.memberId));
+  if (atGym.has_access || !own.has_access) return atGym;
+  return own;
+}
+
 function requireFitnessAccess(req, _res, next) {
-  const access = fitnessAccessFor(req.member.id);
+  const access = memberFitnessAccess(req);
   if (!access.has_access) {
     return next(
       paymentRequired('Diet & Workout tracking is a paid add-on at this gym', {
@@ -951,7 +1217,7 @@ function requireFitnessAccess(req, _res, next) {
 }
 
 portalRoutes.get('/fitness/status', requireMemberAuth, requireModule('fitness'), (req, res) => {
-  res.json({ ...fitnessAccessFor(req.member.id), monetization: portalMonetization() });
+  res.json({ ...memberFitnessAccess(req), monetization: portalMonetization(undefined, addonBuyer(req)) });
 });
 
 /* ── In-app payments: the add-on and the store ─────────────────────────── */
@@ -981,12 +1247,40 @@ function verifiedPayment(req) {
   return { razorpayOrderId: body.razorpay_order_id, paymentId: body.razorpay_payment_id };
 }
 
-const ownsPurchase = (row, req) => row && row.tenant_slug === req.tenant.slug && row.member_id === req.member.id;
+/** The gym member a purchase is recorded against (a linked member's call runs
+ * as their account, see src/personal.js), and the account it follows. */
+const purchaseMemberId = (req) => req.gymMember?.id ?? req.member.id;
+
+/**
+ * Who is buying, for how the add-on can be paid (addonCollectionMode): no gym
+ * at all (a GymVym account at /g/personal), or a gym member and whether they
+ * hold an active plan there. A linked member's call runs in their account,
+ * so the plan is looked up back at their gym.
+ */
+function addonBuyer(req) {
+  if (req.personalSpace) return { noGym: true };
+  const memberId = req.gymLink?.memberId ?? req.member.id;
+  const check = () =>
+    Boolean(get("SELECT 1 AS ok FROM subscriptions WHERE member_id = ? AND status = 'active' AND end_date >= ?", [memberId, today()]));
+  return { noGym: false, hasMembership: req.gymLink ? inStore(req.gymLink.store, check) : check() };
+}
+const purchaseAccountId = (req) => (isPersonalSpace() ? req.member.id : (req.gymMember ?? req.member).account_id ?? null);
+
+const ownsPurchase = (row, req) =>
+  Boolean(row) &&
+  ((row.tenant_slug === req.tenant.slug && row.member_id === purchaseMemberId(req)) ||
+    (purchaseAccountId(req) != null && row.account_id === purchaseAccountId(req)));
 
 portalRoutes.post('/fitness/checkout', requireMemberAuth, requireModule('fitness'), async (req, res) => {
   const body = parse(req.body, { tier: { type: 'enum', values: ['1m', '3m', '6m'], required: true } });
   res.status(201).json(
-    await createAddonCheckout({ tenantSlug: req.tenant.slug, member: checkoutMember(req.member.id), tier: body.tier }),
+    await createAddonCheckout({
+      tenantSlug: req.tenant.slug,
+      member: { ...checkoutMember(req.member.id), id: purchaseMemberId(req) },
+      accountId: purchaseAccountId(req),
+      tier: body.tier,
+      buyer: addonBuyer(req),
+    }),
   );
 });
 
@@ -994,7 +1288,7 @@ portalRoutes.post('/fitness/verify', requireMemberAuth, requireModule('fitness')
   const payment = verifiedPayment(req);
   if (!ownsPurchase(findAddonPayment(payment.razorpayOrderId), req)) throw notFound('No add-on purchase matches that payment');
   settleAddonPayment(payment);
-  res.json(fitnessAccessFor(req.member.id));
+  res.json(memberFitnessAccess(req));
 });
 
 /** The storefront — catalogue, banners, delivery promise — empty unless the
@@ -1016,6 +1310,7 @@ portalRoutes.post('/store/checkout', requireMemberAuth, async (req, res) => {
     await createStoreCheckout({
       tenantSlug: req.tenant.slug,
       member: checkoutMember(req.member.id),
+      accountId: purchaseAccountId(req),
       items: req.body?.items,
       shipping: req.body?.shipping,
       method: req.body?.method ?? 'delivery',
@@ -1032,7 +1327,7 @@ portalRoutes.post('/store/verify', requireMemberAuth, (req, res) => {
 });
 
 portalRoutes.get('/store/orders', requireMemberAuth, (req, res) => {
-  res.json({ items: listMemberOrders(req.tenant.slug, req.member.id) });
+  res.json({ items: listMemberOrders(req.tenant.slug, req.member.id, purchaseAccountId(req)) });
 });
 
 /* ── "Keep one for me at the desk" ────────────────────────────────────── */
@@ -2272,7 +2567,7 @@ function ensureDietLog(memberId, logDate) {
 
 portalRoutes.get('/diets/current', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   const assignment = get(
-    `SELECT a.*, u.name AS assigned_by_name
+    `SELECT a.*, COALESCE(u.name, a.assigned_by_name) AS assigned_by_name
      FROM member_diet_assignments a
      LEFT JOIN users u ON u.id = a.assigned_by
      WHERE a.member_id = ? AND a.status = 'active'`,
@@ -2814,6 +3109,7 @@ portalRoutes.get('/diets/shop-match', ...fitnessGate, (req, res) => {
       barcode: req.query.barcode ? String(req.query.barcode) : null,
       q: req.query.q ? String(req.query.q) : null,
       context: req.query.context ? String(req.query.context) : 'detail',
+      inLog: (fn) => withMemberData(req.member.id, fn),
     }),
   );
 });

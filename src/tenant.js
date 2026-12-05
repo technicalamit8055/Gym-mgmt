@@ -10,6 +10,7 @@ import {
 import { tenantStorage } from './db.js';
 import { paymentRequired } from './errors.js';
 import { expireOverdueTrials, findTenantBySlug, isValidSlug, tenantDbPath, RESERVED_SLUGS } from './tenants.js';
+import { ensurePersonalSchema, PERSONAL_SLUG, personalContext } from './personal.js';
 
 /** Exported for direct unit testing — no server/network needed to verify
  * the root-domain-matching logic. */
@@ -129,10 +130,15 @@ export function resolveTenant(req, res, next) {
     }
   }
 
+  // GymVym personal accounts (src/personal.js): /g/personal is no gym, but is
+  // addressed like one so the member app needs no second set of URLs.
+  if (takePersonalPathPrefix(req)) return enterPersonalSpace(req, next);
+
   // Path prefix first: it is the most explicit signal, and it is the only one
   // that can address a specific gym on a hostname that has no wildcard DNS.
   const fromPath = takeTenantPathPrefix(req);
   const devOverride = process.env.NODE_ENV !== 'production' ? req.get('x-tenant-slug') : null;
+  if (!fromPath && devOverride === PERSONAL_SLUG) return enterPersonalSpace(req, next);
   const slug = fromPath || devOverride || extractSlug(req.get('host'));
 
   if (!slug) {
@@ -156,6 +162,52 @@ export function resolveTenant(req, res, next) {
   const tenant = findTenantBySlug(slug);
   if (!tenant) return tenantNotFound(req, res, slug);
   return enterTenant(req, res, next, tenant);
+}
+
+const PERSONAL_PREFIX_RE = new RegExp(`^/${TENANT_PATH_PREFIX}/${PERSONAL_SLUG}(?=[/?#]|$)`);
+
+/** "/g/personal" off req.url, the same way takeTenantPathPrefix strips a gym's. */
+function takePersonalPathPrefix(req) {
+  const match = PERSONAL_PREFIX_RE.exec(req.url);
+  if (!match) return false;
+  req.tenantPathPrefix = match[0];
+  const rest = req.url.slice(match[0].length);
+  req.url = rest.startsWith('/') ? rest : `/${rest}`;
+  return true;
+}
+
+/** The personal space: its own database, always open, never a staff app. */
+function enterPersonalSpace(req, next) {
+  req.tenant = { slug: PERSONAL_SLUG, status: 'active', business_type: 'gym', personal: true };
+  req.personalSpace = true;
+  return tenantStorage.run(personalContext({ pathPrefix: req.tenantPathPrefix }), () => {
+    ensurePersonalSchema();
+    next();
+  });
+}
+
+/**
+ * What the personal space answers: the member app and the public assets it
+ * loads. Staff sign-in, members, billing and every other gym screen do not
+ * exist here, so a stray staff call is a 404 rather than a write into the
+ * accounts database.
+ */
+const PERSONAL_API = [
+  /^\/api\/portal(\/|$)/,
+  /^\/api\/platform\/tenant$/,
+  /^\/api\/member-photos\//,
+  /^\/api\/exercise-media\//,
+  /^\/api\/store-media\//,
+];
+/** Member-app screens that are a gym's: membership, check-ins, classes, the
+ * gym leaderboard, sharing with the gym's other members. */
+const GYM_ONLY_PORTAL =
+  /^\/api\/portal\/(seat|pass|classes|payments|attendance|consistency|plans|leaderboard|referrals|pay|machines|coaching|store\/desk-holds|workouts\/shared|workouts\/routines\/\d+\/share|password\/whatsapp)(\/|$)/;
+
+export function personalSpaceGate(req, res, next) {
+  if (!req.personalSpace || !isApiRequest(req)) return next();
+  if (PERSONAL_API.some((re) => re.test(req.path)) && !GYM_ONLY_PORTAL.test(req.path)) return next();
+  return res.status(404).json({ error: 'Not available without a gym', code: 'personal_unavailable' });
 }
 
 function tenantNotFound(req, res, slug) {
@@ -200,6 +252,21 @@ function enterTenant(req, res, next, tenant) {
 const isMemberAppPath = (path) => path === '/portal' || path.startsWith('/portal/');
 
 /**
+ * The member-app calls that are the gym's business rather than the member's:
+ * membership, gate pass, classes, invoices and paying the gym, check-in
+ * streaks, the gym's leaderboard and machines, invites, sharing with the
+ * gym's other members, and the gym's store. Everything else under /portal —
+ * signing in, the profile, workouts, diet, weight, the AI coach, wearables,
+ * the tracker add-on and the GymVym account — is the member's own.
+ */
+const GYM_BUSINESS_PORTAL =
+  /^\/portal\/(seat|pass|classes|payments|attendance|consistency|plans|leaderboard|referrals|pay|machines|coaching|store|workouts\/shared|workouts\/routines\/\d+\/share)(\/|$)/;
+
+/** Exported for tests: a member's own data, reachable even while their gym's
+ * account is suspended. */
+export const isMemberOwnPath = (path) => isMemberAppPath(path) && !GYM_BUSINESS_PORTAL.test(path);
+
+/**
  * Gates gym-operational routes behind an active trial/subscription. Mounted
  * on /api only, and after /api/platform and /api/auth in app.js, so signup,
  * login, billing *and the whole front-end* stay reachable while suspended —
@@ -211,11 +278,14 @@ const isMemberAppPath = (path) => path === '/portal' || path.startsWith('/portal
  * A suspended gym the operator has chosen to keep the member app open for
  * (tenants.member_app_after_lapse) lets its members' /portal calls through —
  * their workouts, diet, store and add-on — while every staff route stays shut.
+ * Without that, members still keep what is theirs (isMemberOwnPath): a gym
+ * missing its own bill never locks anyone out of their workouts or food log.
+ * Only the gym's own screens close, and the app hides them (`gym_lapsed`).
  */
 export function requireActiveSubscription(req, _res, next) {
-  if (req.tenant?.slug === DEFAULT_TENANT_SLUG) return next();
+  if (req.tenant?.slug === DEFAULT_TENANT_SLUG || req.personalSpace) return next();
   if (req.tenant?.status === 'trial' || req.tenant?.status === 'active') return next();
-  if (req.tenant?.status === 'suspended' && req.tenant.member_app_after_lapse && isMemberAppPath(req.path)) {
+  if (req.tenant?.status === 'suspended' && (req.tenant.member_app_after_lapse ? isMemberAppPath(req.path) : isMemberOwnPath(req.path))) {
     return next();
   }
   return next(

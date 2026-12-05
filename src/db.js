@@ -2266,6 +2266,29 @@ const MIGRATIONS = [
     db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_pass ON member_referrals(pass_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_member_referrals_phone ON member_referrals(phone_key)');
   },
+  /* ------------------------------------------ GymVym personal accounts --- */
+  // A gym member who linked (or upgraded into) a GymVym personal account
+  // (src/personal.js). account_id is that account's member id in the personal
+  // database; once set, the member's fitness history lives there instead of
+  // here, so it survives leaving, pausing or switching gyms.
+  (db) => {
+    ensureColumn(db, 'members', 'account_id', 'INTEGER');
+    ensureColumn(db, 'members', 'account_linked_at', 'TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_members_account ON members(account_id) WHERE account_id IS NOT NULL');
+  },
+  // Only written in the personal database: a gym's assigned workout or diet
+  // plan, copied into the member's account so their logs can point at it.
+  // source_key is "<gym slug>:<plan id>", source_hash the copied tree's digest.
+  (db) => {
+    ensureColumn(db, 'workout_plans', 'source_key', 'TEXT');
+    ensureColumn(db, 'workout_plans', 'source_hash', 'TEXT');
+    ensureColumn(db, 'diet_plans', 'source_key', 'TEXT');
+    ensureColumn(db, 'diet_plans', 'source_hash', 'TEXT');
+    // The trainer's name, for an assignment copied from a gym whose staff
+    // accounts this database does not hold.
+    ensureColumn(db, 'member_workout_assignments', 'assigned_by_name', 'TEXT');
+    ensureColumn(db, 'member_diet_assignments', 'assigned_by_name', 'TEXT');
+  },
 ];
 
 // Carries the current request's tenant DB file through the async call chain,

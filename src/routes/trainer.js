@@ -5,6 +5,7 @@ import { all, get, run } from '../db.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { autoCloseFinishedVisits, expireOverdueSubscriptions } from '../maintenance.js';
 import { effectiveDietTargets } from '../nutrition.js';
+import { withMemberData } from '../personal.js';
 import { PHOTO_JOIN, PHOTO_PRESENT_COL, withPhotoUrl } from '../photo.js';
 import { addDays, parse, today } from '../validate.js';
 import { requireModule } from '../verticals.js';
@@ -37,7 +38,7 @@ const clientSelect = (now) => {
   return {
     sql: `
     SELECT m.id, m.code, m.first_name, m.last_name, m.phone, m.gender, m.date_of_birth,
-           m.status, m.joined_on, m.health_notes, m.trainer_id, m.photo_version, ${PHOTO_PRESENT_COL},
+           m.status, m.joined_on, m.health_notes, m.trainer_id, m.photo_version, m.account_id, ${PHOTO_PRESENT_COL},
            trainer.name AS trainer_name,
            sub.end_date AS membership_end, sub.plan_name AS membership_plan,
            visits.last_visit_on, COALESCE(visits.visits_30d, 0) AS visits_30d,
@@ -129,9 +130,36 @@ export function clientFlags(row, now = today()) {
 
 const ACT_ON = new Set(['red', 'amber']);
 
-function shapeClient(row, now) {
+/**
+ * A client who keeps their fitness history in a GymVym account (src/personal.js)
+ * has none of it in this gym's tables: read the same aggregates from there.
+ */
+function withAccountActivity(row, now) {
+  if (!row.account_id) return row;
+  const from7 = addDays(now, -6);
+  const activity = withMemberData(row.id, (id) =>
+    id === row.id
+      ? null
+      : get(
+          `SELECT (SELECT MAX(log_date) FROM workout_logs WHERE member_id = :id) AS last_workout_on,
+                  (SELECT COUNT(*) FROM workout_logs WHERE member_id = :id AND log_date >= :from7) AS workouts_7d,
+                  (SELECT COUNT(*) FROM workout_logs WHERE member_id = :id AND log_date >= :from30) AS workouts_30d,
+                  (SELECT COUNT(*) FROM workout_logs WHERE member_id = :id) AS workouts_total,
+                  (SELECT wp.name FROM members mm JOIN workout_plans wp ON wp.id = mm.own_workout_plan_id
+                     AND wp.member_id = mm.id AND wp.member_created = 1 WHERE mm.id = :id) AS own_plan_name,
+                  (SELECT workout_name FROM active_workouts WHERE member_id = :id) AS training_now,
+                  (SELECT started_at FROM active_workouts WHERE member_id = :id) AS training_since,
+                  (SELECT COUNT(*) FROM exercise_prs WHERE member_id = :id AND achieved_at >= :prsSince) AS recent_prs`,
+          [{ id, from7, from30: addDays(now, -29), prsSince: `${from7} 00:00:00` }],
+        ),
+  );
+  return activity ? { ...row, ...activity } : row;
+}
+
+function shapeClient(raw, now) {
+  const row = withAccountActivity(raw, now);
   const flags = clientFlags(row, now);
-  const { health_notes: notes, ...rest } = withPhotoUrl(row);
+  const { health_notes: notes, account_id: _accountId, ...rest } = withPhotoUrl(row);
   return {
     ...rest,
     in_gym: Boolean(row.in_gym),
@@ -160,7 +188,7 @@ function clientRow(memberId, now) {
 /** Recent workouts by `memberIds`, newest first, with the PRs each one set. */
 function workoutFeed(memberIds, { since, limit = 20 }) {
   if (!memberIds.length) return [];
-  return all(
+  const inGym = all(
     `SELECT l.id, l.member_id, l.workout_name, l.log_date, l.started_at, l.duration_seconds,
             l.total_sets, l.total_volume_kg, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL},
             (SELECT COUNT(*) FROM workout_log_sets s WHERE s.log_id = l.id AND s.is_pr = 1) AS prs
@@ -169,6 +197,35 @@ function workoutFeed(memberIds, { since, limit = 20 }) {
      ORDER BY l.log_date DESC, l.id DESC LIMIT ?`,
     [...memberIds, since, limit],
   ).map((row) => withPhotoUrl(row, 'member_id'));
+
+  // Clients with a GymVym account log into it (src/personal.js).
+  const linked = all(
+    `SELECT m.id, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL}
+     FROM members m ${PHOTO_JOIN}
+     WHERE m.account_id IS NOT NULL AND m.id IN (${memberIds.map(() => '?').join(',')})`,
+    memberIds,
+  );
+  const fromAccounts = linked.flatMap((member) =>
+    withMemberData(member.id, (id) =>
+      id === member.id
+        ? []
+        : all(
+            `SELECT l.id, l.workout_name, l.log_date, l.started_at, l.duration_seconds, l.total_sets, l.total_volume_kg,
+                    (SELECT COUNT(*) FROM workout_log_sets s WHERE s.log_id = l.id AND s.is_pr = 1) AS prs
+             FROM workout_logs l WHERE l.member_id = ? AND l.log_date >= ? ORDER BY l.log_date DESC, l.id DESC LIMIT ?`,
+            [id, since, limit],
+          ),
+    ).map((log) =>
+      withPhotoUrl(
+        { ...log, member_id: member.id, first_name: member.first_name, last_name: member.last_name, photo_version: member.photo_version, has_photo: member.has_photo },
+        'member_id',
+      ),
+    ),
+  );
+  if (!fromAccounts.length) return inGym;
+  return [...inGym, ...fromAccounts]
+    .sort((a, b) => b.log_date.localeCompare(a.log_date) || String(b.started_at).localeCompare(String(a.started_at)))
+    .slice(0, limit);
 }
 
 /* ── Today ─────────────────────────────────────────────────────────────── */
@@ -328,28 +385,38 @@ trainerRoutes.get('/clients/:id', (req, res) => {
   const visitDays = new Set(
     all(`SELECT DISTINCT ${day} AS d FROM attendance WHERE member_id = ? AND ${day} >= ?`, [memberId, from14]).map((r) => r.d),
   );
-  const workoutDays = new Set(
-    all('SELECT DISTINCT log_date AS d FROM workout_logs WHERE member_id = ? AND log_date >= ?', [memberId, from14]).map((r) => r.d),
-  );
+  // A member with a GymVym account keeps their fitness history there
+  // (src/personal.js); everything read from `history` comes from wherever it is.
+  const from7 = addDays(now, -6);
+  const history = withMemberData(memberId, (id) => ({
+    workoutDays: all('SELECT DISTINCT log_date AS d FROM workout_logs WHERE member_id = ? AND log_date >= ?', [id, from14]).map((r) => r.d),
+    logs: all(
+      `SELECT l.id, l.workout_name, l.log_date, l.started_at, l.duration_seconds, l.total_sets, l.total_volume_kg,
+              (SELECT COUNT(*) FROM workout_log_sets s WHERE s.log_id = l.id AND s.is_pr = 1) AS prs
+       FROM workout_logs l WHERE l.member_id = ? ORDER BY l.log_date DESC, l.id DESC LIMIT 8`,
+      [id],
+    ),
+    prs: all(
+      'SELECT exercise_name, max_weight_kg, max_reps, est_1rm_kg, achieved_at FROM exercise_prs WHERE member_id = ? ORDER BY achieved_at DESC LIMIT 6',
+      [id],
+    ),
+    weights: all('SELECT log_date, weight_kg FROM body_weight_logs WHERE member_id = ? ORDER BY log_date DESC LIMIT 12', [id]).reverse(),
+    eaten: all(
+      `SELECT d.log_date, COALESCE(SUM(e.calories), 0) AS calories, COALESCE(SUM(e.protein_g), 0) AS protein_g,
+              COUNT(e.id) AS entries
+       FROM diet_logs d LEFT JOIN diet_log_entries e ON e.diet_log_id = d.id
+       WHERE d.member_id = ? AND d.log_date >= ? GROUP BY d.log_date`,
+      [id, from7],
+    ),
+    targets: effectiveDietTargets(id),
+  }));
+  const workoutDays = new Set(history.workoutDays);
   const fortnight = Array.from({ length: 14 }, (_, i) => {
     const date = addDays(from14, i);
     return { date, visited: visitDays.has(date), trained: workoutDays.has(date) };
   });
 
-  const logs = all(
-    `SELECT l.id, l.workout_name, l.log_date, l.started_at, l.duration_seconds, l.total_sets, l.total_volume_kg,
-            (SELECT COUNT(*) FROM workout_log_sets s WHERE s.log_id = l.id AND s.is_pr = 1) AS prs
-     FROM workout_logs l WHERE l.member_id = ? ORDER BY l.log_date DESC, l.id DESC LIMIT 8`,
-    [memberId],
-  );
-  const prs = all(
-    'SELECT exercise_name, max_weight_kg, max_reps, est_1rm_kg, achieved_at FROM exercise_prs WHERE member_id = ? ORDER BY achieved_at DESC LIMIT 6',
-    [memberId],
-  );
-  const weights = all(
-    'SELECT log_date, weight_kg FROM body_weight_logs WHERE member_id = ? ORDER BY log_date DESC LIMIT 12',
-    [memberId],
-  ).reverse();
+  const { logs, prs, weights } = history;
 
   const workoutPlan = get(
     `SELECT a.plan_id, a.start_date, a.notes, wp.name, wp.days_per_week, wp.goal, wp.level, wp.is_template, u.name AS assigned_by_name
@@ -367,17 +434,8 @@ trainerRoutes.get('/clients/:id', (req, res) => {
   );
 
   // The last seven days of eating against whatever targets are in force.
-  const from7 = addDays(now, -6);
-  const eaten = new Map(
-    all(
-      `SELECT d.log_date, COALESCE(SUM(e.calories), 0) AS calories, COALESCE(SUM(e.protein_g), 0) AS protein_g,
-              COUNT(e.id) AS entries
-       FROM diet_logs d LEFT JOIN diet_log_entries e ON e.diet_log_id = d.id
-       WHERE d.member_id = ? AND d.log_date >= ? GROUP BY d.log_date`,
-      [memberId, from7],
-    ).map((r) => [r.log_date, r]),
-  );
-  const { source: targetSource, targets } = effectiveDietTargets(memberId);
+  const eaten = new Map(history.eaten.map((r) => [r.log_date, r]));
+  const { source: targetSource, targets } = history.targets;
   const dietWeek = Array.from({ length: 7 }, (_, i) => {
     const date = addDays(from7, i);
     const row = eaten.get(date);

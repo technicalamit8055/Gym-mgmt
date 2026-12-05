@@ -10,6 +10,7 @@ import { effectiveDietTargets } from './nutrition.js';
 import { addDays } from './validate.js';
 import { moduleEnabled, say } from './verticals.js';
 import { tenantBranding } from './tenants.js';
+import { withMemberData } from './personal.js';
 import { sendPush } from './webPush.js';
 
 /**
@@ -650,6 +651,14 @@ function reachableMembers(prefKey) {
 /** The same goal the Diet tab shows: the trainer's, the member's own, or the default. */
 const waterTargetFor = (memberId) => effectiveDietTargets(memberId).targets.target_water_ml;
 
+/**
+ * Whether a gym member may use the tracker: by the gym's own rules, or — for
+ * a member who keeps their history in a GymVym account (src/personal.js) — by
+ * the add-on that account holds. Mirrors the member app's own check.
+ */
+const trackerAccess = (memberId) =>
+  fitnessAccessFor(memberId).has_access || withMemberData(memberId, (id) => id !== memberId && fitnessAccessFor(id).has_access);
+
 function hydrationNudges(settings, clock) {
   const slot = (parseTimeList(settings.water_times) ?? []).find((t) => inSlot(clock, t));
   if (!slot) return [];
@@ -658,10 +667,12 @@ function hydrationNudges(settings, clock) {
   const fraction = Math.min(1, Math.max(0, (toMinutes(slot) - DAY_START_MINUTES) / span));
   const jobs = [];
   for (const member of reachableMembers('water')) {
-    if (!fitnessAccessFor(member.id).has_access) continue;
-    const target = waterTargetFor(member.id);
-    const drunk =
-      get('SELECT water_ml FROM diet_logs WHERE member_id = ? AND log_date = ?', [member.id, clock.date])?.water_ml ?? 0;
+    if (!trackerAccess(member.id)) continue;
+    // Read wherever the member's log lives: the gym, or their GymVym account.
+    const { target, drunk } = withMemberData(member.id, (id) => ({
+      target: waterTargetFor(id),
+      drunk: get('SELECT water_ml FROM diet_logs WHERE member_id = ? AND log_date = ?', [id, clock.date])?.water_ml ?? 0,
+    }));
     // Rounded to a glass so the nudge reads like advice, not arithmetic.
     const expected = Math.round((target * fraction) / 250) * 250;
     if (drunk >= expected || drunk >= target) continue;
@@ -694,15 +705,17 @@ function mealNudges(settings, clock) {
 
   const jobs = [];
   for (const member of reachableMembers('nutrition')) {
-    if (!fitnessAccessFor(member.id).has_access) continue;
+    if (!trackerAccess(member.id)) continue;
     for (const meal of meals) {
-      const day = get(
-        `SELECT
-           COALESCE(SUM(e.calories), 0) AS calories,
-           COALESCE(SUM(CASE WHEN e.meal_type = ? THEN 1 ELSE 0 END), 0) AS logged
-         FROM diet_logs l LEFT JOIN diet_log_entries e ON e.diet_log_id = l.id
-         WHERE l.member_id = ? AND l.log_date = ?`,
-        [meal.type, member.id, clock.date],
+      const day = withMemberData(member.id, (id) =>
+        get(
+          `SELECT
+             COALESCE(SUM(e.calories), 0) AS calories,
+             COALESCE(SUM(CASE WHEN e.meal_type = ? THEN 1 ELSE 0 END), 0) AS logged
+           FROM diet_logs l LEFT JOIN diet_log_entries e ON e.diet_log_id = l.id
+           WHERE l.member_id = ? AND l.log_date = ?`,
+          [meal.type, id, clock.date],
+        ),
       );
       if (day?.logged) continue;
       const calories = day?.calories ?? 0;
@@ -736,11 +749,30 @@ function workoutNudges(settings, now) {
     [dueBefore],
   );
 
+  // A member with a GymVym account reports their running session to it
+  // (src/personal.js): look there for each of them who has a device here.
+  for (const linked of all(
+    `SELECT m.id FROM members m WHERE m.account_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps.member_id = m.id)`,
+  )) {
+    const session = withMemberData(linked.id, (id) => {
+      if (id === linked.id) return null;
+      const row = get('SELECT * FROM active_workouts WHERE member_id = ? AND nudged_at IS NULL AND started_at <= ? AND started_at >= ?', [
+        id,
+        dueBefore,
+        abandonedBefore,
+      ]);
+      if (row) run("UPDATE active_workouts SET nudged_at = datetime('now') WHERE member_id = ?", [id]);
+      return row;
+    });
+    if (session) running.push({ ...session, member_id: linked.id, already_marked: true });
+  }
+
   const jobs = [];
   for (const session of running) {
     // Marked first, whatever the outcome: one nudge per session, even if the
     // member has switched these off or has no device to receive it.
-    run("UPDATE active_workouts SET nudged_at = datetime('now') WHERE member_id = ?", [session.member_id]);
+    if (!session.already_marked) run("UPDATE active_workouts SET nudged_at = datetime('now') WHERE member_id = ?", [session.member_id]);
     const minutes = Math.round((now.getTime() - Date.parse(`${session.started_at.replace(' ', 'T')}Z`)) / 60_000);
     const duration = minutes >= 90 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`;
     jobs.push(
@@ -765,13 +797,28 @@ function coachCheckins(clock) {
   if (!coachConfigured() || fitnessSettings().ai_coach_enabled === 0) return [];
   const time = `${String(Math.floor(clock.minutes / 60)).padStart(2, '0')}:${String(clock.minutes % 60).padStart(2, '0')}`;
   const jobs = [];
-  for (const { member_id: memberId, checkin_time: slot } of checkinMembers()) {
-    if (!inSlot(clock, slot) || !fitnessAccessFor(memberId).has_access) continue;
+  // Members whose coach settings live in their GymVym account (src/personal.js)
+  // are found there, then notified on this gym's devices.
+  const linked = all(
+    `SELECT m.id FROM members m WHERE m.account_id IS NOT NULL AND m.status = 'active'
+       AND EXISTS (SELECT 1 FROM push_subscriptions ps WHERE ps.member_id = m.id)`,
+  ).flatMap(({ id: gymId }) =>
+    withMemberData(gymId, (id) => {
+      if (id === gymId) return [];
+      const setting = get('SELECT checkin_time FROM ai_coach_settings WHERE member_id = ? AND daily_checkin = 1', [id]);
+      return setting ? [{ member_id: gymId, checkin_time: setting.checkin_time, linked: true }] : [];
+    }),
+  );
+  for (const { member_id: memberId, checkin_time: slot, linked: isLinked } of [...checkinMembers(), ...linked]) {
+    if (!inSlot(clock, slot) || !trackerAccess(memberId)) continue;
+    const message = isLinked
+      ? withMemberData(memberId, (id) => checkinMessage(id, { on: clock.date, now: time }))
+      : checkinMessage(memberId, { on: clock.date, now: time });
     jobs.push(
       notifyMember(memberId, {
         category: 'workout',
         ignorePreference: true,
-        ...checkinMessage(memberId, { on: clock.date, now: time }),
+        ...message,
         screen: 'coach',
         dedupeKey: `coach:${clock.date}`,
         tag: 'coach-checkin',

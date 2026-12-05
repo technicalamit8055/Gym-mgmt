@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { config, DEFAULT_TENANT_SLUG } from './config.js';
-import { get, run } from './db.js';
+import { get, run, tenantStorage } from './db.js';
 import { forbidden, unauthorized } from './errors.js';
+import { accountTimezone, enterAccountSpace, isPersonalSpace } from './personal.js';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 
@@ -235,6 +236,15 @@ export function requireMemberAuth(req, res, next) {
 
   req.member = member;
   req.memberSessionId = session.id;
+  if (isPersonalSpace()) {
+    // A personal account has no gym clock: "today" is the account's own.
+    const store = tenantStorage.getStore();
+    if (store && !store.timezone) store.timezone = accountTimezone(member.id) ?? undefined;
+    return next();
+  }
+  // A gym member linked to a GymVym account keeps their fitness data there:
+  // those calls continue against the account (src/personal.js).
+  if (enterAccountSpace(req, member, next)) return undefined;
   return next();
 }
 

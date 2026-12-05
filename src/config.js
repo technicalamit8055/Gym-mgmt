@@ -39,6 +39,20 @@ export const config = {
   // single-tenant/dev fallback database.
   platformDbFile: process.env.PLATFORM_DB_FILE || path.join(ROOT, 'data', 'platform.db'),
   tenantsDir: process.env.TENANTS_DIR || path.join(ROOT, 'data', 'tenants'),
+  // GymVym personal accounts (src/personal.js): one SQLite file holding every
+  // member account that belongs to no gym, and the fitness history of gym
+  // members who linked one. Beside the platform DB so it rides the same volume
+  // and backups.
+  personalDbFile:
+    process.env.PERSONAL_DB_FILE ||
+    path.join(path.dirname(path.resolve(process.env.PLATFORM_DB_FILE || path.join(ROOT, 'data', 'platform.db'))), 'personal.db'),
+  personal: {
+    // Diet & Workout tracking for someone with no gym: free for everyone when
+    // PERSONAL_FITNESS_FREE=1, otherwise a free trial from sign-up and then the
+    // platform's add-on (the operator's prices, paid online).
+    fitnessFree: process.env.PERSONAL_FITNESS_FREE === '1',
+    trialDays: Math.max(0, Number(process.env.PERSONAL_TRIAL_DAYS ?? 14) || 0),
+  },
   // Exercise demos (images, GIFs, short clips) uploaded from the operator
   // console. Defaults to sit beside the platform DB so it rides the same volume
   // and backup story: /data/exercise-media on Fly, ./data/exercise-media locally.

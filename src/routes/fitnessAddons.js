@@ -3,6 +3,7 @@ import { MANAGES_BILLING, requireAuth, requirePermission, requireRole, userCan }
 import { all, get, run, tx } from '../db.js';
 import { badRequest, notFound } from '../errors.js';
 import { activateFitnessAddon, expireLapsedFitnessAddons, fitnessAccessFor, fitnessSettings } from '../fitness.js';
+import { withMemberData } from '../personal.js';
 import { parse, today, toInt } from '../validate.js';
 import { requireModule } from '../verticals.js';
 import { sendAutoReceiptIfEnabled } from './payments.js';
@@ -80,8 +81,15 @@ fitnessAddonRoutes.get('/', (req, res) => {
 fitnessAddonRoutes.get('/members/:memberId', (req, res) => {
   const memberId = Number(req.params.memberId);
   if (!get('SELECT id FROM members WHERE id = ?', [memberId])) throw notFound('Member not found');
+  // A member with a GymVym account may also hold the add-on there (bought
+  // online, or carried over from another gym). Shown alongside, never merged
+  // into this gym's own sales history.
+  const onAccount = withMemberData(memberId, (id) => (id === memberId ? null : fitnessAccessFor(id)));
   res.json({
     ...fitnessAccessFor(memberId),
+    account_access: onAccount
+      ? { has_access: onAccount.has_access, source: onAccount.source, end_date: onAccount.addon?.end_date ?? null }
+      : null,
     history: all(
       `SELECT fa.*, u.name AS sold_by FROM member_fitness_addons fa
        LEFT JOIN users u ON u.id = fa.assigned_by

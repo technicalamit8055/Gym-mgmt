@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { config } from '../config.js';
 import { findTenantByCustomDomain, hostnameOf, isPlatformHost } from '../customDomains.js';
 import { badRequest, HttpError, tooManyRequests } from '../errors.js';
+import { gymOffer, partnerGym } from '../gymConnect.js';
 import { QR_PREFIX } from '../qr.js';
 import { createLimiter } from '../rateLimit.js';
 import { extractSlug, TENANT_PATH_PREFIX, tenantUrl } from '../tenant.js';
@@ -52,7 +53,7 @@ const gymNotFound = (message) => new HttpError(404, message, { code: 'gym_not_fo
  * /g/<slug> prefix: the app asks from the root address, and the logo route
  * takes the slug from its own path.
  */
-function directoryEntry(req, tenant) {
+export function directoryEntry(req, tenant) {
   const parts = [tenant.address_line, tenant.city, tenant.state, tenant.pincode].map((p) => (p || '').trim());
   const hasLogo = Boolean(tenant.logo_bytes && tenant.logo_mime);
   return {
@@ -136,4 +137,15 @@ directoryRoutes.get('/resolve', (req, res) => {
   const tenant = resolveScan(req, text);
   if (!findable(tenant)) throw gymNotFound('This QR code is not a GymBook gym — scan the poster at your gym’s front desk');
   res.json({ gym: directoryEntry(req, tenant) });
+});
+
+/**
+ * One gym's preview in the finder, before choosing it: its directory entry
+ * plus contact details, the plans on sale, whether it gives free trials (and
+ * on which days) and whether it takes payment in the app (src/gymConnect.js).
+ * Gyms only, as GymVym accounts deal with gyms.
+ */
+directoryRoutes.get('/gym/:slug', (req, res) => {
+  const gym = partnerGym(req.params.slug);
+  res.json({ gym: directoryEntry(req, gym.tenant), offer: gymOffer(gym) });
 });

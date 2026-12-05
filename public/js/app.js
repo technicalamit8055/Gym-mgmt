@@ -30,6 +30,7 @@ import {
 } from './ui.js';
 import { applyGymIcons, onInstallChange, promptInstall } from './pwa.js';
 import { hideNativeSplash, syncNativeSplash } from './nativeSplash.js';
+import { updateIfAvailable } from './appUpdate.js';
 import { releaseStaffPush, staffBell } from './staffBell.js';
 import { installStickyHeaders, measureTopbar } from './stickyHeader.js';
 import {
@@ -1371,3 +1372,8 @@ function dismissSplash() {
 
 dismissSplash();
 boot();
+
+// The Android app asks Google Play for a newer build once per launch and, if one
+// is out, hands over to Play's full-screen update (appUpdate.js). Held back so
+// it never competes with the first screen; a no-op in a browser.
+setTimeout(updateIfAvailable, 3000);

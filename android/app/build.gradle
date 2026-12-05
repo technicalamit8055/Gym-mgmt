@@ -19,7 +19,7 @@ android {
         // like vivo's cache the app icon they draw in notification headers and
         // only reread it when an update's versionCode changes.
         versionCode = ((System.currentTimeMillis() - 1704067200000L).intdiv(60000)) as int
-        versionName "1.1"
+        versionName "1.3"
         // The privacy policy linked from Health Connect's rationale screen
         // (HealthPermissionsRationaleActivity): scripts/android.js passes the
         // server the build is for.

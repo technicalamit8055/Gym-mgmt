@@ -25,6 +25,8 @@
 }
 
 :root {
+  /* A QR code's paper: dark-on-white in every theme and mode, so a scanner reads it. */
+  --qr-paper: #fff;
   --bg: #0d1117;
   --bg-alt: #131a24;
   --surface: #171f2b;
@@ -17324,6 +17326,107 @@ body[data-mode='light'] .dt-tile em {
   line-height: 1.45;
 }
 
+/* Member Home's quiet cards: Personal Mode's "Training at a gym?" (last on
+   Home, hidden with its ×), its "Today's activity" prompt before a watch is
+   connected, and a lapsed gym's "screens are paused" note. Neutral on
+   purpose: the accent stays on Start workout and the rings. */
+.portal-gym-invite {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--p-border, var(--border));
+  background: var(--p-card, var(--surface));
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+button.portal-gym-invite {
+  align-items: center;
+  cursor: pointer;
+}
+
+button.portal-gym-invite > .svg-icon:last-child {
+  flex: none;
+  color: var(--muted);
+}
+
+.portal-gym-invite-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius);
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.portal-gym-invite-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.portal-gym-invite-text strong {
+  font-size: var(--text-body-lg);
+}
+
+.portal-gym-invite-text small {
+  font-size: var(--text-small);
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.portal-gym-invite-go {
+  margin-top: var(--space-sm);
+}
+
+.portal-gym-invite-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: calc(-1 * var(--space-md)) calc(-1 * var(--space-md)) 0 0;
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.portal-gym-invite-close:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* Profile → GymVym account (a gym login's portable account), and the gyms a
+   GymVym account is linked to. The slot's children join Profile's column. */
+.portal-prof-gyms {
+  display: contents;
+}
+
+.portal-prof-gyms[hidden] {
+  display: none;
+}
+
+.portal-account-note {
+  margin: 0 var(--space-xs);
+  font-size: var(--text-small);
+  line-height: 1.5;
+}
+
+.portal-account-form {
+  padding: var(--space-lg);
+}
+
 /* Profile → Invite a friend: the link and the two ways to share it, then
    the friends who claimed it as ordinary profile rows. */
 .portal-invite-card {
@@ -19384,6 +19487,373 @@ a.portal-login-link {
 
 .findgym-not {
   align-self: center;
+}
+
+/* A found gym's preview (views/findGym.js paintGym): its facts, three ways
+   in, and each way's own step. On the fixed dark-and-gold shell, so --lg-*
+   only; gold marks the one primary button and the chosen option's border. */
+.findgym-facts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+  color: var(--lg-muted);
+  text-align: center;
+}
+
+.findgym-facts li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.findgym-facts svg {
+  flex: none;
+  color: var(--lg-muted);
+}
+
+.findgym-facts a {
+  color: var(--lg-text);
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.findgym-way {
+  min-height: 64px;
+}
+
+/* A way in says what it gives in full: two lines beat a cut-off promise. */
+.findgym-way .findgym-row-text span {
+  white-space: normal;
+}
+
+.findgym-way-ico {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--lg-text);
+  background: color-mix(in srgb, var(--lg-text) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-text) 12%, transparent);
+}
+
+.findgym-tabs-two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+/* A step's small heading line: which gym this is about */
+.findgym-step-gym {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--lg-muted);
+}
+
+.findgym-step-gym .findgym-logo-sm {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+}
+
+.findgym-step-sub {
+  margin-top: -4px;
+  line-height: 1.45;
+}
+
+.findgym-days {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-sm);
+}
+
+.findgym-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 60px;
+  padding: var(--space-sm) var(--space-xs);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font: inherit;
+  color: var(--lg-text);
+  background: color-mix(in srgb, var(--lg-text) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-text) 14%, transparent);
+}
+
+.findgym-day strong {
+  font-size: var(--text-body);
+}
+
+.findgym-day span,
+.findgym-day small {
+  font-size: var(--text-label);
+  color: var(--lg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.findgym-day[aria-checked='true'],
+.findgym-plan[aria-checked='true'] {
+  border-color: var(--lg-gold);
+  background: color-mix(in srgb, var(--lg-gold) 10%, transparent);
+}
+
+.findgym-plans {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.findgym-plan {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  width: 100%;
+  padding: var(--space-md);
+  border-radius: 14px;
+  text-align: left;
+  font: inherit;
+  color: var(--lg-text);
+  background: color-mix(in srgb, var(--lg-text) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--lg-text) 14%, transparent);
+}
+
+button.findgym-plan {
+  cursor: pointer;
+}
+
+.findgym-plan-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.findgym-plan-text strong {
+  font-size: var(--text-body-lg);
+}
+
+.findgym-plan-text span,
+.findgym-plan-text small {
+  font-size: var(--text-small);
+  color: var(--lg-muted);
+}
+
+.findgym-plan-text .findgym-plan-tag {
+  color: var(--lg-text);
+}
+
+.findgym-plan-price {
+  flex: none;
+  font-size: var(--text-lead);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The QR stays dark on white whatever the shell: a scanner needs it. */
+.findgym-pass {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.findgym-pass .findgym-section {
+  align-self: stretch;
+  text-align: center;
+}
+
+.findgym-pass-qr {
+  width: 200px;
+  max-width: 100%;
+  padding: var(--space-sm);
+  border-radius: var(--radius);
+  background: var(--qr-paper);
+}
+
+.findgym-pass-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.findgym-pass-code {
+  font-size: var(--text-title);
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+
+.findgym-pass-meta {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--lg-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.findgym-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  text-align: center;
+  color: var(--lg-text);
+}
+
+.findgym-done svg {
+  color: var(--lg-gold);
+}
+
+.findgym-done p {
+  margin: 0;
+  max-width: 32ch;
+  font-size: var(--text-body);
+  line-height: 1.45;
+}
+
+/* The shared UPI pay sheet (upiPay.js) on the dark shell: its theme tokens
+   bound to the shell's, gold as its one primary. */
+.findgym-pay {
+  --text: var(--lg-text);
+  --muted: var(--lg-muted);
+  --surface: color-mix(in srgb, var(--lg-text) 6%, transparent);
+  --surface-2: color-mix(in srgb, var(--lg-text) 10%, transparent);
+  --border: color-mix(in srgb, var(--lg-text) 16%, transparent);
+  --brand: var(--lg-gold-lo);
+  --brand-ink: var(--lg-gold);
+  --on-brand: var(--lg-ink);
+  --focus: var(--lg-gold);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--lg-gold) 35%, transparent);
+  color: var(--lg-text);
+}
+
+/* Profile → Your gyms → a gym, and Your gym → Leave: a short note over its
+   buttons. */
+.portal-gym-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.portal-gym-sheet p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.portal-trial-pass {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  text-align: center;
+}
+
+.portal-trial-pass p {
+  margin: 0;
+}
+
+/* Dark on white in both modes: the desk's scanner reads it. */
+.portal-trial-pass-qr {
+  width: 220px;
+  max-width: 100%;
+  padding: var(--space-sm);
+  border-radius: var(--radius);
+  background: var(--qr-paper);
+  border: 1px solid var(--border);
+}
+
+.portal-trial-pass-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.portal-trial-pass-code {
+  font-size: var(--text-title);
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Personal Mode (GymVym with no gym): "Create an account" is the card's
+   second button, outlined so the gold Sign in stays the one primary. */
+.portal-login-alt {
+  flex: none;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-lg);
+  border-radius: var(--btn-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--lg-text) 22%, transparent);
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-body-lg);
+  font-weight: 600;
+  color: var(--lg-text);
+}
+
+.portal-login-alt:hover {
+  border-color: var(--lg-gold);
+}
+
+/* …and under the card, the way in for someone whose gym runs GymVym. */
+.portal-login-gymcode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  min-height: 64px;
+  margin-top: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--lg-text) 14%, transparent);
+  background: color-mix(in srgb, var(--lg-ink) 82%, transparent);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  color: var(--lg-muted);
+}
+
+.portal-login-gymcode:hover {
+  border-color: color-mix(in srgb, var(--lg-gold) 60%, transparent);
+}
+
+.portal-login-gymcode-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  color: var(--lg-gold);
+  background: color-mix(in srgb, var(--lg-text) 6%, transparent);
+}
+
+.portal-login-gymcode-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.portal-login-gymcode-text strong {
+  font-size: var(--text-body-lg);
+  color: var(--lg-text);
+}
+
+.portal-login-gymcode-text small {
+  font-size: var(--text-small);
 }
 
 /* "Not your gym?" under the member sign-in card, in the store app */

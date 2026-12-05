@@ -226,13 +226,13 @@ function openMemberAppToggle(tenant, onSaved) {
   confirmDialog({
     title: allow ? `Keep ${tenant.gym_name}'s member app open?` : `Close ${tenant.gym_name}'s member app on lapse?`,
     message: allow
-      ? `${now ? 'This gym is suspended, so its members get the app back straight away' : 'If this gym is ever suspended, its members keep using the app'} — workouts, diet, store and add-on. Staff stay locked out until the gym pays.`
-      : `${now ? 'This gym is suspended, so its members lose the app straight away' : 'If this gym is ever suspended, its members lose the app too'}, until the gym pays again.`,
-    confirmLabel: allow ? 'Keep it open' : 'Close on lapse',
+      ? `${now ? 'This gym is suspended, so its members get the whole app back straight away' : 'If this gym is ever suspended, its members keep the whole app'} — store, pass, classes and invoices too. Staff stay locked out until the gym pays.`
+      : `${now ? 'This gym is suspended, so its members lose the store, pass, classes and invoices straight away' : 'If this gym is ever suspended, its members lose the store, pass, classes and invoices'}, until the gym pays again. Their own workouts, diet and add-on stay open either way.`,
+    confirmLabel: allow ? 'Keep it open' : 'Close gym screens on lapse',
     danger: !allow && now,
     onConfirm: async () => {
       await api.platformSetMemberApp(tenant.slug, allow);
-      toast(allow ? `${tenant.gym_name}'s members keep the app if it lapses` : `${tenant.gym_name}'s member app now closes on lapse`);
+      toast(allow ? `${tenant.gym_name}'s members keep the whole app if it lapses` : `${tenant.gym_name}'s gym screens now close on lapse`);
       await onSaved();
     },
   });
@@ -244,7 +244,7 @@ function memberAppCard(tenant, revenue, onChange) {
   const suspended = tenant.status === 'suspended';
   const state = on
     ? h('span', { class: 'badge green' }, suspended ? 'Open now — gym suspended' : 'Kept open on lapse')
-    : h('span', { class: `badge ${suspended ? 'red' : 'grey'}` }, suspended ? 'Closed — gym suspended' : 'Closes on lapse');
+    : h('span', { class: `badge ${suspended ? 'red' : 'grey'}` }, suspended ? 'Gym screens closed — suspended' : 'Gym screens close on lapse');
 
   return h(
     'div',
@@ -263,7 +263,7 @@ function memberAppCard(tenant, revenue, onChange) {
     h(
       'p',
       { class: 'muted', style: 'font-size:12px;margin:10px 0' },
-      'Decides whether members keep workouts, diet, the store and the add-on while this gym is suspended. Staff are locked out either way.',
+      'Decides whether members keep the store, pass, classes and invoices while this gym is suspended. Their own workouts, diet and add-on always stay open; staff are locked out either way.',
     ),
     h(
       'button',
@@ -1712,7 +1712,7 @@ export async function renderPlatformConsole({ context, rerender }) {
           rowAction('key', 'Issue a password reset link', () => openPasswordResetModal(row)),
           rowAction(
             row.member_app_after_lapse ? 'lock' : 'smartphone',
-            row.member_app_after_lapse ? 'Close the member app if this gym lapses' : 'Keep the member app open if this gym lapses',
+            row.member_app_after_lapse ? 'Close the gym’s screens in the member app if this gym lapses' : 'Keep the whole member app open if this gym lapses',
             () => openMemberAppToggle(row, rerender),
           ),
           rowAction(aiOn(row) ? 'ban' : 'sparkle', aiOn(row) ? 'Turn AI off for this gym' : 'Turn AI on for this gym', () =>

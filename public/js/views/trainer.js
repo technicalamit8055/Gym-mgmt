@@ -107,9 +107,9 @@ function section(title, { action, id } = {}, ...children) {
   );
 }
 
-async function openWorkout(logId, person) {
+async function openWorkout(logId, person, memberId) {
   try {
-    const full = await api.workoutLog(logId);
+    const full = await api.workoutLog(logId, memberId);
     openModal({ title: 'Workout', body: workoutDetailBody(full, { person }) });
   } catch (err) {
     toast(err.message || 'Could not open that workout', 'error');
@@ -281,7 +281,7 @@ function feedRow(log) {
   const person = { first_name: log.first_name, last_name: log.last_name, photo_url: log.photo_url };
   return h(
     'button',
-    { class: 'tr-row', type: 'button', onclick: () => openWorkout(log.id, person) },
+    { class: 'tr-row', type: 'button', onclick: () => openWorkout(log.id, person, log.member_id) },
     avatar(person),
     h(
       'span',
@@ -781,7 +781,7 @@ function clientBody(data, { reload, navigate }) {
             ...data.logs.map((log) =>
               h(
                 'button',
-                { class: 'tr-row', type: 'button', onclick: () => openWorkout(log.id, client) },
+                { class: 'tr-row', type: 'button', onclick: () => openWorkout(log.id, client, client.id) },
                 h('span', { class: 'tr-date' }, h('strong', {}, String(new Date(`${log.log_date}T00:00:00`).getDate())), h('small', {}, new Date(`${log.log_date}T00:00:00`).toLocaleDateString(undefined, { month: 'short' }))),
                 h('span', { class: 'tr-row-main' }, h('strong', {}, log.workout_name), h('span', {}, `${minutesLabel(log.duration_seconds)} · ${log.total_sets} sets · ${volumeLabel(log.total_volume_kg)}`)),
                 log.prs ? h('span', { class: 'tr-pr' }, renderIcon('trophy', { size: 14 }), String(log.prs)) : renderIcon('chevronRight', { size: 16, class: 'tr-chev' }),

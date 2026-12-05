@@ -2,6 +2,7 @@ import { all, get, run } from './db.js';
 import { gymDateOf } from './clock.js';
 import { badRequest } from './errors.js';
 import { nutritionProfile } from './nutrition.js';
+import { withMemberData } from './personal.js';
 import { addDays, today } from './validate.js';
 
 /**
@@ -53,19 +54,18 @@ export function weekStart(date) {
 
 /** Every training day the member has, oldest first, up to `on`. */
 export function trainingDays(memberId, on = today()) {
-  return all(
-    `SELECT d FROM (
-       SELECT ${gymDateOf('check_in')} AS d FROM attendance WHERE member_id = ?
-       UNION
-       SELECT log_date AS d FROM workout_logs WHERE member_id = ?
-     ) WHERE d <= ? ORDER BY d`,
-    [memberId, memberId, on],
-  ).map((r) => r.d);
+  const visits = all(`SELECT DISTINCT ${gymDateOf('check_in')} AS d FROM attendance WHERE member_id = ?`, [memberId]).map((r) => r.d);
+  // Workouts are read where the member keeps them: here, or in their GymVym
+  // account (src/personal.js); check-ins are always this gym's.
+  const logged = withMemberData(memberId, (id) =>
+    all('SELECT DISTINCT log_date AS d FROM workout_logs WHERE member_id = ?', [id]).map((r) => r.d),
+  );
+  return [...new Set([...visits, ...logged])].filter((d) => d <= on).sort();
 }
 
 /** The member's weekly goal: their training days, 1 to 7. */
 export function currentGoal(memberId) {
-  return Math.min(7, Math.max(1, Number(nutritionProfile(memberId).training_days) || 3));
+  return Math.min(7, Math.max(1, Number(withMemberData(memberId, (id) => nutritionProfile(id)).training_days) || 3));
 }
 
 /**
@@ -280,10 +280,12 @@ export function setWeeklyGoal(memberId, goal) {
   const n = Number(goal);
   if (!Number.isInteger(n) || n < 1 || n > 7) throw badRequest('goal must be a whole number from 1 to 7');
   noteGoal(memberId); // Keep the old goal for the weeks it applied to.
-  run(
-    `INSERT INTO member_nutrition_profiles (member_id, training_days) VALUES (?, ?)
-     ON CONFLICT(member_id) DO UPDATE SET training_days = excluded.training_days, updated_at = datetime('now')`,
-    [memberId, n],
+  withMemberData(memberId, (id) =>
+    run(
+      `INSERT INTO member_nutrition_profiles (member_id, training_days) VALUES (?, ?)
+       ON CONFLICT(member_id) DO UPDATE SET training_days = excluded.training_days, updated_at = datetime('now')`,
+      [id, n],
+    ),
   );
   return consistencySummary(memberId);
 }
@@ -308,7 +310,7 @@ const ordinal = (n) => {
 export function checkInCelebration(memberId, on = today()) {
   const summary = consistencySummary(memberId, on);
   const scansToday = get(`SELECT COUNT(*) AS n FROM attendance WHERE member_id = ? AND ${gymDateOf('check_in')} = ?`, [memberId, on]).n;
-  const loggedToday = get('SELECT 1 AS ok FROM workout_logs WHERE member_id = ? AND log_date = ? LIMIT 1', [memberId, on]);
+  const loggedToday = withMemberData(memberId, (id) => get('SELECT 1 AS ok FROM workout_logs WHERE member_id = ? AND log_date = ? LIMIT 1', [id, on]));
   const newDay = scansToday === 1 && !loggedToday;
   const total = summary.milestones.total;
   const { week } = summary;

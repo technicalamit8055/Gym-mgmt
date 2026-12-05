@@ -10,6 +10,7 @@ import { deleteRecipe, getRecipe, listRecipes, saveRecipe } from '../foodRecipes
 import { listFoodReports, reportFood, resolveFoodReport } from '../foodReports.js';
 import { checkNutrition } from '../foodValidation.js';
 import { effectiveDietTargets, exerciseForDay, nutritionProfile } from '../nutrition.js';
+import { withMemberData } from '../personal.js';
 import { parse, today, toInt } from '../validate.js';
 import { requireModule } from '../verticals.js';
 
@@ -325,43 +326,10 @@ dietRoutes.get('/members/:memberId', (req, res) => {
     [memberId],
   );
 
-  // The adherence read: what was logged each day next to what was targeted, so
-  // a trainer can see a pattern rather than one day's numbers.
-  const days = all(
-    `SELECT dl.log_date, dl.water_ml,
-            COALESCE(SUM(e.calories), 0) AS calories,
-            COALESCE(SUM(e.protein_g), 0) AS protein_g,
-            COALESCE(SUM(e.carbs_g), 0) AS carbs_g,
-            COALESCE(SUM(e.fats_g), 0) AS fats_g,
-            COUNT(e.id) AS entry_count
-     FROM diet_logs dl
-     LEFT JOIN diet_log_entries e ON e.diet_log_id = dl.id
-     WHERE dl.member_id = ?
-     GROUP BY dl.id
-     ORDER BY dl.log_date DESC
-     LIMIT ?`,
-    [memberId, Math.min(toInt(req.query.limit, 21), 120)],
-  );
-
   const plan = assignment ? dietPlanTree(assignment.plan_id) : null;
-  // Judged against what the member is actually following — which may be
-  // their own targets rather than this plan — plus the exercise they ate back.
-  const effective = effectiveDietTargets(memberId);
-  const base = effective.source === 'default' ? 0 : effective.targets.target_calories;
-  for (const day of days) {
-    day.burned = exerciseForDay(memberId, day.log_date).total_burned;
-    day.target = base + Math.round((day.burned * effective.exercise_addback_pct) / 100);
-  }
-  // Adherence is the share of logged days that landed within 15% of target —
-  // a band, because hitting a calorie number exactly is not a thing anyone
-  // does, and "close enough, most days" is what actually predicts results.
-  const onTarget = base ? days.filter((d) => Math.abs(d.calories - d.target) <= d.target * 0.15).length : 0;
-
-  const profile = nutritionProfile(memberId);
-  const weighIns = all(
-    'SELECT log_date, weight_kg FROM body_weight_logs WHERE member_id = ? ORDER BY log_date DESC LIMIT 2',
-    [memberId],
-  );
+  // A member with a GymVym account keeps their logs there (src/personal.js).
+  const read = withMemberData(memberId, (id) => dietHistory(id, Math.min(toInt(req.query.limit, 21), 120)));
+  const { days, effective, base, onTarget, profile, weighIns } = read;
 
   res.json({
     assignment: assignment ? { ...assignment, plan } : null,
@@ -380,19 +348,62 @@ dietRoutes.get('/members/:memberId', (req, res) => {
   });
 });
 
+/** One member's logged days against their targets, read where it lives. */
+function dietHistory(memberId, limit) {
+  // The adherence read: what was logged each day next to what was targeted, so
+  // a trainer can see a pattern rather than one day's numbers.
+  const days = all(
+    `SELECT dl.log_date, dl.water_ml,
+            COALESCE(SUM(e.calories), 0) AS calories,
+            COALESCE(SUM(e.protein_g), 0) AS protein_g,
+            COALESCE(SUM(e.carbs_g), 0) AS carbs_g,
+            COALESCE(SUM(e.fats_g), 0) AS fats_g,
+            COUNT(e.id) AS entry_count
+     FROM diet_logs dl
+     LEFT JOIN diet_log_entries e ON e.diet_log_id = dl.id
+     WHERE dl.member_id = ?
+     GROUP BY dl.id
+     ORDER BY dl.log_date DESC
+     LIMIT ?`,
+    [memberId, limit],
+  );
+
+  // Judged against what the member is actually following — which may be
+  // their own targets rather than this plan — plus the exercise they ate back.
+  const effective = effectiveDietTargets(memberId);
+  const base = effective.source === 'default' ? 0 : effective.targets.target_calories;
+  for (const day of days) {
+    day.burned = exerciseForDay(memberId, day.log_date).total_burned;
+    day.target = base + Math.round((day.burned * effective.exercise_addback_pct) / 100);
+  }
+  // Adherence is the share of logged days that landed within 15% of target —
+  // a band, because hitting a calorie number exactly is not a thing anyone
+  // does, and "close enough, most days" is what actually predicts results.
+  const onTarget = base ? days.filter((d) => Math.abs(d.calories - d.target) <= d.target * 0.15).length : 0;
+
+  const profile = nutritionProfile(memberId);
+  const weighIns = all(
+    'SELECT log_date, weight_kg FROM body_weight_logs WHERE member_id = ? ORDER BY log_date DESC LIMIT 2',
+    [memberId],
+  );
+  return { days, effective, base, onTarget, profile, weighIns };
+}
+
 /** One day's food, entry by entry — the drill-down behind a row in the
  * adherence table. */
 dietRoutes.get('/members/:memberId/day', (req, res) => {
   const memberId = Number(req.params.memberId);
   const logDate = String(req.query.date || today());
-  const log = get('SELECT * FROM diet_logs WHERE member_id = ? AND log_date = ?', [memberId, logDate]);
-  res.json({
-    log_date: logDate,
-    water_ml: log?.water_ml ?? 0,
-    entries: log
-      ? all('SELECT * FROM diet_log_entries WHERE diet_log_id = ? ORDER BY logged_at, id', [log.id])
-      : [],
-  });
+  res.json(
+    withMemberData(memberId, (id) => {
+      const log = get('SELECT * FROM diet_logs WHERE member_id = ? AND log_date = ?', [id, logDate]);
+      return {
+        log_date: logDate,
+        water_ml: log?.water_ml ?? 0,
+        entries: log ? all('SELECT * FROM diet_log_entries WHERE diet_log_id = ? ORDER BY logged_at, id', [log.id]) : [],
+      };
+    }),
+  );
 });
 
 /* ── Food library ──────────────────────────────────────────────────────── */

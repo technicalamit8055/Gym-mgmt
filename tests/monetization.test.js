@@ -352,11 +352,24 @@ describe('fitness add-on paywall', () => {
     assert.equal(status.body.has_access, true);
   });
 
-  it('refuses online checkout once the operator switches to the desk', async () => {
+  it('still lets a member with no plan pay in the app once the operator switches to the desk', async () => {
     await opsCall('PUT', '/monetization', { fitness_addon_collection_mode: 'desk' });
-    assert.equal((await call('POST', '/api/portal/fitness/checkout', { tier: '1m' }, { token: ravi })).status, 400);
+    // Ravi has no membership: "ask the front desk" alone would be a dead end.
     const me = await call('GET', '/api/portal/me', null, { token: ravi });
+    assert.equal(me.body.monetization.addon_collection_mode, 'both');
+    assert.equal((await call('POST', '/api/portal/fitness/checkout', { tier: '1m' }, { token: ravi })).status, 201);
+  });
+
+  it('refuses online checkout to a member on a plan once the operator switches to the desk', async () => {
+    const asha1 = (await call('GET', '/api/portal/me', null, { token: asha })).body.member.id;
+    const plan = await call('POST', '/api/plans', { name: 'Desk Monthly', price: 1000, duration_days: 30 }, { token: staff });
+    const sub = await call('POST', '/api/subscriptions', { member_id: asha1, plan_id: plan.body.id }, { token: staff });
+    assert.equal(sub.status, 201, JSON.stringify(sub.body));
+    assert.equal((await call('POST', '/api/portal/fitness/checkout', { tier: '1m' }, { token: asha })).status, 400);
+    const me = await call('GET', '/api/portal/me', null, { token: asha });
     assert.equal(me.body.monetization.addon_collection_mode, 'desk');
+    const status = await call('GET', '/api/portal/fitness/status', null, { token: asha });
+    assert.equal(status.body.monetization.addon_collection_mode, 'desk');
   });
 });
 

@@ -819,7 +819,7 @@ function fitnessSection(member, { reload }) {
     // session sees it exactly as the member who logged it does.
     async function openSessionDetail(log) {
       try {
-        const full = await api.workoutLog(log.id);
+        const full = await api.workoutLog(log.id, member.id);
         openModal({ title: 'Workout detail', body: workoutDetailBody(full, { person: member }) });
       } catch (err) {
         toast(err.message || 'Could not open that session', 'error');

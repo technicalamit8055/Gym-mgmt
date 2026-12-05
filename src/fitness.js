@@ -609,7 +609,7 @@ export function summariseSets(sets) {
  */
 export function liveWorkoutFor(memberId) {
   const assignment = get(
-    `SELECT a.*, u.name AS assigned_by_name, wp.name AS plan_name
+    `SELECT a.*, COALESCE(u.name, a.assigned_by_name) AS assigned_by_name, wp.name AS plan_name
      FROM member_workout_assignments a
      JOIN workout_plans wp ON wp.id = a.plan_id
      LEFT JOIN users u ON u.id = a.assigned_by

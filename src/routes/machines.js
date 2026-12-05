@@ -5,6 +5,7 @@ import { notFound, tooManyRequests } from '../errors.js';
 import { catalogByNames, listCatalog } from '../exerciseCatalog.js';
 import { fitnessAccessFor, lastSessionSetsFor, loggedWeightsFor, previousSetsFor } from '../fitness.js';
 import { ISSUE_KINDS, equipmentOr404, exercisesFor, openIssuesFor, recordScan, reportIssue } from '../floor.js';
+import { withMemberData } from '../personal.js';
 import { createLimiter } from '../rateLimit.js';
 import { moduleEnabled } from '../verticals.js';
 
@@ -45,20 +46,29 @@ machineRoutes.get('/:id', (req, res) => {
   const { names } = exercisesFor(machine, listCatalog());
   const catalog = catalogByNames(names);
   const fitness = moduleEnabled('fitness');
-  const tracker = fitness && fitnessAccessFor(req.member.id).has_access;
+  // The tracker may be paid for at the gym or on the member's GymVym account.
+  const tracker =
+    fitness &&
+    (fitnessAccessFor(req.member.id).has_access ||
+      withMemberData(req.member.id, (id) => id !== req.member.id && fitnessAccessFor(id).has_access));
 
-  const previous = tracker ? previousSetsFor(req.member.id, names) : {};
-  const lastSession = tracker ? lastSessionSetsFor(req.member.id, names) : {};
-  const loggedWeights = tracker ? loggedWeightsFor(req.member.id, names) : {};
-  const prs = tracker && names.length
-    ? new Map(
-        all(
+  // Sets and records live wherever the member logs: the gym, or their account.
+  const history = (id) => ({
+    previous: previousSetsFor(id, names),
+    lastSession: lastSessionSetsFor(id, names),
+    loggedWeights: loggedWeightsFor(id, names),
+    prRows: names.length
+      ? all(
           `SELECT exercise_name, max_weight_kg, max_reps, est_1rm_kg, achieved_at FROM exercise_prs
            WHERE member_id = ? AND exercise_name IN (${names.map(() => '?').join(', ')})`,
-          [req.member.id, ...names],
-        ).map((row) => [row.exercise_name, row]),
-      )
-    : new Map();
+          [id, ...names],
+        )
+      : [],
+  });
+  const { previous, lastSession, loggedWeights, prRows } = tracker
+    ? withMemberData(req.member.id, history)
+    : { previous: {}, lastSession: {}, loggedWeights: {}, prRows: [] };
+  const prs = new Map(prRows.map((row) => [row.exercise_name, row]));
   const gymOwn = names.length
     ? new Map(
         all(`SELECT name, muscle_group, equipment, instructions FROM exercise_library WHERE name COLLATE NOCASE IN (${names.map(() => '?').join(', ')})`, names).map((r) => [

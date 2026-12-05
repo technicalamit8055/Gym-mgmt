@@ -1,4 +1,20 @@
-import { ApiError, api, forgetGym, gymLocked, isNativeApp, memberSession, pathPrefix, pathSlug, publicPageUrl } from '../api.js';
+import {
+  ApiError,
+  api,
+  clearMemberSessionFor,
+  forgetGym,
+  gymLocked,
+  isNativeApp,
+  memberSession,
+  openGym,
+  pathPrefix,
+  pathSlug,
+  personalSession,
+  publicPageUrl,
+  removeRecentGym,
+  saveMemberSessionFor,
+  usePersonalMode,
+} from '../api.js';
 import {
   addDays,
   append,
@@ -8,6 +24,7 @@ import {
   confirmDialog,
   currencyInfo,
   date,
+  dayMonth,
   exerciseMedia,
   goBack,
   h,
@@ -51,6 +68,7 @@ import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
 import { clearWidgets, refreshWidgets, setWidgetHandler } from '../widgets.js';
 import { payWithRazorpay } from '../razorpayCheckout.js';
 import { openMemberPayment, startMemberPayment } from '../upiPay.js';
+import { resumeFinder } from './findGym.js';
 import { coachingHeroArt, createOrdersNav, orderCard, orderClosed, pullStoreState, queueStoreIntent, renderLiveStore } from './portalStore.js';
 import { machinePage, openMachineScanner } from './portalMachine.js';
 import { celebrateCheckIn, consistencyCard, openConsistencySheet, startCheckinPulse } from './portalConsistency.js';
@@ -101,6 +119,10 @@ import {
 
 
 const gymDisplayName = (ctx) => ctx.context?.tenant?.gym_name || (isCoaching() ? 'CoachBook' : isLibrary() ? 'SeatBook' : 'GymBook');
+/** A GymVym personal account with no gym (served at /g/personal): no desk,
+ * no membership, no classes — only the member's own training and food. */
+const isPersonalApp = (ctx) => Boolean(ctx.context?.tenant?.personal);
+const GYMVYM_MARK = '/images/brand/gymvym-icon.webp';
 
 /** The boot splash's gym illustration, copied while index.html still has it:
  * this module is imported statically, so it runs before app.js's
@@ -1533,6 +1555,10 @@ function renderPortalLogin(ctx) {
   const gymName = gymDisplayName(ctx);
   const logoUrl = ctx.context?.tenant?.logo_url;
   const memberWord = isLibrary() ? 'student' : 'member';
+  // A GymVym account signs in with its email or phone, and can be made here.
+  const personal = isPersonalApp(ctx);
+  const idWords = personal ? 'email or phone number' : `${memberWord} ID or phone number`;
+  const signup = { first_name: '', last_name: '', phone: '', email: '' };
 
   // identifier → password → app, with two side routes: setup/code (email a
   // 6-digit code, pick a password) and choose (replace a temporary password
@@ -1578,6 +1604,7 @@ function renderPortalLogin(ctx) {
       whatsapp: paintWhatsApp,
       sent: paintSent,
       desk: paintDesk,
+      signup: paintSignup,
     };
     painters[step]();
   }
@@ -1676,30 +1703,105 @@ function renderPortalLogin(ctx) {
       autocapitalize: 'none',
       autocorrect: 'off',
       autocomplete: 'username',
-      placeholder: isLibrary() ? 'Student ID or phone number' : 'Member ID or phone number',
-      'aria-label': `Your ${memberWord} ID or phone number`,
+      placeholder: personal ? 'Email or phone number' : isLibrary() ? 'Student ID or phone number' : 'Member ID or phone number',
+      'aria-label': `Your ${idWords}`,
       value: identifier,
     });
     input.addEventListener('input', (event) => { identifier = event.target.value; });
     onEnter(input, toPassword);
 
+    // Personal Mode is GymVym's first screen: sign in, or make an account
+    // right here. Someone joining through their gym uses the row under the card.
     append(card, [
-      h('div', { class: 'portal-login-avatar' }, renderIcon('member', { size: 30, stroke: 1.6 })),
+      personal ? null : h('div', { class: 'portal-login-avatar' }, renderIcon('member', { size: 30, stroke: 1.6 })),
+      personal ? title('Sign in to GymVym') : null,
+      personal ? sub('Track workouts, food and activity, with or without a gym.') : null,
       h('label', { class: 'portal-field portal-login-field' }, renderIcon('member', { size: 20 }), input),
       errorLine(),
       h(
         'button',
         { class: 'portal-login-cta', type: 'button', onclick: toPassword },
-        h('span', {}, 'Continue'),
+        h('span', {}, personal ? 'Sign in' : 'Continue'),
         renderIcon('arrowRight', { size: 22, stroke: 2 }),
       ),
+      personal
+        ? h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('signup') }, 'New to GymVym? Create an account')
+        : null,
     ]);
-    input.focus();
+    // A phone's keyboard would cover the sign-up button on the first screen.
+    if (!personal || !isNativeApp) input.focus();
   }
 
   function toPassword() {
-    if (!identifier.trim()) return fail(`Enter your ${memberWord} ID or phone number`);
+    if (!identifier.trim()) return fail(`Enter your ${idWords}`);
     return go('password');
+  }
+
+  /* ── Create a GymVym account (personal space only) ── */
+
+  function signupField(key, { icon, placeholder, type = 'text', autocomplete, inputmode }) {
+    const input = h('input', {
+      class: 'portal-input',
+      type,
+      placeholder,
+      autocomplete,
+      inputmode,
+      autocapitalize: type === 'text' ? 'words' : 'none',
+      value: signup[key],
+      'aria-label': placeholder,
+    });
+    input.addEventListener('input', (event) => { signup[key] = event.target.value; });
+    return { input, field: h('label', { class: 'portal-field portal-login-field' }, renderIcon(icon, { size: 20 }), input) };
+  }
+
+  function paintSignup() {
+    const first = signupField('first_name', { icon: 'member', placeholder: 'First name', autocomplete: 'given-name' });
+    const last = signupField('last_name', { icon: 'member', placeholder: 'Last name (optional)', autocomplete: 'family-name' });
+    const phone = signupField('phone', { icon: 'phone', placeholder: 'Phone number', type: 'tel', autocomplete: 'tel', inputmode: 'tel' });
+    const email = signupField('email', { icon: 'mail', placeholder: 'Email', type: 'email', autocomplete: 'email', inputmode: 'email' });
+    const { field } = passwordField({ placeholder: 'Choose a password', autocomplete: 'new-password', onSubmit: createAccount });
+    for (const [from, to] of [[first, last], [last, phone], [phone, email]]) onEnter(from.input, () => to.input.focus());
+    onEnter(email.input, () => field.querySelector('input').focus());
+    append(card, [
+      backTo('identifier'),
+      title('Create your account'),
+      sub('Your workouts, food log and weight stay with you, with or without a gym.'),
+      first.field,
+      last.field,
+      phone.field,
+      email.field,
+      field,
+      h('p', { class: 'portal-login-hint' }, 'At least 8 characters — not your phone number.'),
+      errorLine(),
+      cta('Create account', createAccount),
+      h('p', { class: 'portal-login-note' }, 'Already have an account? ', link('Sign in', () => go('identifier'))),
+    ]);
+    first.input.focus();
+  }
+
+  function createAccount() {
+    if (!signup.first_name.trim()) return fail('Enter your first name');
+    if (signup.phone.replace(/\D/g, '').length < 10) return fail('Enter a phone number with at least 10 digits');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signup.email.trim())) return fail('Enter a valid email address');
+    if (password.length < 8) return fail('Use at least 8 characters for your password');
+    const chosen = password;
+    return attempt(async () => {
+      let timezone = null;
+      try {
+        timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+      } catch {
+        // No zone from this browser: the account keeps the platform's default.
+      }
+      const payload = { ...signup, last_name: signup.last_name.trim() || undefined, password: chosen, timezone };
+      try {
+        await finish(await api.portal.signup(payload));
+      } catch (err) {
+        if (err.details?.code !== 'account_exists') throw err;
+        identifier = signup.email.trim() || signup.phone.trim();
+        go('password');
+        fail('You already have a GymVym account. Sign in with its password.');
+      }
+    });
   }
 
   /* ── 2. Password ── */
@@ -1761,7 +1863,8 @@ function renderPortalLogin(ctx) {
       whoChip(),
       errorLine(),
       cta('Email me a code', sendCode),
-      h('p', { class: 'portal-login-note' }, 'No email on your account? ', link('Get it on WhatsApp', sendWhatsApp)),
+      // WhatsApp comes from a gym's own number: a GymVym account has none.
+      personal ? null : h('p', { class: 'portal-login-note' }, 'No email on your account? ', link('Get it on WhatsApp', sendWhatsApp)),
     ]);
   }
 
@@ -1945,15 +2048,16 @@ function renderPortalLogin(ctx) {
       h(
         'div',
         { class: 'portal-login-brand' },
-        logoUrl
-          ? h('img', { class: 'portal-login-logo-img', src: logoUrl, alt: '' })
+        logoUrl || personal
+          ? h('img', { class: 'portal-login-logo-img', src: logoUrl || GYMVYM_MARK, alt: '' })
           : h('div', { class: 'portal-login-logo' }, renderIcon(isCoaching() ? 'graduation' : isLibrary() ? 'book' : 'dumbbell', { size: 30 })),
         h('h1', { class: 'portal-login-gymname' }, ...loginHeadline(gymName)),
       ),
       h(
         'div',
         { class: 'portal-login-card-wrap' },
-        showArt
+        // Personal Mode's card opens with its title, which the dumbbell would cover.
+        showArt && !personal
           ? h('img', {
             class: 'portal-login-dumbbell',
             src: '/images/portal/login-dumbbell.webp',
@@ -1962,16 +2066,35 @@ function renderPortalLogin(ctx) {
           })
           : null,
         card,
-        // The store app serves every gym: a member who picked the wrong one
-        // must be able to get back to the finder before signing in.
-        isNativeApp && !gymLocked
+        // Personal Mode: the second way in, for a member whose gym runs
+        // GymVym. It opens the finder (scan the desk poster, or type the code).
+        personal
           ? h(
-            'p',
-            { class: 'portal-login-switch' },
-            `Not your ${t('org')}?`,
-            h('button', { class: 'portal-login-link', type: 'button', onclick: forgetGym }, `Change ${t('org')}`),
+            'button',
+            {
+              class: 'portal-login-gymcode',
+              type: 'button',
+              onclick: () => (isNativeApp ? forgetGym() : window.location.assign('/#/portal/find-gym')),
+            },
+            h('span', { class: 'portal-login-gymcode-ico' }, renderIcon('scan', { size: 22 })),
+            h(
+              'span',
+              { class: 'portal-login-gymcode-text' },
+              h('strong', {}, 'Have a gym code or poster QR?'),
+              h('small', {}, 'Sign in with the login your gym gave you'),
+            ),
+            renderIcon('chevronRight', { size: 18 }),
           )
-          : null,
+          // The store app serves every gym: a member who picked the wrong one
+          // must be able to get back to the finder before signing in.
+          : isNativeApp && !gymLocked
+            ? h(
+              'p',
+              { class: 'portal-login-switch' },
+              `Not your ${t('org')}?`,
+              h('button', { class: 'portal-login-link', type: 'button', onclick: forgetGym }, `Change ${t('org')}`),
+            )
+            : null,
         h(
           'p',
           { class: 'portal-login-switch' },
@@ -2402,7 +2525,8 @@ const paywallRays = (side) => h('span', { class: `portal-paywall-rays ${side}`, 
  * chosen (see src/monetization.js): `desk` asks the front desk to switch it
  * on, `online` sells the three in-app tiers over Razorpay UPI, and `both`
  * offers the tiers with the desk as a second way in. The server has already
- * fallen back to `desk` where online payments are not set up.
+ * fallen back to `desk` where online payments are not set up — or, for a
+ * GymVym account with no gym and so no desk, to `unavailable`.
  */
 function upgradeSheet(status, { onRefresh } = {}) {
   const price = money(status.settings.monthly_price);
@@ -2410,6 +2534,8 @@ function upgradeSheet(status, { onRefresh } = {}) {
   const tiers = status.monetization?.addon_tiers ?? [];
   const online = (mode === 'online' || mode === 'both') && tiers.length > 0;
   const both = online && mode === 'both';
+  // No gym, no desk: say payments are not open yet rather than send them to one.
+  const noDesk = mode === 'unavailable';
 
   const deskPricing = () => [
     h(
@@ -2427,14 +2553,16 @@ function upgradeSheet(status, { onRefresh } = {}) {
       h(
         'p',
         { class: 'portal-paywall-cta-note' },
-        'Ask the front desk to switch it on — they can activate it while you wait.',
+        noDesk
+          ? 'In-app payment is not open yet. Check back soon.'
+          : 'Ask the front desk to switch it on — they can activate it while you wait.',
       ),
     ),
     h(
       'button',
       { class: 'btn primary block portal-paywall-cta', type: 'button', onclick: onRefresh },
       renderIcon('refresh', { size: 20, stroke: 2.2 }),
-      h('span', {}, 'I have paid — check again'),
+      h('span', {}, noDesk ? 'Check again' : 'I have paid — check again'),
       renderIcon('arrowRight', { size: 20, stroke: 2.2 }),
     ),
   ];
@@ -6719,7 +6847,16 @@ function supplyLine(supply) {
       const TAB_HOME_OF = { schedule: 'home', pass: 'home', pay: 'profile', attendance: 'home', materials: 'home', fees: 'profile', live: 'home' };
 
       function renderPortalApp(ctx, initialMe, { offline = false } = {}) {
-        const TABS = buildTabs(initialMe.monetization?.store_status, initialMe.nav_badges);
+        // A GymVym account with no gym: the gym's own screens (pass, membership,
+        // classes, machines, invoices) have nothing behind them here.
+        const personal = isPersonalApp(ctx);
+        // A gym whose own GymVym account lapsed: the member keeps their
+        // workouts, diet and add-on, and the gym's screens close (src/tenant.js).
+        const gymLapsed = !personal && Boolean(initialMe.gym_lapsed);
+        /** Whether the gym's own screens — membership, pass, classes, visits,
+         * machines — are there to show. */
+        const gymScreens = !personal && !gymLapsed;
+        const TABS = buildTabs(gymLapsed ? 'disabled' : initialMe.monetization?.store_status, initialMe.nav_badges);
         let me = initialMe;
         let active = 'home';
         // The Workout tab's view (Today, Progress, History), kept while the app is
@@ -7237,7 +7374,7 @@ function supplyLine(supply) {
         /* ── Machine QR stickers (portalMachine.js) ─────────────────────────── */
 
         /** Only a gym has an equipment floor with stickers on it. */
-        const hasMachines = () => !isLibrary() && !isCoaching();
+        const hasMachines = () => !isLibrary() && !isCoaching() && gymScreens;
 
         /** A machine's page, as a pushed screen: the demo, the member's last sets
          * and best on each exercise, "add to workout" and "report a problem". */
@@ -7473,6 +7610,29 @@ function supplyLine(supply) {
                 ),
               ),
             );
+          } else if (personal) {
+            // Personal Mode leads with training: with no plan yet, an empty
+            // session is one tap away, and the Workout tab has the plans.
+            cards.push(
+              h(
+                'div',
+                { class: 'portal-focus-card portal-focus-workout' },
+                h('img', { class: 'portal-focus-art', src: '/images/portal/portal-workout-pull.webp', alt: '' }),
+                h('div', { class: 'portal-focus-kicker' }, renderIcon('weight', { size: 16 }), h('span', {}, 'No plan yet')),
+                h('div', { class: 'portal-focus-title' }, 'Start a workout'),
+                h('div', { class: 'portal-focus-chips' }, h('span', { class: 'muted' }, 'Add exercises and log sets as you go')),
+                h(
+                  'button',
+                  {
+                    class: 'btn primary portal-start-btn',
+                    type: 'button',
+                    onclick: () => startWorkoutSession({ name: 'Freestyle workout', day: null }),
+                  },
+                  renderIcon('play', { size: 14 }),
+                  ' Start workout',
+                ),
+              ),
+            );
           }
 
           if (dietPlan && dietDayRes) {
@@ -7504,6 +7664,7 @@ function supplyLine(supply) {
         }
 
         async function renderTodaySection() {
+          if (!gymScreens) return null;
           if (isLibrary()) {
             const seatRes = await api.portal.seat().catch(() => ({ items: [] }));
             if (!seatRes.items.length) {
@@ -7565,7 +7726,7 @@ function supplyLine(supply) {
                   h('span', { class: 'portal-hero-crown' }, artIcon('crown', { size: 24 })),
                   h('span', {}, sub ? t('membership') : 'No active plan'),
                 ),
-                h('div', { class: 'portal-hero-plan' }, sub ? sub.plan_name : `Visit the desk to ${isLibrary() ? 'buy a pass' : 'join a plan'}`),
+                h('div', { class: 'portal-hero-plan' }, sub ? sub.plan_name : `Pick a ${isLibrary() ? 'pass' : 'plan'} to join`),
                 sub
                   ? h(
                     'div',
@@ -7578,7 +7739,7 @@ function supplyLine(supply) {
                   : h(
                     'div',
                     { class: 'portal-hero-bottom' },
-                    h('button', { class: 'btn sm ghost', type: 'button', onclick: () => switchTab('pay') }, 'See renewal plans'),
+                    h('button', { class: 'btn sm ghost', type: 'button', onclick: () => switchTab('pay') }, `See ${isLibrary() ? 'passes' : 'plans'}`),
                   ),
               ),
               sub
@@ -7647,17 +7808,25 @@ function supplyLine(supply) {
               h('h2', {}, `Hi, ${me.member.first_name} 👋`),
               h('p', {}, isLibrary() ? 'Have a productive day.' : 'Ready for today’s workout?'),
             ),
-            heroCard,
+            // Personal Mode (no gym) and a gym whose own account has lapsed
+            // have no desk behind the membership card, gate pass, classes or
+            // visit count: Home is the member's own training and food.
+            gymScreens ? heroCard : null,
             pushPrimerSlot(),
             installPrimerSlot(),
             // The tiles a member taps at the door come first; the coach follows.
-            quickActions,
+            gymScreens ? quickActions : null,
+            gymLapsed ? gymLapsedNote() : null,
             coachHomeCard(),
-            consistencyCard(consistency, () => openConsistencySheet(me.consistency, { onChange: updateConsistency })),
+            // Weekly check-in streaks are counted at the gym's door.
+            gymScreens ? consistencyCard(consistency, () => openConsistencySheet(me.consistency, { onChange: updateConsistency })) : null,
             todaysFocus,
             activityCard,
-            statsRow,
+            // Visits are counted at a gym's door.
+            gymScreens ? statsRow : null,
             todaySection,
+            // Last, and quiet: Personal Mode's way into a gym.
+            gymInviteCard(),
           );
         }
 
@@ -7669,6 +7838,28 @@ function supplyLine(supply) {
         async function renderActivityCard() {
           if (isLibrary()) return null;
           const summary = await api.portal.wearables().catch(() => null);
+          // Personal Mode leads with the member's own tracking, so a GymVym
+          // account with the tracker but no watch yet gets one short line
+          // pointing at Connected apps. A gym's Home stays as it was.
+          if (personal && summary && !summary.connections.length) {
+            return h(
+              'div',
+              { class: 'portal-section' },
+              sectionHead("Today's activity"),
+              h(
+                'button',
+                { class: 'portal-gym-invite portal-activity-empty', type: 'button', onclick: openConnectedAppsScreen },
+                h('span', { class: 'portal-gym-invite-ico' }, renderIcon('heartPulse', { size: 22 })),
+                h(
+                  'span',
+                  { class: 'portal-gym-invite-text' },
+                  h('strong', {}, 'See your steps and active burn'),
+                  h('small', {}, 'Connect Health Connect or your watch'),
+                ),
+                renderIcon('chevronRight', { size: 18 }),
+              ),
+            );
+          }
           if (!summary?.connections.length) return null;
 
           const day = summary.days.find((d) => d.log_date === today());
@@ -7705,6 +7896,285 @@ function supplyLine(supply) {
               ),
             ),
           );
+        }
+
+        /* ------------------------------------------ Personal Mode: join a gym */
+
+        const GYM_INVITE_HIDDEN_KEY = 'gymbook.personal.gymInviteHidden';
+
+        /**
+         * Personal Mode → a gym: the finder (scan the desk poster, type the gym
+         * code, or search), where a gym's preview offers linking a membership,
+         * a free trial pass or joining online — all as this account
+         * (views/findGym.js). This account stays signed in throughout; only
+         * opening the gym switches the app to it.
+         */
+        function connectGym() {
+          if (!isNativeApp) {
+            window.location.assign('/#/portal/find-gym');
+            return;
+          }
+          window.location.hash = '#/portal/find-gym';
+        }
+
+        /** The store app shows one account at a time: before switching to
+         * another, this one's reminders stop and its unsent changes go up. */
+        async function leaveThisAccount() {
+          await push.disablePush().catch(() => { });
+          await flushMemberSync();
+          syncLiveWorkout(null);
+        }
+
+        /** Personal Mode → Your gyms → a linked gym: open it, or disconnect. */
+        function openLinkedGymSheet(gym) {
+          const open = async () => {
+            try {
+              const res = await api.gyms.session(gym.slug);
+              saveMemberSessionFor(gym.slug, res.token, res.member);
+              closeModal();
+              if (isNativeApp) await leaveThisAccount();
+              openGym({ slug: gym.slug, gym_name: gym.gym_name, gym_code: gym.gym_code });
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          };
+          const disconnect = () =>
+            confirmDialog({
+              title: `Disconnect from ${gym.gym_name}?`,
+              message:
+                `Your workouts, diet log, weigh-ins, watch data and orders stay in this account. ${gym.gym_name} stops seeing them, and the plan its trainer set moves to your past plans. Your membership there isn’t cancelled — ask the front desk about that.`,
+              confirmLabel: 'Disconnect',
+              danger: true,
+              onConfirm: async () => {
+                await api.gyms.disconnect(gym.slug);
+                clearMemberSessionFor(gym.slug);
+                removeRecentGym(gym.slug);
+                closeModal();
+                toast(`Disconnected from ${gym.gym_name}`);
+                refreshTab('profile');
+              },
+            });
+          const reachable = gym.state !== 'closed';
+          openModal({
+            title: gym.gym_name,
+            subtitle: gym.state === 'open' ? `Linked ${date(String(gym.linked_at).slice(0, 10))}` : 'Your history is safe in this account',
+            icon: 'building',
+            body: h(
+              'div',
+              { class: 'portal-gym-sheet' },
+              gym.state === 'lapsed'
+                ? h('p', { class: 'muted' }, `${gym.gym_name}’s own app is paused, so its pass and classes are closed. Your workouts and diet carry on here.`)
+                : null,
+              gym.state === 'closed' ? h('p', { class: 'muted' }, `${gym.gym_name} is no longer on GymVym. Remove it from this list; nothing you logged goes with it.`) : null,
+              reachable ? h('button', { class: 'btn primary block', type: 'button', onclick: open }, `Open ${gym.gym_name}`) : null,
+              h(
+                'button',
+                { class: `btn ${reachable ? 'ghost' : 'primary'} block`, type: 'button', onclick: disconnect },
+                reachable ? 'Disconnect' : 'Remove from your gyms',
+              ),
+            ),
+          });
+        }
+
+        /** Personal Mode → Your gyms → a free trial: its QR, to show at the desk. */
+        async function openTrialPassSheet(trial) {
+          try {
+            const { trial: trialPass } = await api.gyms.relation(trial.slug);
+            if (!trialPass) {
+              toast('This trial pass is no longer valid', 'error');
+              return;
+            }
+            const used = !['active', 'upcoming'].includes(trialPass.state);
+            const from = date(trialPass.valid_from);
+            const until = date(trialPass.valid_until);
+            openModal({
+              title: `Free trial · ${trial.gym_name}`,
+              subtitle: from === until ? from : `${dayMonth(trialPass.valid_from)} – ${until}`,
+              icon: 'idCard',
+              body: h(
+                'div',
+                { class: 'portal-trial-pass' },
+                used
+                  ? h('p', { class: 'muted' }, trialPass.state === 'used' ? 'Every visit on this pass is used.' : 'This pass has ended.')
+                  : h('div', { class: 'portal-trial-pass-qr', html: trialPass.svg, role: 'img', 'aria-label': `Trial pass QR code ${trialPass.code}` }),
+                h('strong', { class: 'portal-trial-pass-code' }, trialPass.code),
+                h('p', { class: 'muted' }, `${trialPass.visits_left} of ${trialPass.visits_allowed} visits left · show this at the front desk`),
+              ),
+            });
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        }
+
+        /**
+         * A gym login → Profile → Your gym: switch gyms, pause (Personal Mode,
+         * still linked), or leave for good. Leaving needs the history saved to a
+         * GymVym account first — that is where it lives once linked, so neither
+         * pausing nor disconnecting moves or loses any of it (src/personal.js).
+         */
+        function openYourGymScreen() {
+          const wrap = h('div', { class: 'portal-prof portal-prof-screen' });
+          const gymName = gymDisplayName(ctx);
+
+          const pause = () =>
+            confirmDialog({
+              title: 'Switch to Personal Mode?',
+              message: personalSession.token
+                ? `You stay a member of ${gymName}, and linked. Come back any time from Profile → Your gyms.`
+                : `You stay a member of ${gymName}, and linked. Sign in to GymVym with your account’s email or phone; come back any time from Profile → Your gyms.`,
+              confirmLabel: 'Switch',
+              onConfirm: async () => {
+                if (isNativeApp) await leaveThisAccount();
+                usePersonalMode();
+              },
+            });
+
+          function disconnect(account) {
+            const form = buildForm(
+              [{ name: 'password', label: `Your ${gymName} app password`, type: 'password', required: true, full: true }],
+              {
+                submitLabel: 'Disconnect',
+                cancel: false,
+                onSubmit: async ({ password }) => {
+                  await api.portal.disconnectGym(password);
+                  if (isNativeApp) await leaveThisAccount();
+                  removeRecentGym(pathSlug);
+                  memberSession.clear();
+                  closeModal();
+                  usePersonalMode();
+                },
+              },
+            );
+            openModal({
+              title: `Leave ${gymName}?`,
+              icon: 'logout',
+              body: h(
+                'div',
+                { class: 'portal-gym-sheet' },
+                h(
+                  'p',
+                  {},
+                  `Your workouts, diet log, weigh-ins, watch data and orders stay in GymVym account ${account.code}. ${gymName} stops seeing them, and the plan its trainer set moves to your past plans.`,
+                ),
+                h('p', { class: 'muted' }, 'Your membership isn’t cancelled — ask the front desk about that.'),
+                form,
+              ),
+            });
+          }
+
+          async function paint() {
+            const info = await api.portal.account();
+            const linked = info.linked;
+            wrap.replaceChildren(
+              ...[
+                h(
+                  'div',
+                  { class: 'portal-prof-card' },
+                  linked
+                    ? profileRow({ icon: 'checkCircle', tone: 'green', title: 'History saved to GymVym', sub: `Account ${info.account.code} · it goes wherever you train` })
+                    : profileRow({
+                      icon: 'alert', tone: 'orange', title: 'History only at this gym',
+                      sub: 'Save it to a GymVym account before you pause or leave', onclick: openAccountScreen,
+                    }),
+                ),
+                linked ? null : h('button', { class: 'btn primary block', type: 'button', onclick: openAccountScreen }, 'Save my history'),
+                h('h3', { class: 'portal-prof-label' }, 'Options'),
+                h(
+                  'div',
+                  { class: 'portal-prof-card' },
+                  linked
+                    ? profileRow({
+                      icon: 'pause', tone: 'blue', title: 'Pause — use Personal Mode',
+                      sub: 'Stay a member and linked; come back any time', onclick: pause,
+                    })
+                    : null,
+                  isNativeApp
+                    ? profileRow({ icon: 'building', tone: 'blue', title: `Switch ${t('org')}`, sub: 'Open another gym on this phone', onclick: confirmSwitchGym })
+                    : null,
+                  linked
+                    ? profileRow({
+                      icon: 'logout', tone: 'rose', title: `Disconnect from ${gymName}`,
+                      sub: 'Back to Personal Mode with all your history', onclick: () => disconnect(info.account),
+                    })
+                    : null,
+                ),
+              ].filter(Boolean),
+            );
+          }
+
+          openScreen({
+            title: `Your ${t('org')}`,
+            subtitle: gymName,
+            render: async () => {
+              await paint();
+              return wrap;
+            },
+          });
+        }
+
+        /** Home, while the gym's own account has lapsed: what still works, and
+         * — for a login not yet linked — the way to keep its history for good. */
+        function gymLapsedNote() {
+          const linked = Boolean(me.account?.linked);
+          return h(
+            'div',
+            { class: 'portal-gym-invite' },
+            h('span', { class: 'portal-gym-invite-ico' }, renderIcon('info', { size: 22 })),
+            h(
+              'span',
+              { class: 'portal-gym-invite-text' },
+              h('strong', {}, `${gymDisplayName(ctx)}’s screens are paused`),
+              h(
+                'small',
+                {},
+                'Your workouts, diet and progress still work. Your membership, pass and classes come back here once the gym renews its app.',
+              ),
+              linked || isLibrary() || isCoaching()
+                ? null
+                : h(
+                  'button',
+                  { class: 'btn sm portal-gym-invite-go', type: 'button', onclick: openAccountScreen },
+                  'Keep your history in a GymVym account',
+                ),
+            ),
+          );
+        }
+
+        /** Home's quiet invitation to connect a gym, for a GymVym account with
+         * none. Hidden for good with its ×; Profile keeps the same way in. */
+        function gymInviteCard() {
+          if (!personal || localStorage.getItem(GYM_INVITE_HIDDEN_KEY)) return null;
+          const card = h(
+            'div',
+            { class: 'portal-gym-invite' },
+            h('span', { class: 'portal-gym-invite-ico' }, renderIcon('building', { size: 22 })),
+            h(
+              'span',
+              { class: 'portal-gym-invite-text' },
+              h('strong', {}, 'Training at a gym?'),
+              h('small', {}, 'Connect it for your trainer’s plans, class booking and a gate pass. Your history comes along.'),
+              h('button', { class: 'btn sm portal-gym-invite-go', type: 'button', onclick: connectGym }, `Connect a ${t('org')}`),
+            ),
+            h(
+              'button',
+              {
+                class: 'portal-gym-invite-close',
+                type: 'button',
+                'aria-label': 'Hide this card',
+                onclick: () => {
+                  try {
+                    localStorage.setItem(GYM_INVITE_HIDDEN_KEY, '1');
+                  } catch {
+                    // Storage blocked: it just comes back next launch.
+                  }
+                  card.remove();
+                  toast('Hidden — connect a gym anytime from Profile');
+                },
+              },
+              renderIcon('close', { size: 16 }),
+            ),
+          );
+          return card;
         }
 
         /* -------------------------------------------------------------- Pass tab */
@@ -7997,9 +8467,9 @@ function supplyLine(supply) {
                 { class: 'portal-store-hero-copy' },
                 h('span', { class: 'portal-store-hero-icon' }, artIcon(coaching ? 'book' : 'store', { size: 48 })),
                 h('span', { class: 'portal-store-chip' }, 'Coming soon'),
-                h('h2', {}, coaching ? 'The study store ' : 'The gym store ', h('span', {}, 'is on its way')),
+                h('h2', {}, coaching ? 'The study store ' : personal ? 'The GymVym store ' : 'The gym store ', h('span', {}, 'is on its way')),
                 swash,
-                h('p', {}, coaching ? 'Soon you can buy books, test prep and stationery for your course — right here in the app.' : 'Soon you can shop supplements, gear and merchandise from your gym — right here in the app.'),
+                h('p', {}, coaching ? 'Soon you can buy books, test prep and stationery for your course — right here in the app.' : personal ? 'Soon you can shop supplements, gear and merchandise, delivered to your door — right here in the app.' : 'Soon you can shop supplements, gear and merchandise from your gym — right here in the app.'),
               ),
             ),
             h(
@@ -8014,7 +8484,10 @@ function supplyLine(supply) {
                 : [
                   teaser('zap', 'blue', 'Supplements', 'Protein, pre-workout and more', 'store-supplements'),
                   teaser('shirt', 'purple', 'Gear & apparel', 'Gym wear, shakers and accessories', 'store-apparel'),
-                  teaser('cart', 'green', 'Pick up at the desk', 'Order in the app, collect at your gym', 'store-pickup'),
+                  // No gym, no desk: delivery is the only way it arrives.
+                  personal
+                    ? teaser('truck', 'green', 'Doorstep delivery', 'Order in the app, delivered to your door')
+                    : teaser('cart', 'green', 'Pick up at the desk', 'Order in the app, collect at your gym', 'store-pickup'),
                 ]),
             ),
           );
@@ -14472,7 +14945,9 @@ function supplyLine(supply) {
 
           const what = isLibrary()
             ? 'renewal reminders and announcements from the front desk, like closures and holiday hours'
-            : 'water, meal and workout nudges, plus gym announcements like closures and holiday hours';
+            : personal
+              ? 'water, meal and workout nudges'
+              : 'water, meal and workout nudges, plus gym announcements like closures and holiday hours';
           const COPY = {
             ask: { title: 'Get reminders on this phone', text: `${what[0].toUpperCase()}${what.slice(1)}.`, action: 'Turn on' },
             off: {
@@ -14589,7 +15064,9 @@ function supplyLine(supply) {
                 {},
                 isLibrary()
                   ? 'Opens full screen in one tap, with your seat pass always ready at the desk.'
-                  : 'Opens full screen in one tap, with your gym pass always ready at the door.',
+                  : personal
+                    ? 'Opens full screen in one tap, with today’s workout and food log ready.'
+                    : 'Opens full screen in one tap, with your gym pass always ready at the door.',
               ),
             ),
             h(
@@ -15326,6 +15803,109 @@ function supplyLine(supply) {
           });
         }
 
+        /**
+         * Profile → GymVym account, for a gym login: turn it into a portable
+         * GymVym account (or link one the member already has) so their workouts,
+         * records, food log and weigh-ins move with them. The gym keeps the
+         * membership; the trainer still sees the history. See src/personal.js.
+         */
+        function openAccountScreen() {
+          const wrap = h('div', { class: 'portal-prof portal-prof-screen' });
+          let mode = null; // 'create' | 'existing', chosen from what the server says
+
+          const note = (text) => h('p', { class: 'portal-account-note muted' }, text);
+          const formCard = (form) => h('div', { class: 'portal-prof-card portal-account-form' }, form);
+
+          function linkedView(info) {
+            const account = info.account;
+            return [
+              h(
+                'div',
+                { class: 'portal-prof-card' },
+                profileRow({ icon: 'checkCircle', tone: 'green', title: 'Linked to GymVym', sub: `Account ${account.code}` }),
+                account.email ? profileRow({ icon: 'mail', tone: 'purple', title: 'Email', sub: 'Sign in to GymVym with this', value: account.email }) : null,
+                account.phone ? profileRow({ icon: 'phone', tone: 'orange', title: 'Phone', sub: 'Or with this', value: account.phone }) : null,
+              ),
+              note(
+                'Your workouts, records, routines, diet log, weigh-ins and coach chats are saved to this account. If you leave or change gyms, sign in to GymVym with its email or phone and the same password, and it is all there.',
+              ),
+            ];
+          }
+
+          async function link(payload) {
+            const res = await api.portal.linkAccount(payload);
+            me = { ...me, account: { linked: true, code: res.account.code } };
+            const moved = res.moved?.workouts ?? 0;
+            toast(moved ? `Linked — ${moved} workout${moved === 1 ? '' : 's'} moved to your account` : 'Linked to your GymVym account');
+            await paint();
+          }
+
+          function createForm(upgrade) {
+            const fields = [
+              upgrade.phone_ok
+                ? null
+                : { name: 'phone', label: 'Phone number', type: 'tel', required: true, full: true, value: upgrade.phone || '' },
+              upgrade.email ? null : { name: 'email', label: 'Email', type: 'email', required: true, full: true },
+              {
+                name: 'password', label: 'Your app password', type: 'password', required: true, full: true,
+                hint: 'The account signs in with this same password.',
+              },
+            ].filter(Boolean);
+            return buildForm(fields, { submitLabel: 'Create account', cancel: false, onSubmit: (values) => link({ mode: 'create', ...values }) });
+          }
+
+          function existingForm(upgrade) {
+            return buildForm(
+              [
+                { name: 'identifier', label: 'GymVym email or phone', required: true, full: true, value: upgrade.email || upgrade.phone || '' },
+                { name: 'account_password', label: 'GymVym password', type: 'password', required: true, full: true },
+              ],
+              { submitLabel: 'Link account', cancel: false, onSubmit: (values) => link({ mode: 'existing', ...values }) },
+            );
+          }
+
+          function upgradeView(upgrade) {
+            if (upgrade.temporary_password) {
+              return [
+                note('You signed in with a password from the front desk. Choose your own password first, then come back here.'),
+                h('button', { class: 'btn primary', type: 'button', onclick: openChangePasswordModal }, 'Choose a password'),
+              ];
+            }
+            mode ??= upgrade.account_exists ? 'existing' : 'create';
+            const signInWith = [upgrade.phone_ok ? upgrade.phone : null, upgrade.email].filter(Boolean).join(' or ');
+            const other = mode === 'create' ? 'existing' : 'create';
+            return [
+              note(
+                'Keep your workouts, records, diet log and weigh-ins if you leave or change gyms. They move to a GymVym account you own; your trainer still sees them as now.',
+              ),
+              h('h3', { class: 'portal-prof-label' }, mode === 'create' ? 'Create your account' : 'Link your account'),
+              mode === 'create' && signInWith ? note(`You will sign in to GymVym with ${signInWith}.`) : null,
+              mode === 'existing' && upgrade.account_exists ? note('A GymVym account already uses your phone or email.') : null,
+              formCard(mode === 'create' ? createForm(upgrade) : existingForm(upgrade)),
+              h(
+                'button',
+                { class: 'btn ghost block', type: 'button', onclick: () => { mode = other; paint(); } },
+                other === 'existing' ? 'Already have a GymVym account? Link it instead' : 'Create a new account instead',
+              ),
+            ];
+          }
+
+          async function paint() {
+            const info = await api.portal.account();
+            const parts = info.linked ? linkedView(info) : upgradeView(info.upgrade);
+            wrap.replaceChildren(...parts.filter(Boolean));
+          }
+
+          openScreen({
+            title: 'GymVym account',
+            subtitle: 'Your training history, yours to keep',
+            render: async () => {
+              await paint();
+              return wrap;
+            },
+          });
+        }
+
         function openDevicesScreen() {
           const wrap = h('div', { class: 'portal-prof portal-prof-screen' });
 
@@ -15657,9 +16237,15 @@ function supplyLine(supply) {
                 h('strong', {}, m.phone || m.code || 'Member ID'),
                 h('span', {}, m.phone ? 'Sign-in number' : 'Sign-in ID'),
               ),
-              h('span', { class: 'pep-locked-tag' }, renderIcon('lock', { size: 12, stroke: 2.4 }), 'Front desk'),
+              h('span', { class: 'pep-locked-tag' }, renderIcon('lock', { size: 12, stroke: 2.4 }), personal ? 'Sign-in' : 'Front desk'),
             ),
-            h('p', { class: 'pep-note' }, 'To change your name or phone number, ask the front desk.'),
+            // A GymVym account has no desk: its name is edited below, and its
+            // phone number is how it signs in.
+            h(
+              'p',
+              { class: 'pep-note' },
+              personal ? 'Your phone number is how you sign in to GymVym.' : 'To change your name or phone number, ask the front desk.',
+            ),
           );
 
           const form = h(
@@ -15701,6 +16287,15 @@ function supplyLine(supply) {
                 }
               },
             },
+            personal
+              ? h(
+                'section',
+                { class: 'pep-section' },
+                h('h3', { class: 'pep-section-title' }, renderIcon('user', { size: 16, stroke: 2.2 }), 'Name'),
+                field({ name: 'first_name', label: 'First name', icon: 'user', autocomplete: 'given-name' }),
+                field({ name: 'last_name', label: 'Last name', icon: 'user', placeholder: 'Optional', autocomplete: 'family-name' }),
+              )
+              : null,
             h(
               'section',
               { class: 'pep-section' },
@@ -15714,7 +16309,11 @@ function supplyLine(supply) {
               'section',
               { class: 'pep-section' },
               h('h3', { class: 'pep-section-title' }, renderIcon('heartPulse', { size: 16, stroke: 2.2 }), t('emergencyContact')),
-              h('p', { class: 'pep-hint pep-section-hint' }, 'Who the gym should call if something happens while you train.'),
+              h(
+                'p',
+                { class: 'pep-hint pep-section-hint' },
+                personal ? 'Who to call if something happens while you train.' : 'Who the gym should call if something happens while you train.',
+              ),
               field({ name: 'emergency_contact', label: 'Full name', icon: 'user', placeholder: 'e.g. Priya Sharma', autocomplete: 'off' }),
               field({
                 name: 'emergency_phone', label: 'Phone number', icon: 'phone', type: 'tel', placeholder: '10-digit mobile number',
@@ -15825,6 +16424,7 @@ function supplyLine(supply) {
             if (file) uploadProfilePhoto(file);
           });
           const status = (() => {
+            if (personal) return { tone: 'green', label: 'GymVym account' };
             if (m.status === 'frozen') return { tone: 'blue', label: 'Membership frozen' };
             if (m.status !== 'active') return { tone: 'grey', label: `Inactive ${t('member').toLowerCase()}` };
             // A CoachBook student is enrolled in a batch, not on a plan.
@@ -15892,7 +16492,7 @@ function supplyLine(supply) {
               m.joined_on
                 ? profileRow({
                   icon: 'calendar', tone: 'blue', title: 'Joined', sub: `${t('member')} since`,
-                  value: date(m.joined_on), onclick: () => switchTab('pay'),
+                  value: date(m.joined_on), onclick: gymScreens ? () => switchTab('pay') : null,
                 })
                 : null,
             ),
@@ -15917,7 +16517,9 @@ function supplyLine(supply) {
               h('span', { class: 'portal-prof-tile-go' }, renderIcon('arrowRight', { size: 16, stroke: 2.4 })),
             );
           body.append(
-            ...(isCoaching()
+            ...(!gymScreens
+              ? []
+              : isCoaching()
               ? [
                 h('h3', { class: 'portal-prof-label' }, 'My institute'),
                 h(
@@ -15946,7 +16548,57 @@ function supplyLine(supply) {
           // so the row is added once the server says so and Profile never waits.
           const inviteSlot = h('div', { class: 'portal-prof-invite', hidden: true });
           body.append(inviteSlot);
-          if (!isLibrary() && !isCoaching()) {
+          // A GymVym account: its gyms — linked ones, trial passes still to
+          // use — and the way to find another. The one place gyms live here.
+          if (personal) {
+            const findRow = profileRow({
+              icon: 'search', tone: 'blue', title: `Find a ${t('org')}`,
+              sub: 'Link your membership, book a free trial or join online',
+              onclick: connectGym,
+            });
+            const gymsSlot = h(
+              'div',
+              { class: 'portal-prof-gyms' },
+              h('h3', { class: 'portal-prof-label' }, 'Your gyms'),
+              h('div', { class: 'portal-prof-card' }, findRow),
+            );
+            body.append(gymsSlot);
+            api.gyms
+              .list()
+              .then(({ gyms, trials }) => {
+                if (!gyms.length && !trials.length) return;
+                const stateSub = {
+                  open: (gym) => `Linked ${date(String(gym.linked_at).slice(0, 10))}`,
+                  lapsed: () => 'Its app is paused by the gym — your history is safe here',
+                  closed: () => 'No longer on GymVym — your history is safe here',
+                };
+                gymsSlot.replaceChildren(
+                  h('h3', { class: 'portal-prof-label' }, 'Your gyms'),
+                  h(
+                    'div',
+                    { class: 'portal-prof-card' },
+                    ...gyms.map((gym) =>
+                      profileRow({
+                        icon: 'building', tone: gym.state === 'open' ? 'blue' : 'grey', title: gym.gym_name,
+                        sub: stateSub[gym.state](gym),
+                        onclick: () => openLinkedGymSheet(gym),
+                      }),
+                    ),
+                    ...trials.map((trial) =>
+                      profileRow({
+                        icon: 'idCard', tone: 'green', title: `Free trial · ${trial.gym_name}`,
+                        sub: trial.valid_from === trial.valid_until ? date(trial.valid_from) : `${dayMonth(trial.valid_from)} – ${date(trial.valid_until)}`,
+                        value: 'Show pass',
+                        onclick: () => openTrialPassSheet(trial),
+                      }),
+                    ),
+                    findRow,
+                  ),
+                );
+              })
+              .catch(() => { });
+          }
+          if (!isLibrary() && !isCoaching() && gymScreens) {
             api.portal
               .referrals()
               .then((invite) => {
@@ -16059,12 +16711,23 @@ function supplyLine(supply) {
                 }),
               }),
               installRow,
-              isNativeApp && !gymLocked
-                ? profileRow({
-                  icon: 'building', tone: 'blue', title: `Switch ${t('org')}`, sub: `Now: ${gymDisplayName(ctx)}`,
-                  onclick: confirmSwitchGym,
-                })
-                : null,
+              // A gym login of a gym: its gym — switch, pause for Personal Mode,
+              // or leave. Institutes and study halls have no Personal Mode, so
+              // theirs stays a plain switch.
+              personal || gymLocked
+                ? null
+                : !isLibrary() && !isCoaching()
+                  ? profileRow({
+                    icon: 'building', tone: 'blue', title: `Your ${t('org')}`,
+                    sub: `${gymDisplayName(ctx)} · switch, pause or leave`,
+                    onclick: openYourGymScreen,
+                  })
+                  : isNativeApp
+                    ? profileRow({
+                      icon: 'building', tone: 'blue', title: `Switch ${t('org')}`, sub: `Now: ${gymDisplayName(ctx)}`,
+                      onclick: confirmSwitchGym,
+                    })
+                    : null,
             ),
             h('h3', { class: 'portal-prof-label' }, 'Privacy & account'),
             h(
@@ -16074,6 +16737,15 @@ function supplyLine(supply) {
                 icon: 'lock', tone: 'blue', title: 'Privacy policy', sub: 'What the app collects and how it is used',
                 onclick: openPrivacyPolicy,
               }),
+              // A gym login's portable account (src/personal.js).
+              !personal && !isLibrary() && !isCoaching()
+                ? profileRow({
+                  icon: 'member', tone: 'green', title: 'GymVym account',
+                  sub: me.account?.linked ? 'Your history goes with you' : 'Keep your history if you change gyms',
+                  value: me.account?.linked ? 'Linked' : null,
+                  onclick: openAccountScreen,
+                })
+                : null,
               profileRow({
                 icon: 'trash', tone: 'rose', title: 'Delete account', sub: 'Permanently delete your account and data',
                 onclick: openDeleteAccountModal,
@@ -16113,8 +16785,8 @@ function supplyLine(supply) {
         const topbar = h(
           'header',
           { class: 'portal-topbar' },
-          ctx.context?.tenant?.logo_url
-            ? h('img', { class: 'portal-topbar-logo-img', src: ctx.context.tenant.logo_url, alt: gymDisplayName(ctx) })
+          ctx.context?.tenant?.logo_url || personal
+            ? h('img', { class: 'portal-topbar-logo-img', src: ctx.context?.tenant?.logo_url || GYMVYM_MARK, alt: gymDisplayName(ctx) })
             : isLibrary()
               ? h('div', { class: 'portal-topbar-logo' }, renderIcon(isCoaching() ? 'graduation' : 'book', { size: 16 }))
               : h('img', { class: 'portal-topbar-logo-img', src: '/icons/gym-logo.svg', alt: gymDisplayName(ctx) }),
@@ -16297,6 +16969,11 @@ function supplyLine(supply) {
       /* --------------------------------------------------------------- entry --- */
 
       export async function renderPortal(ctx) {
+        // Signed in to GymVym from a gym's preview in the finder: back to that gym.
+        if (memberSession.token && pathSlug === 'personal' && resumeFinder()) {
+          window.location.hash = '#/portal/find-gym';
+          return h('div');
+        }
         if (memberSession.token) {
           try {
             const me = await api.portal.me();

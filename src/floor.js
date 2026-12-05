@@ -5,6 +5,7 @@ import { all, get, run } from './db.js';
 import { badRequest, notFound } from './errors.js';
 import { catalogByNames, listCatalog } from './exerciseCatalog.js';
 import { IMAGE_MIMES, parseUploadDataUrl } from './photo.js';
+import { gymSessionTables } from './leaderboard.js';
 import { alertEquipmentIssue } from './staffAlerts.js';
 import { addDays, today } from './validate.js';
 
@@ -331,14 +332,16 @@ export function floorUtilization({ days = 28, scale = true } = {}) {
     return info;
   });
 
+  // Members with a GymVym account log into it; these tables include them.
+  const tables = gymSessionTables();
   const logs = all(
-    `SELECT id, member_id, started_at, duration_seconds, log_date FROM workout_logs WHERE log_date BETWEEN ? AND ?`,
+    `SELECT id, member_id, started_at, duration_seconds, log_date FROM ${tables.logs} WHERE log_date BETWEEN ? AND ?`,
     [since, end],
   );
   const sets = logs.length
     ? all(
-        `SELECT s.log_id, s.exercise_name FROM workout_log_sets s
-         JOIN workout_logs l ON l.id = s.log_id
+        `SELECT s.log_id, s.exercise_name FROM ${tables.sets} s
+         JOIN ${tables.logs} l ON l.id = s.log_id
          WHERE l.log_date BETWEEN ? AND ? AND s.completed = 1
          ORDER BY s.log_id, s.sort_order, s.id`,
         [since, end],

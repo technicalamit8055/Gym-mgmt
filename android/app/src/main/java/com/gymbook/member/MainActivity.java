@@ -29,7 +29,7 @@ public class MainActivity extends BridgeActivity {
         setRequestedOrientation(defaultOrientation(this));
         SplashScreen splash = SplashScreen.installSplashScreen(this);
         super.onCreate(savedInstanceState);
-        BrandSplash.install(this, splash);
+        BrandSplash.install(this, splash, savedInstanceState == null);
 
         // No Android 12+ overscroll stretch on the page: a native screen stops
         // dead at its ends (app.css turns it off for inner scrollers too).

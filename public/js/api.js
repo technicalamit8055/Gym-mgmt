@@ -97,17 +97,28 @@ function readJson(key) {
 
 const validGym = (gym) => Boolean(gym && typeof gym === 'object' && SLUG_RE.test(gym.slug));
 
+/** The GymVym personal space (src/personal.js): no gym, addressed like one at
+ * /g/personal so the member app needs no second set of URLs. */
+export const PERSONAL_SLUG = 'personal';
+const PERSONAL_GYM = { slug: PERSONAL_SLUG, gym_name: 'GymVym' };
+
 /** The gym this app is pointed at: { slug, gym_name, gym_code, logo_url,
- * address_text } as the finder last saw it, or null before one is chosen. */
+ * address_text } as the finder last saw it. In GymVym, before a gym is chosen
+ * it is the personal space, so the first screen signs in or signs up to a
+ * GymVym account rather than demanding a gym. CoachBook serves institutes
+ * only, so it stays null there until one is picked. */
 export const selectedGym = !isNativeApp
   ? null
   : gymLocked
     ? { slug: nativeConfig.gymSlug }
     : validGym(readJson(SELECTED_GYM_KEY))
       ? readJson(SELECTED_GYM_KEY)
-      : null;
+      : coachBookApp
+        ? null
+        : PERSONAL_GYM;
 
-/** True while the store app has no gym yet — everything but the finder waits. */
+/** True while the CoachBook app has no institute yet — everything but the
+ * finder waits. GymVym never waits: it opens in Personal Mode. */
 export const needsGymChoice = isNativeApp && !selectedGym;
 
 /**
@@ -122,10 +133,23 @@ export const pathPrefix = isNativeApp
     : ''
   : (/^\/g\/[a-z][a-z0-9-]{2,39}(?=\/|$)/.exec(window.location.pathname) || [''])[0];
 
-/** Gyms this phone has opened before, newest first, for one-tap switching. */
+/** Gyms this phone has opened before, newest first, for one-tap switching.
+ * The personal space is not a gym and is never listed. */
 export function recentGyms() {
   const list = readJson(RECENT_GYMS_KEY);
-  return Array.isArray(list) ? list.filter(validGym) : [];
+  return Array.isArray(list) ? list.filter((gym) => validGym(gym) && gym.slug !== PERSONAL_SLUG) : [];
+}
+
+/** Leaves any gym for Personal Mode: a GymVym account of the member's own.
+ * In the store app that is the default with no gym chosen; on the web it is
+ * the personal space's own address. */
+export function usePersonalMode() {
+  if (!isNativeApp) {
+    window.location.assign(`/g/${PERSONAL_SLUG}/#/portal`);
+    return;
+  }
+  localStorage.removeItem(SELECTED_GYM_KEY);
+  reloadAt('/portal');
 }
 
 /**
@@ -145,6 +169,19 @@ export function chooseGym(gym) {
   const recent = [entry, ...recentGyms().filter((g) => g.slug !== entry.slug)].slice(0, 5);
   localStorage.setItem(RECENT_GYMS_KEY, JSON.stringify(recent));
   reloadAt('/portal');
+}
+
+/**
+ * Opens a gym the member is already signed in to (a session just saved with
+ * saveMemberSessionFor): the store app points itself at the gym, the web
+ * goes to the gym's own address on this origin, where that session is.
+ */
+export function openGym(gym) {
+  if (isNativeApp) {
+    chooseGym(gym);
+    return;
+  }
+  window.location.assign(`/g/${gym.slug}/#/portal`);
 }
 
 /** Back to the gym finder. The old gym's member session stays on the phone,
@@ -375,6 +412,47 @@ export const memberSession = {
   },
 };
 
+/**
+ * The GymVym account's own session, read from its slot whichever gym this
+ * page is for: in a gym, Profile → Your gym can still go back to it, and the
+ * finder acts as the account. Null when this device is not signed in to one.
+ */
+export const personalSession = {
+  get token() {
+    return localStorage.getItem(`gymbook.member.token.${PERSONAL_SLUG}`);
+  },
+  get member() {
+    try {
+      return JSON.parse(localStorage.getItem(`gymbook.member.user.${PERSONAL_SLUG}`));
+    } catch {
+      return null;
+    }
+  },
+};
+
+/** A call to the personal space with the account's session. */
+function personalRequest(method, path, body) {
+  const token = personalSession.token;
+  if (!token) return Promise.reject(new ApiError(401, 'Sign in to your GymVym account first'));
+  return request(method, path, body, { token, prefix: `/g/${PERSONAL_SLUG}`, member: true });
+}
+
+/**
+ * Keeps a member session for another gym on this device (a membership just
+ * linked or joined from the finder), in the slot that gym's pages read — so
+ * opening it next needs no sign-in. Same origin only, like saveSessionFor.
+ */
+export function saveMemberSessionFor(slug, token, member) {
+  localStorage.setItem(`gymbook.member.token.${slug}`, token);
+  localStorage.setItem(`gymbook.member.user.${slug}`, JSON.stringify(member));
+}
+
+/** Forgets this device's session for a gym the member has left. */
+export function clearMemberSessionFor(slug) {
+  localStorage.removeItem(`gymbook.member.token.${slug}`);
+  localStorage.removeItem(`gymbook.member.user.${slug}`);
+}
+
 /** Lets the Android launch screen's copy of the gym logo follow sign-in and
  * sign-out (nativeSplash.js, listening in app.js). */
 function memberSessionChanged() {
@@ -462,13 +540,13 @@ async function uploadFile(path, file, { token, method = 'PUT' } = {}) {
  * /g/<slug> one — for the platform-wide gym directory, which must keep
  * working when the remembered gym has since closed and its prefix 404s.
  */
-async function request(method, path, body, { token, anonymous = false, member = false, root = false, signal } = {}) {
+async function request(method, path, body, { token, anonymous = false, member = false, root = false, prefix, signal } = {}) {
   const headers = member || path.startsWith('/portal/login') ? deviceHeader() : {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const bearer = token ?? (member ? memberSession.token : anonymous ? null : session.token);
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
 
-  const res = await fetch(serverUrl(`${root ? '' : pathPrefix}/api${path}`), {
+  const res = await fetch(serverUrl(`${prefix ?? (root ? '' : pathPrefix)}/api${path}`), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -595,6 +673,25 @@ export const api = {
       request('GET', `/platform/directory/search${query({ q, type })}`, undefined, { anonymous: true, root: true }),
     resolve: (text) =>
       request('GET', `/platform/directory/resolve${query({ text })}`, undefined, { anonymous: true, root: true }),
+    // One gym's preview: plans, free trial days, paying in the app.
+    preview: (slug) => request('GET', `/platform/directory/gym/${encodeURIComponent(slug)}`, undefined, { anonymous: true, root: true }),
+  },
+
+  // A GymVym account and the gyms it links, trials at, joins or leaves
+  // (src/routes/gymConnect.js). Always the personal space and its session,
+  // whichever gym the app is showing — the account is what acts.
+  gyms: {
+    list: () => personalRequest('GET', '/portal/gyms'),
+    relation: (slug) => personalRequest('GET', `/portal/gyms/${slug}`),
+    sendLinkCode: (slug, identifier) => personalRequest('POST', `/portal/gyms/${slug}/link/code`, { identifier }),
+    link: (slug, payload) => personalRequest('POST', `/portal/gyms/${slug}/link`, payload),
+    session: (slug) => personalRequest('POST', `/portal/gyms/${slug}/session`, {}),
+    bookTrial: (slug, payload) => personalRequest('POST', `/portal/gyms/${slug}/trial`, payload),
+    join: (slug, planId) => personalRequest('POST', `/portal/gyms/${slug}/join`, { plan_id: planId }),
+    disconnect: (slug) => personalRequest('DELETE', `/portal/gyms/${slug}`),
+    // "I've paid" on a join's pay sheet, as the new member at that gym.
+    claimJoin: (slug, token, id, utr) =>
+      request('POST', `/portal/pay/${id}/claim`, { utr }, { token, prefix: `/g/${slug}`, member: true }),
   },
   billingStatus: () => request('GET', '/platform/billing/status'),
   customDomains: () => request('GET', '/platform/domains'),
@@ -1010,7 +1107,8 @@ export const api = {
   assignWorkoutPlan: (payload) => request('POST', '/workouts/assign', payload),
   unassignWorkoutPlan: (memberId) => request('POST', `/workouts/unassign/${memberId}`),
   memberWorkouts: (memberId, params) => request('GET', `/workouts/members/${memberId}${query(params)}`),
-  workoutLog: (id) => request('GET', `/workouts/logs/${id}`),
+  // memberId: whose session — a member with a GymVym account keeps theirs there.
+  workoutLog: (id, memberId) => request('GET', `/workouts/logs/${id}${memberId ? `?member_id=${memberId}` : ''}`),
   // The trainer app (views/trainer.js): one trainer's clients and their day.
   trainerToday: () => request('GET', '/trainer/today'),
   trainerClients: (params) => request('GET', `/trainer/clients${query(params)}`),
@@ -1093,6 +1191,13 @@ export const api = {
   // which reads memberSession.token instead of the staff session's.
   portal: {
     login: (identifier, password) => request('POST', '/portal/login', { identifier, password }, { anonymous: true }),
+    // A GymVym personal account, with no gym (only under /g/personal).
+    signup: (payload) => request('POST', '/portal/signup', payload, { anonymous: true }),
+    // The login's GymVym account: linked or not, and what an upgrade would use.
+    account: () => request('GET', '/portal/account', undefined, { member: true }),
+    linkAccount: (payload) => request('POST', '/portal/account/link', payload, { member: true }),
+    // Profile → Your gym → Disconnect: leave this gym for Personal Mode.
+    disconnectGym: (password) => request('POST', '/portal/account/disconnect', { password }, { member: true }),
     // Email-code password setup / reset, before signing in.
     forgotPassword: (identifier) => request('POST', '/portal/password/forgot', { identifier }, { anonymous: true }),
     resetPassword: (payload) => request('POST', '/portal/password/reset', payload, { anonymous: true }),

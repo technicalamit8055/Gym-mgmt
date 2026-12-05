@@ -15,10 +15,64 @@
  * have, which is the nudge to join.
  */
 
-import { all, get, run } from './db.js';
+import path from 'node:path';
+import { config } from './config.js';
+import { all, get, getDb, run } from './db.js';
 import { fitnessSettings } from './fitness.js';
+import { inPersonalSpace, isPersonalSpace } from './personal.js';
 import { PHOTO_JOIN, PHOTO_PRESENT_COL, withPhotoUrl } from './photo.js';
 import { addDays, today } from './validate.js';
+
+/*
+ * Members who linked a GymVym account (src/personal.js) keep their sessions in
+ * the personal database, not this gym's. So the boards read two TEMP views on
+ * this gym's connection instead of the tables: this gym's sessions, plus the
+ * linked members' sessions from the attached personal database, filed under
+ * their member id here. Rows from the account carry negative ids, so a session
+ * id can never mean two things; staff moderation (markSessionLift) follows the
+ * sign back to the right database.
+ */
+const withAccountViews = new WeakSet();
+
+function ensureBoardViews() {
+  const handle = getDb();
+  if (withAccountViews.has(handle) || isPersonalSpace()) return withAccountViews.has(handle);
+  try {
+    // Opened once through db.js first, so the file exists with its schema.
+    inPersonalSpace(() => getDb());
+    const attached = handle.prepare('PRAGMA database_list').all().some((d) => d.name === 'personal');
+    if (!attached) handle.prepare('ATTACH DATABASE ? AS personal').run(path.resolve(config.personalDbFile));
+    handle.exec(`
+      CREATE TEMP VIEW IF NOT EXISTS lb_logs AS
+        SELECT id, member_id, log_date, started_at, duration_seconds FROM main.workout_logs
+        UNION ALL
+        SELECT -pl.id, gm.id, pl.log_date, pl.started_at, pl.duration_seconds
+          FROM personal.workout_logs pl JOIN main.members gm ON gm.account_id = pl.member_id;
+      CREATE TEMP VIEW IF NOT EXISTS lb_sets AS
+        SELECT id, log_id, exercise_name, set_type, completed, weight_kg, reps, est_1rm_kg, lb_hidden, lb_reviewed, sort_order
+          FROM main.workout_log_sets
+        UNION ALL
+        SELECT -ps.id, -ps.log_id, ps.exercise_name, ps.set_type, ps.completed, ps.weight_kg, ps.reps, ps.est_1rm_kg,
+               ps.lb_hidden, ps.lb_reviewed, ps.sort_order
+          FROM personal.workout_log_sets ps
+          JOIN personal.workout_logs pl ON pl.id = ps.log_id
+          JOIN main.members gm ON gm.account_id = pl.member_id;
+    `);
+    withAccountViews.add(handle);
+    return true;
+  } catch {
+    // Inside a transaction SQLite refuses ATTACH: this one read is the gym's
+    // own sessions, and the next one outside a transaction sets the views up.
+    return false;
+  }
+}
+
+const boardLogs = () => (ensureBoardViews() ? 'temp.lb_logs' : 'workout_logs');
+const boardSets = () => (ensureBoardViews() ? 'temp.lb_sets' : 'workout_log_sets');
+
+/** The table names to read every session at this gym from, linked members'
+ * included — for other gym-wide reads (machine demand on the floor). */
+export const gymSessionTables = () => ({ logs: boardLogs(), sets: boardSets() });
 
 export const LEADERBOARD_METRICS = ['heaviest', 'e1rm', 'volume'];
 export const LEADERBOARD_PERIODS = ['month', 'all'];
@@ -145,8 +199,8 @@ function bestsFor(exerciseName, { since, viewerId, memberIds } = {}) {
             ${METRIC_SQL.heaviest} AS heaviest_kg,
             ${METRIC_SQL.e1rm} AS e1rm_kg,
             ${METRIC_SQL.volume} AS volume_kg
-     FROM workout_log_sets s
-     JOIN workout_logs l ON l.id = s.log_id
+     FROM ${boardSets()} s
+     JOIN ${boardLogs()} l ON l.id = s.log_id
      JOIN members m ON m.id = l.member_id
      LEFT JOIN member_social soc ON soc.member_id = m.id
      ${PHOTO_JOIN}
@@ -219,8 +273,8 @@ export function boardExercises(period) {
   }
   const popular = all(
     `SELECT s.exercise_name, COUNT(DISTINCT l.member_id) AS n
-     FROM workout_log_sets s
-     JOIN workout_logs l ON l.id = s.log_id
+     FROM ${boardSets()} s
+     JOIN ${boardLogs()} l ON l.id = s.log_id
      JOIN members m ON m.id = l.member_id
      LEFT JOIN member_social soc ON soc.member_id = m.id
      WHERE ${QUALIFYING} ${dateClause} AND ${visibleSql()}
@@ -285,8 +339,8 @@ const isVisible = (memberId) =>
 export function comparableMembers(viewerId, q = '') {
   const rows = all(
     `SELECT m.id AS member_id, m.first_name, m.last_name, m.photo_version, ${PHOTO_PRESENT_COL}, soc.display_name,
-            (SELECT MAX(l.log_date) FROM workout_logs l WHERE l.member_id = m.id) AS last_workout,
-            (SELECT COUNT(*) FROM workout_logs l WHERE l.member_id = m.id) AS workouts
+            (SELECT MAX(l.log_date) FROM ${boardLogs()} l WHERE l.member_id = m.id) AS last_workout,
+            (SELECT COUNT(*) FROM ${boardLogs()} l WHERE l.member_id = m.id) AS workouts
      FROM members m
      LEFT JOIN member_social soc ON soc.member_id = m.id
      ${PHOTO_JOIN}
@@ -323,7 +377,7 @@ export function sharedExercises(viewerId, otherId, period) {
   const library = new Map(all('SELECT name, muscle_group, equipment FROM exercise_library').map((e) => [e.name.toLowerCase(), e]));
   return all(
     `SELECT MIN(s.exercise_name) AS exercise_name, MAX(l.log_date) AS last_date, MAX(l.id) AS last_log
-     FROM workout_log_sets s JOIN workout_logs l ON l.id = s.log_id
+     FROM ${boardSets()} s JOIN ${boardLogs()} l ON l.id = s.log_id
      WHERE l.member_id IN (?, ?) AND ${QUALIFYING} ${dateClause}
      GROUP BY s.exercise_name COLLATE NOCASE
      HAVING COUNT(DISTINCT l.member_id) = 2
@@ -431,12 +485,12 @@ export function flaggedLifts() {
        SELECT s.id AS set_id, l.id AS log_id, s.exercise_name, s.weight_kg, s.reps, l.log_date,
               m.id AS member_id, m.first_name, m.last_name, m.code AS member_code, soc.display_name,
               (SELECT MAX(s2.weight_kg)
-                 FROM workout_log_sets s2 JOIN workout_logs l2 ON l2.id = s2.log_id
+                 FROM ${boardSets()} s2 JOIN ${boardLogs()} l2 ON l2.id = s2.log_id
                 WHERE l2.member_id = l.member_id AND s2.exercise_name = s.exercise_name COLLATE NOCASE
                   AND s2.set_type IN ('normal', 'drop', 'failure') AND s2.completed = 1 AND s2.weight_kg > 0
                   AND (l2.log_date < l.log_date OR (l2.log_date = l.log_date AND l2.id < l.id))) AS previous_best_kg
-         FROM workout_log_sets s
-         JOIN workout_logs l ON l.id = s.log_id
+         FROM ${boardSets()} s
+         JOIN ${boardLogs()} l ON l.id = s.log_id
          JOIN members m ON m.id = l.member_id
          LEFT JOIN member_social soc ON soc.member_id = m.id
         WHERE ${QUALIFYING} AND s.lb_reviewed = 0 AND l.log_date >= ? AND ${visibleSql()}
@@ -493,8 +547,8 @@ export function staffBoard(exerciseName, { metric, period }) {
               m.id AS member_id, m.first_name, m.last_name, m.code AS member_code, soc.display_name,
               ${VALUE_SQL[metric]} AS value_kg,
               ROW_NUMBER() OVER (PARTITION BY m.id ORDER BY ${VALUE_SQL[metric]} DESC, l.log_date, s.id) AS rn
-         FROM workout_log_sets s
-         JOIN workout_logs l ON l.id = s.log_id
+         FROM ${boardSets()} s
+         JOIN ${boardLogs()} l ON l.id = s.log_id
          JOIN members m ON m.id = l.member_id
          LEFT JOIN member_social soc ON soc.member_id = m.id
         WHERE ${where} AND ${visibleSql()}
@@ -535,6 +589,17 @@ export function markSessionLift(logId, exerciseName, { hidden, reviewed }) {
     sets.push('lb_reviewed = ?');
     params.push(reviewed ? 1 : 0);
   }
+  // A negative id is a linked member's session in their GymVym account (see
+  // ensureBoardViews), and only one of this gym's own members' at that.
+  if (logId < 0) {
+    if (!ensureBoardViews()) return 0;
+    return run(
+      `UPDATE personal.workout_log_sets SET ${sets.join(', ')}
+       WHERE log_id = ? AND exercise_name = ? COLLATE NOCASE
+         AND log_id IN (SELECT pl.id FROM personal.workout_logs pl JOIN main.members gm ON gm.account_id = pl.member_id)`,
+      [...params, -logId, exerciseName],
+    ).changes;
+  }
   return run(`UPDATE workout_log_sets SET ${sets.join(', ')} WHERE log_id = ? AND exercise_name = ? COLLATE NOCASE`, [
     ...params,
     logId,
@@ -546,8 +611,8 @@ export function hiddenLifts() {
   return all(
     `SELECT l.id AS log_id, s.exercise_name, MAX(s.weight_kg) AS weight_kg, l.log_date,
             m.id AS member_id, m.first_name, m.last_name, m.code AS member_code
-       FROM workout_log_sets s
-       JOIN workout_logs l ON l.id = s.log_id
+       FROM ${boardSets()} s
+       JOIN ${boardLogs()} l ON l.id = s.log_id
        JOIN members m ON m.id = l.member_id
       WHERE s.lb_hidden = 1
       GROUP BY l.id, s.exercise_name COLLATE NOCASE
