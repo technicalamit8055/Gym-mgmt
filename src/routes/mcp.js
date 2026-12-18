@@ -191,7 +191,7 @@ function signInPage(res, params, client, { error, values = {} } = {}) {
   const html = page(`Connect ${BRAND} to ${client.name}`, `
     <h1>Connect ${BRAND}</h1>
     <p><strong>${escapeHtml(client.name)}</strong> wants to use your ${BRAND} account to:</p>
-    <ul><li>read your workouts, personal records, diet plan, food log, and body stats (age, height, weight, goal)</li><li>log food, water and workouts for you, and create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
+    <ul><li>read your workouts, personal records, diet plan, food log, and body stats (age, height, weight, goal)</li><li>log food, water, weight and workouts for you, update your body stats, and create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
     <p class="hint">It can't place orders, see your payments, phone or address, or change your password. You can disconnect it any time from Devices in the app.</p>
     ${error ? `<div class="err" role="alert">${escapeHtml(error)}</div>` : ''}
     <form method="post" action="/oauth/authorize">
@@ -428,6 +428,29 @@ const qs = (params) => {
   return s ? `?${s}` : '';
 };
 
+/** GET or PUT /nutrition as the body-profile tools report it. */
+function bodyProfile(state) {
+  const p = state.profile ?? {};
+  return {
+    age: state.age ?? null,
+    sex: p.sex ?? null,
+    height_cm: p.height_cm ?? null,
+    latest_weight: state.latest_weight ?? null,
+    goal: p.goal,
+    goal_weight_kg: p.goal_weight_kg ?? null,
+    goal_rate_kg_per_week: p.goal_rate_kg,
+    activity_level: p.activity_level,
+    training_days_per_week: p.training_days,
+    training_intensity: p.training_intensity,
+    daily_targets: state.effective?.targets ?? null,
+    targets_from: state.effective?.source ?? null,
+    trainer_diet_plan: state.trainer_plan ? state.trainer_plan.name : null,
+    missing: ['height_cm', 'sex']
+      .filter((k) => p[k] == null)
+      .concat(state.age == null ? ['age'] : [], state.latest_weight ? [] : ['weight']),
+  };
+}
+
 /** Each tool: its MCP descriptor, and what it does with the member API. */
 const TOOLS = [
   {
@@ -604,23 +627,59 @@ const TOOLS = [
         call('GET', '/nutrition'),
         call('GET', `/weight${qs({ days: args.weight_days ?? 90 })}`),
       ]);
-      const p = state.profile ?? {};
+      return { ...bodyProfile(state), weigh_ins: weight.items };
+    },
+  },
+  {
+    name: 'update_body_profile',
+    title: 'Update body profile',
+    description: "Saves body stats the member tells you to their GymVym profile: height, age (or exact date of birth), sex, goal, goal weight and weekly rate, activity level outside the gym, and training days and intensity. Send only the fields the member gave. The app then works out their daily calorie and macro targets from them, which are returned. For weight use log_weight. Targets themselves can only be changed in the app.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        height_cm: { type: 'number', minimum: 100, maximum: 250, description: 'Convert feet/inches to cm.' },
+        age: { type: 'integer', minimum: 13, maximum: 100, description: 'Years. Saved as an approximate birth date; prefer birth_date when the member gives it.' },
+        birth_date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+        sex: { type: 'string', enum: ['male', 'female', 'other'] },
+        goal: { type: 'string', enum: ['lose', 'maintain', 'gain'] },
+        goal_weight_kg: { type: 'number', minimum: 30, maximum: 350 },
+        goal_rate_kg: { type: 'number', minimum: 0.1, maximum: 1, description: 'kg per week to lose or gain.' },
+        activity_level: {
+          type: 'string',
+          enum: ['sedentary', 'light', 'moderate', 'very_active'],
+          description: 'Daily life outside the gym, e.g. desk job = sedentary.',
+        },
+        training_days: { type: 'integer', minimum: 0, maximum: 7, description: 'Workouts per week.' },
+        training_intensity: { type: 'string', enum: ['light', 'moderate', 'hard'] },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: status('Updating your profile…', 'Updated your profile'),
+    async run(call, args) {
+      const fields = ['height_cm', 'birth_date', 'sex', 'goal', 'goal_weight_kg', 'goal_rate_kg', 'activity_level', 'training_days', 'training_intensity'];
+      const body = Object.fromEntries(fields.filter((k) => args[k] !== undefined && args[k] !== null).map((k) => [k, args[k]]));
+      let birthDateApproximate = false;
+      if (!body.birth_date && Number.isInteger(args.age)) {
+        // Only an age: a birth date half a year before that birthday is the
+        // right age for the next six months either way. A stored date that
+        // already gives this age is more exact, so it is kept.
+        const current = await call('GET', '/nutrition');
+        if (current.age !== args.age) {
+          const d = new Date();
+          d.setUTCFullYear(d.getUTCFullYear() - args.age);
+          d.setUTCDate(d.getUTCDate() - 182);
+          body.birth_date = d.toISOString().slice(0, 10);
+          birthDateApproximate = true;
+        }
+      }
+      if (!Object.keys(body).length) {
+        return { ...bodyProfile(await call('GET', '/nutrition')), saved: [] };
+      }
+      const state = await call('PUT', '/nutrition', body);
       return {
-        age: state.age ?? null,
-        sex: p.sex ?? null,
-        height_cm: p.height_cm ?? null,
-        latest_weight: state.latest_weight ?? weight.latest ?? null,
-        weigh_ins: weight.items,
-        goal: p.goal,
-        goal_weight_kg: p.goal_weight_kg ?? null,
-        goal_rate_kg_per_week: p.goal_rate_kg,
-        activity_level: p.activity_level,
-        training_days_per_week: p.training_days,
-        training_intensity: p.training_intensity,
-        daily_targets: state.effective?.targets ?? null,
-        targets_from: state.effective?.source ?? null,
-        trainer_diet_plan: state.trainer_plan ? state.trainer_plan.name : null,
-        missing: ['height_cm', 'sex'].filter((k) => p[k] == null).concat(state.age == null ? ['age'] : [], state.latest_weight ? [] : ['weight']),
+        ...bodyProfile(state),
+        saved: Object.keys(body).map((k) => (k === 'birth_date' ? 'age' : k)),
+        ...(birthDateApproximate ? { note: 'Age saved from years only; the member can set their exact date of birth in the app.' } : {}),
       };
     },
   },
@@ -986,7 +1045,7 @@ function memberApi(req, token, grant) {
 
 /* ── MCP over Streamable HTTP (stateless, JSON responses) ────────────── */
 
-const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. Call get_body_profile for the member's age, height, weight and goal before personal advice; if it lists missing fields, ask the member or suggest they fill in their profile in the app. log_food, log_water, log_weight and log_workout write to the member's real log: only log what the member says they ate or did, ask about missing amounts, sets, reps or weights instead of guessing, and use search_foods / search_exercises first so entries match the app's library. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
+const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. Call get_body_profile for the member's age, height, weight and goal before personal advice; if it lists missing fields, ask the member and save their answers with update_body_profile (weight with log_weight). log_food, log_water, log_weight and log_workout write to the member's real log: only log what the member says they ate or did, ask about missing amounts, sets, reps or weights instead of guessing, and use search_foods / search_exercises first so entries match the app's library. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
 
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

@@ -201,6 +201,8 @@ const MCP_ALLOWED = [
   ['GET', /^\/api\/portal\/(nutrition|weight)$/],
   ['POST', /^\/api\/portal\/(workouts\/logs|diets\/entries|diets\/water|weight)$/],
   ['DELETE', /^\/api\/portal\/(workouts\/logs|diets\/entries)\/\d+$/],
+  // Body stats from chat; never the targets (PUT /nutrition in routes/portal.js).
+  ['PUT', /^\/api\/portal\/nutrition$/],
   ['GET', /^\/api\/portal\/store(\/orders|\/desk-holds)?$/],
 ];
 const mcpMayCall = (req) => {

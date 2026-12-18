@@ -391,3 +391,60 @@ describe('GymVym for AI apps: body profile and logging from chat', () => {
     assert.match(refused.content[0].text, /Delete it in the GymVym app/);
   });
 });
+
+describe('GymVym for AI apps: saving body stats from chat', () => {
+  let tokens;
+  const tool = async (name, args = {}) => {
+    const res = await rpc(tokens.access_token, 'tools/call', { name, arguments: args });
+    assert.equal(res.status, 200);
+    return res.body.result;
+  };
+  const ok = (result) => {
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    return result.structuredContent;
+  };
+
+  before(async () => {
+    // A member with nothing in their profile yet.
+    const member = await call('POST', '/api/members', { first_name: 'Neha', phone: '9876500001' }, { token: staffToken });
+    const plans = (await call('GET', '/api/plans', undefined, { token: staffToken })).body.items;
+    await call('POST', '/api/subscriptions', { member_id: member.body.id, plan_id: plans[0].id }, { token: staffToken });
+    await call('POST', '/api/fitness-addons/subscribe', { member_id: member.body.id, months: 1, method: 'cash' }, { token: staffToken });
+    await giveMemberPassword(call, { staffToken, memberId: member.body.id });
+    const previous = memberCode;
+    memberCode = member.body.code;
+    ({ tokens } = await connect({ clientName: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback' }));
+    memberCode = previous;
+  });
+
+  it('fills in height and age from chat, and the targets follow', async () => {
+    const before = ok(await tool('get_body_profile'));
+    assert.ok(before.missing.includes('height_cm') && before.missing.includes('age'), JSON.stringify(before.missing));
+
+    const saved = ok(await tool('update_body_profile', { height_cm: 168, age: 29, sex: 'female', goal: 'lose' }));
+    assert.equal(saved.height_cm, 168);
+    assert.equal(saved.age, 29);
+    assert.equal(saved.sex, 'female');
+    assert.deepEqual(saved.saved.sort(), ['age', 'goal', 'height_cm', 'sex']);
+    assert.match(saved.note, /exact date of birth/);
+    assert.ok(!('birth_date' in saved));
+    assert.ok(saved.daily_targets.target_calories > 0);
+
+    // Saying the same age again leaves the stored date alone.
+    const same = ok(await tool('update_body_profile', { age: 29 }));
+    assert.deepEqual(same.saved, []);
+    // An exact date wins, and is never read back to the AI app.
+    const exact = ok(await tool('update_body_profile', { birth_date: '1990-03-02' }));
+    assert.ok(exact.age >= 36);
+    assert.equal(exact.note, undefined);
+    const raw = await call('PUT', '/api/portal/nutrition', { height_cm: 169 }, { token: tokens.access_token });
+    assert.equal(raw.body.profile.birth_date, undefined);
+  });
+
+  it('keeps calorie targets in the app', async () => {
+    const res = await call('PUT', '/api/portal/nutrition', { target_calories: 1200 }, { token: tokens.access_token });
+    assert.equal(res.status, 403);
+    assert.match(res.body.error, /only be changed in the GymVym app/);
+    assert.equal((await tool('update_body_profile', { age: 7 })).isError, true);
+  });
+});

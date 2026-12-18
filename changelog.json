@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "41ec961210e2",
+      "date": "2026-12-19T00:00:01+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Let AI apps save height, age and other body stats from chat"
+    },
+    {
       "key": "850a798f1ce4",
       "date": "2026-12-18T23:13:38+05:30",
       "type": "new",

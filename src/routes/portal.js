@@ -3281,11 +3281,13 @@ function checkBodyFields(body) {
   }
 }
 
+/** The profile as an AI connector (routes/mcp.js) sees it: the age, not the
+ * date of birth. */
+const connectorSafe = (req, state) =>
+  req.viaConnector ? { ...state, profile: { ...state.profile, birth_date: undefined } } : state;
+
 portalRoutes.get('/nutrition', ...fitnessGate, (req, res) => {
-  const state = nutritionState(req.member.id);
-  // An AI connector (routes/mcp.js) gets the age, not the date of birth.
-  if (req.viaConnector) state.profile = { ...state.profile, birth_date: undefined };
-  res.json(state);
+  res.json(connectorSafe(req, nutritionState(req.member.id)));
 });
 
 portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
@@ -3295,6 +3297,11 @@ portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
     ...BODY_FIELDS,
   });
   checkBodyFields(body);
+  // An AI connector updates body stats from chat; the targets those work out
+  // to, and switching to the member's own, stay with the member in the app.
+  if (req.viaConnector && ['use_own_targets', ...Object.keys(TARGET_FIELDS)].some((key) => key in body)) {
+    throw forbidden('Calorie and macro targets can only be changed in the GymVym app');
+  }
 
   const memberId = req.member.id;
   const { weight_kg: weightKg, ...columns } = body;
@@ -3330,7 +3337,7 @@ portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
     if (weightKg) recordWeight(memberId, weightKg, today());
   });
 
-  res.json(nutritionState(memberId));
+  res.json(connectorSafe(req, nutritionState(memberId)));
 });
 
 /**
