@@ -1558,15 +1558,18 @@ function renderPortalLogin(ctx) {
   // A GymVym account signs in with its email or phone, and can be made here.
   const personal = isPersonalApp(ctx);
   const idWords = personal ? 'email or phone number' : `${memberWord} ID or phone number`;
-  const signup = { first_name: '', last_name: '', phone: '', email: '' };
+  const signup = { first_name: '', phone: '', email: '' };
 
-  // identifier → password → app, with two side routes: setup/code (email a
-  // 6-digit code, pick a password) and choose (replace a temporary password
-  // from the front desk), plus whatsapp/sent (a temporary password sent from
-  // the gym's WhatsApp, once a day). `desk` is the dead end — "ask at the desk".
-  // A gym's member app opens on the welcome slides; a study hall or an
-  // institute goes straight to the form.
-  const hasWelcome = !isLibrary() && !isCoaching();
+  // One card (ID and password together) → app, with two side routes:
+  // setup/code (email a 6-digit code, pick a password) and choose (replace a
+  // temporary password from the front desk), plus whatsapp/sent (a temporary
+  // password sent from the gym's WhatsApp, once a day). `desk` is the dead
+  // end — "ask at the desk". GymVym's own first screen shows the welcome
+  // slides once per device; a gym's sign-in, which already carries the gym's
+  // logo, goes straight to the form.
+  const hasWelcome = personal && !welcomeSeen();
+  // The slides stay one Back away for the rest of this visit once shown.
+  const offerWelcome = hasWelcome;
   let step = hasWelcome ? 'welcome' : 'identifier';
   let welcomeTimer = null;
   let identifier = '';
@@ -1591,6 +1594,7 @@ function renderPortalLogin(ctx) {
   let formStage = null; // built once, after the painters below are defined
 
   function go(next) {
+    if (step === 'welcome' && next !== 'welcome') markWelcomeSeen();
     step = next;
     error = '';
     busy = false;
@@ -1608,8 +1612,8 @@ function renderPortalLogin(ctx) {
     if (formStage.parentNode !== root) root.replaceChildren(formStage);
     clear(card);
     const painters = {
-      identifier: paintIdentifier,
-      password: paintPassword,
+      identifier: paintSignIn,
+      password: paintSignIn,
       setup: paintSetup,
       code: paintCode,
       choose: paintChoose,
@@ -1704,10 +1708,10 @@ function renderPortalLogin(ctx) {
     return { input, field: h('label', { class: 'portal-field portal-login-field' }, renderIcon('lock', { size: 20 }), input, eye) };
   }
 
-  /* ── 1. Member ID or phone ── */
+  /* ── 1. Sign in: ID and password on one card ── */
 
-  function paintIdentifier() {
-    const input = h('input', {
+  function paintSignIn() {
+    const idInput = h('input', {
       class: 'portal-input',
       type: 'text',
       autocapitalize: 'none',
@@ -1717,29 +1721,35 @@ function renderPortalLogin(ctx) {
       'aria-label': `Your ${idWords}`,
       value: identifier,
     });
-    input.addEventListener('input', (event) => { identifier = event.target.value; });
-    onEnter(input, toPassword);
+    idInput.addEventListener('input', (event) => { identifier = event.target.value; });
+    const { field, input: pwInput } = passwordField({ placeholder: 'Password', autocomplete: 'current-password', onSubmit: signIn });
+    onEnter(idInput, () => pwInput.focus());
+
+    const forgot = () => {
+      if (!identifier.trim()) return fail(`Enter your ${idWords} first`);
+      setupReason = 'forgot';
+      return go('setup');
+    };
 
     // Personal Mode is GymVym's first screen: sign in, or make an account
     // right here. Someone joining through their gym uses the row under the card.
     append(card, [
-      hasWelcome ? backTo('welcome') : null,
+      offerWelcome ? backTo('welcome') : null,
       title(personal ? 'Welcome back' : 'Sign in'),
       sub(personal ? 'Use the email or phone number on your account.' : `Use the ${idWords} your ${t('org')} has for you.`),
-      h('label', { class: 'portal-field portal-login-field' }, renderIcon('member', { size: 20 }), input),
+      h('label', { class: 'portal-field portal-login-field' }, renderIcon('member', { size: 20 }), idInput),
+      field,
       errorLine(),
-      h('button', { class: 'portal-login-cta', type: 'button', onclick: toPassword }, personal ? 'Sign in' : 'Continue'),
+      h('div', { class: 'portal-login-row' }, link('Forgot password?', forgot)),
+      cta('Sign in', signIn),
       personal
         ? h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('signup') }, 'New to GymVym? Create an account')
         : null,
     ]);
-    // A phone's keyboard would cover the sign-up button on the first screen.
-    if (!personal || !isNativeApp) input.focus();
-  }
-
-  function toPassword() {
-    if (!identifier.trim()) return fail(`Enter your ${idWords}`);
-    return go('password');
+    // With the ID already known (back from a side route), the password is next.
+    // On the first screen a phone's keyboard would cover the sign-up button.
+    if (identifier.trim()) pwInput.focus();
+    else if (!personal || !isNativeApp) idInput.focus();
   }
 
   /* ── Create a GymVym account (personal space only) ── */
@@ -1760,19 +1770,17 @@ function renderPortalLogin(ctx) {
   }
 
   function paintSignup() {
-    const first = signupField('first_name', { icon: 'member', placeholder: 'First name', autocomplete: 'given-name' });
-    const last = signupField('last_name', { icon: 'member', placeholder: 'Last name (optional)', autocomplete: 'family-name' });
+    const first = signupField('first_name', { icon: 'member', placeholder: 'Your name', autocomplete: 'name' });
     const phone = signupField('phone', { icon: 'phone', placeholder: 'Phone number', type: 'tel', autocomplete: 'tel', inputmode: 'tel' });
     const email = signupField('email', { icon: 'mail', placeholder: 'Email', type: 'email', autocomplete: 'email', inputmode: 'email' });
     const { field } = passwordField({ placeholder: 'Choose a password', autocomplete: 'new-password', onSubmit: createAccount });
-    for (const [from, to] of [[first, last], [last, phone], [phone, email]]) onEnter(from.input, () => to.input.focus());
+    for (const [from, to] of [[first, phone], [phone, email]]) onEnter(from.input, () => to.input.focus());
     onEnter(email.input, () => field.querySelector('input').focus());
     append(card, [
-      backTo(hasWelcome ? 'welcome' : 'identifier'),
+      backTo(offerWelcome ? 'welcome' : 'identifier'),
       title('Create your account'),
       sub('Your workouts, food log and weight stay with you, with or without a gym.'),
       first.field,
-      last.field,
       phone.field,
       email.field,
       field,
@@ -1785,7 +1793,7 @@ function renderPortalLogin(ctx) {
   }
 
   function createAccount() {
-    if (!signup.first_name.trim()) return fail('Enter your first name');
+    if (!signup.first_name.trim()) return fail('Enter your name');
     if (signup.phone.replace(/\D/g, '').length < 10) return fail('Enter a phone number with at least 10 digits');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signup.email.trim())) return fail('Enter a valid email address');
     if (password.length < 8) return fail('Use at least 8 characters for your password');
@@ -1797,7 +1805,9 @@ function renderPortalLogin(ctx) {
       } catch {
         // No zone from this browser: the account keeps the platform's default.
       }
-      const payload = { ...signup, last_name: signup.last_name.trim() || undefined, password: chosen, timezone };
+      // One "Your name" box: the first word is the first name, the rest the last.
+      const [firstName, ...rest] = signup.first_name.trim().split(/\s+/);
+      const payload = { ...signup, first_name: firstName, last_name: rest.join(' ') || undefined, password: chosen, timezone };
       try {
         await finish(await api.portal.signup(payload));
       } catch (err) {
@@ -1809,22 +1819,8 @@ function renderPortalLogin(ctx) {
     });
   }
 
-  /* ── 2. Password ── */
-
-  function paintPassword() {
-    const { field, input } = passwordField({ placeholder: 'Password', autocomplete: 'current-password', onSubmit: signIn });
-    append(card, [
-      title('Welcome back'),
-      whoChip(),
-      field,
-      errorLine(),
-      h('div', { class: 'portal-login-row' }, link('Forgot password?', () => { setupReason = 'forgot'; go('setup'); })),
-      cta('Sign in', signIn),
-    ]);
-    input.focus();
-  }
-
   function signIn() {
+    if (!identifier.trim()) return fail(`Enter your ${idWords}`);
     if (!password) return fail('Enter your password');
     const typed = password;
     return attempt(async () => {
@@ -2044,7 +2040,7 @@ function renderPortalLogin(ctx) {
   // able to get back to the finder before signing in.
   const canChangeGym = !personal && isNativeApp && !gymLocked;
 
-  /* ── 0. Welcome: photo slides, Get started / I have an account ── */
+  /* ── 0. Welcome (GymVym, first launch): photo slides, Get started / I have an account ── */
 
   function buildWelcome() {
     let index = 0;
@@ -2109,12 +2105,9 @@ function renderPortalLogin(ctx) {
         h('div', { class: 'portal-welcome-dots' }, ...dots),
         heading,
         line,
-        h('button', { class: 'portal-login-cta', type: 'button', onclick: () => go(personal ? 'signup' : 'identifier') }, personal ? 'Get started' : 'Sign in'),
-        personal
-          ? h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('identifier') }, 'I have an account')
-          : canChangeGym
-            ? h('button', { class: 'portal-login-alt', type: 'button', onclick: forgetGym }, `Not your ${t('org')}? Change it`)
-            : null,
+        // Only GymVym's own first screen has slides (hasWelcome).
+        h('button', { class: 'portal-login-cta', type: 'button', onclick: () => go('signup') }, 'Get started'),
+        h('button', { class: 'portal-login-alt', type: 'button', onclick: () => go('identifier') }, 'I have an account'),
       ),
     );
 
@@ -2180,6 +2173,26 @@ function renderPortalLogin(ctx) {
 
   paint();
   return root;
+}
+
+/* The welcome slides show once per device: after that, and after every
+ * sign-out or reload into Personal Mode, the app opens on the sign-in card. */
+const WELCOME_SEEN_KEY = 'gymbook.portal.welcomeSeen';
+
+function welcomeSeen() {
+  try {
+    return localStorage.getItem(WELCOME_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markWelcomeSeen() {
+  try {
+    localStorage.setItem(WELCOME_SEEN_KEY, '1');
+  } catch {
+    // Private mode: the slides show again next time, nothing worse.
+  }
 }
 
 /* The welcome slides. Each photo is optional (see buildWelcome). */
@@ -7888,10 +7901,9 @@ function supplyLine(supply) {
             gymScreens ? heroCard : null,
             pushPrimerSlot(),
             installPrimerSlot(),
-            // The tiles a member taps at the door come first; the coach follows.
+            // The tiles a member taps at the door come first.
             gymScreens ? quickActions : null,
             gymLapsed ? gymLapsedNote() : null,
-            coachHomeCard(),
             // Weekly check-in streaks are counted at the gym's door.
             gymScreens ? consistencyCard(consistency, () => openConsistencySheet(me.consistency, { onChange: updateConsistency })) : null,
             todaysFocus,
@@ -12118,6 +12130,7 @@ function supplyLine(supply) {
               bodySlot.replaceChildren(
                 musclesCard({
                   stats: weekStats,
+                  ranks,
                   load: (range) => api.portal.workoutStats(range),
                   figure: (sets, { blank = false } = {}) => {
                     const heat = muscleHeat(sets);
@@ -14576,92 +14589,6 @@ function supplyLine(supply) {
         }
 
         const openCoachFromHome = (opts = {}) => openCoachSheet({ ...coachHandlers(), screen: 'home', ...opts });
-
-        /**
-         * Home's coach: today in a line, this week, the one thing most worth
-         * knowing, and the questions people open it for. Its slot stays empty for a
-         * member or gym without the coach.
-         */
-        function coachHomeCard() {
-          const slot = h('div', { class: 'coach-home-slot' });
-          if (isLibrary() || isCoaching()) return slot;
-          api.portal
-            .coachBrief()
-            .then(({ brief }) => {
-              const insight = brief.insights[0];
-              slot.replaceChildren(
-                h(
-                  'section',
-                  { class: 'coach-home', 'aria-label': 'Your AI coach' },
-                  h(
-                    'div',
-                    { class: 'coach-home-head' },
-                    h(
-                      'span',
-                      { class: 'coach-home-face' },
-                      h(
-                        'span',
-                        { class: 'coach-home-face-in' },
-                        renderIcon('sparkle', { size: 20, stroke: 2 }),
-                        h('img', { src: '/images/coach/coach-avatar.webp', alt: '', decoding: 'async', onerror: (e) => e.currentTarget.remove() }),
-                      ),
-                      h('i', { class: 'coach-home-live', 'aria-hidden': 'true' }),
-                    ),
-                    h(
-                      'div',
-                      { class: 'coach-home-text' },
-                      // The week's count lives in the streak card just below, so not here too.
-                      h('div', { class: 'coach-home-name' }, h('strong', {}, 'AI Coach')),
-                      h('p', {}, brief.headline),
-                    ),
-                  ),
-                  insight
-                    ? h(
-                      'button',
-                      { class: 'coach-insight', type: 'button', onclick: () => openCoachFromHome({ initialQuestion: insight.ask }) },
-                      h('span', { class: 'coach-insight-ico' }, renderIcon(insight.icon, { size: 18, stroke: 2.1 })),
-                      h('span', { class: 'coach-insight-text' }, h('strong', {}, insight.title), h('small', {}, insight.text)),
-                      renderIcon('chevronRight', { size: 16, stroke: 2.2 }),
-                    )
-                    : null,
-                  h(
-                    'div',
-                    { class: 'coach-home-ask' },
-                    h(
-                      'button',
-                      { class: 'coach-home-box', type: 'button', onclick: () => openCoachFromHome() },
-                      renderIcon('sparkle', { size: 18, stroke: 2.2 }),
-                      h('span', {}, 'Ask your coach anything…'),
-                    ),
-                    h(
-                      'button',
-                      { class: 'coach-home-scan', type: 'button', 'aria-label': 'Scan a meal', title: 'Scan a meal', onclick: () => openCoachFromHome({ scan: true }) },
-                      renderIcon('camera', { size: 20, stroke: 2 }),
-                    ),
-                  ),
-                  h(
-                    'div',
-                    { class: 'coach-chips' },
-                    ...brief.prompts
-                      .filter((p) => p.icon !== 'camera')
-                      .slice(0, 4)
-                      .map((p) =>
-                        h(
-                          'button',
-                          { class: 'coach-chip', type: 'button', onclick: () => openCoachFromHome({ initialQuestion: p.text }) },
-                          renderIcon(p.icon, { size: 16, stroke: 2.2 }),
-                          h('span', {}, p.text),
-                        ),
-                      ),
-                  ),
-                ),
-              );
-            })
-            .catch(() => {
-              // No add-on, switched off, or offline: Home simply has no coach card.
-            });
-          return slot;
-        }
 
         // Screens whose coach button has already shown its label this visit.
         const coachPeeked = new Set();

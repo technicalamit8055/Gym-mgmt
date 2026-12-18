@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { config, DEFAULT_TENANT_SLUG } from './config.js';
 import { getDb, tenantStorage } from './db.js';
-import { conflict } from './errors.js';
+import { conflict, forbidden } from './errors.js';
 import { findTenantBySlug, tenantDbPath } from './tenants.js';
 
 /**
@@ -86,6 +86,11 @@ export function ensurePersonalSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_personal_trials_member ON personal_gym_trials(member_id, valid_until);
   `);
+  // An account the operator has blocked (src/personalAdmin.js): it cannot
+  // sign in, and its gym logins cannot reach its data, until unblocked.
+  const accountColumns = handle.prepare('PRAGMA table_info(personal_accounts)').all().map((c) => c.name);
+  if (!accountColumns.includes('blocked_at')) handle.exec('ALTER TABLE personal_accounts ADD COLUMN blocked_at TEXT');
+  if (!accountColumns.includes('blocked_reason')) handle.exec('ALTER TABLE personal_accounts ADD COLUMN blocked_reason TEXT');
   // No gym runs the personal space: the tracker is free or a trial-then-add-on
   // by the operator's configuration, and there is no gym-wide leaderboard to
   // compare strangers on.
@@ -219,6 +224,16 @@ export function validTimezone(tz) {
   }
 }
 
+/** What a blocked account is told when it tries to sign in or use the app. */
+export const BLOCKED_ACCOUNT_MESSAGE = 'This GymVym account has been blocked. Contact GymVym support for help.';
+
+/** The operator's block on an account ({ blocked_at, blocked_reason }), or
+ * null when it is not blocked. Personal space only. */
+export function accountBlock(memberId) {
+  const row = one(ensurePersonalSchema(), 'SELECT blocked_at, blocked_reason FROM personal_accounts WHERE member_id = ?', memberId);
+  return row?.blocked_at ? row : null;
+}
+
 /** The account's own timezone (personal space), used when no gym gives one. */
 export function accountTimezone(memberId) {
   return one(ensurePersonalSchema(), 'SELECT timezone FROM personal_accounts WHERE member_id = ?', memberId)?.timezone ?? null;
@@ -293,6 +308,13 @@ export function enterAccountSpace(req, member, next) {
     // An account deleted from the personal side leaves the gym login working
     // on the gym's own (now empty) data rather than locked out.
     if (!account || account.account_deleted_at) return false;
+    // A blocked account keeps its data out of reach from its gym logins too.
+    // The gym's own screens (membership, check-ins) are not account paths and
+    // carry on.
+    if (accountBlock(account.id)) {
+      next(forbidden(BLOCKED_ACCOUNT_MESSAGE));
+      return true;
+    }
     syncGymProgram(gymStore, member.id, account.id);
     req.gymMember = member;
     req.gymLink = { store: gymStore, slug: gymStore?.slug, memberId: member.id };

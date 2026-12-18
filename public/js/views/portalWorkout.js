@@ -1,5 +1,6 @@
 import { addDays, h, renderIcon, today } from '../ui.js';
 import { artIcon } from '../artIcons.js';
+import { muscleQuest } from './muscleQuest.js';
 import { BODY_H, BODY_W, bodyFigure, musclesWorked } from '../bodyMap.js';
 
 /**
@@ -521,11 +522,29 @@ export function progressCard({ logs, lifetime, records, fmt, onMore }) {
  * heads the card: the athlete rank, a tap from the full ranks screen, so the
  * body's training and its ranks share one card.
  */
-export function musclesCard({ stats, load, figure, onMore, onError, rankView = null, rankLine = null }) {
+export function musclesCard({ stats, load, figure, onMore, onError, ranks, rankView = null, rankLine = null }) {
   const cache = new Map([['week', stats]]);
   const body = h('div', { class: 'wo-muscles-body' });
 
+  let show3d = true;
   function paint(data) {
+    const toggle = h('button', {
+      type: 'button', class: 'mq-switch',
+      onclick: () => {
+        show3d = !show3d;
+        paint(data);
+        body.querySelector('.mq-switch').focus({ preventScroll: true });
+      },
+    }, show3d ? 'View list' : 'View 3D');
+    if (show3d) {
+      body.replaceChildren(muscleQuest(data.muscles, ranks, toggle));
+      return;
+    }
+    paintList(data);
+    body.prepend(toggle);
+  }
+
+  function paintList(data) {
     const trained = data.muscles.filter((m) => m.sets);
     const drawing = figure(Object.fromEntries(trained.map((m) => [m.group, m.sets])));
     if (!trained.length || !drawing) {

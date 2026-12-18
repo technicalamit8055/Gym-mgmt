@@ -39,7 +39,7 @@ import * as push from '../push.js';
  * (proved with a code or that login's password), book a free trial pass and
  * get its QR at once, or pick a plan and pay online. All three act as the
  * member's GymVym account (src/gymConnect.js); without one on this device,
- * a membership can still be opened with the gym's own login, as before.
+ * "I'm already a member" opens the gym's own sign-in card in one tap.
  *
  * Shares the sign-in screen's dark-and-gold shell, so the two read as one flow.
  */
@@ -670,8 +670,13 @@ export function renderFindGym() {
     const current = livePass();
     if (current) parts.push(passCard(current));
 
+    // A member signs in with their gym's own login, in one step. Linking it to
+    // a GymVym account is only offered when one is already signed in here
+    // (Profile → Your gyms leads back to this screen for that).
     const ways = [
-      wayRow('link', 'I’m already a member', 'Link your membership — your history comes along', () => goStep('link')),
+      signedIn()
+        ? wayRow('link', 'I’m already a member', 'Link your membership — your history comes along', () => goStep('link'))
+        : wayRow('link', 'I’m already a member', `Sign in with your ${found.gym_name} login`, useGymLogin),
     ];
     if (offer.open && offer.trial.available && !current) {
       ways.push(
@@ -712,12 +717,8 @@ export function renderFindGym() {
         : `Sign in to GymVym to bring this membership and its history into your own account.`,
     );
     if (!signedIn()) {
-      return [
-        backTo(found.gym_name, () => goStep('overview')),
-        ...head,
-        cta('Sign in to GymVym', signInToGymVym),
-        altButton(`Use my ${found.gym_name} login instead`, useGymLogin),
-      ];
+      // Signed out since the overview was painted: the gym's own login.
+      return [backTo(found.gym_name, () => goStep('overview')), ...foundHeader(found), cta(`Sign in to ${found.gym_name}`, useGymLogin)];
     }
 
     const idInput = h('input', {

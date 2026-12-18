@@ -736,6 +736,23 @@ export const api = {
     request('DELETE', `/platform/admin/domains/${id}`, undefined, { token: platformSession.token }),
   platformAnalytics: () =>
     request('GET', '/platform/admin/analytics', undefined, { token: platformSession.token }),
+  // GymVym accounts (src/personalAdmin.js), managed apart from any gym.
+  platformUsers: (params) =>
+    request('GET', `/platform/admin/users${query(params)}`, undefined, { token: platformSession.token }),
+  platformUser: (id) =>
+    request('GET', `/platform/admin/users/${id}`, undefined, { token: platformSession.token }),
+  platformUpdateUser: (id, payload) =>
+    request('PATCH', `/platform/admin/users/${id}`, payload, { token: platformSession.token }),
+  platformBlockUser: (id, payload) =>
+    request('POST', `/platform/admin/users/${id}/block`, payload, { token: platformSession.token }),
+  platformSignOutUser: (id) =>
+    request('POST', `/platform/admin/users/${id}/sign-out`, {}, { token: platformSession.token }),
+  platformUserPassword: (id) =>
+    request('POST', `/platform/admin/users/${id}/password-reset`, {}, { token: platformSession.token }),
+  platformDisconnectUserGym: (id, slug) =>
+    request('DELETE', `/platform/admin/users/${id}/gyms/${encodeURIComponent(slug)}`, undefined, { token: platformSession.token }),
+  platformDeleteUser: (id, payload) =>
+    request('DELETE', `/platform/admin/users/${id}`, payload, { token: platformSession.token }),
   platformBackups: () =>
     request('GET', '/platform/admin/backups', undefined, { token: platformSession.token }),
   platformRunBackup: () =>

@@ -97,6 +97,18 @@ import {
   updateStoreOrder,
   updateStoreProduct,
 } from '../monetization.js';
+import {
+  USER_FILTERS,
+  USER_SORTS,
+  accountDetail,
+  deleteAccount,
+  disconnectAccountGym,
+  issueTemporaryPassword,
+  listAccounts,
+  setAccountBlocked,
+  signOutAccount,
+  updateAccount,
+} from '../personalAdmin.js';
 import { lookupStoreBarcode } from '../productBarcode.js';
 import { isRazorpayOrdersConfigured } from '../razorpay.js';
 import {
@@ -478,6 +490,86 @@ platformAdminRoutes.delete('/tenants/:slug', (req, res) => {
     archived_to: archive.file ?? null,
     archived_rows: archive.rows ?? null,
   });
+});
+
+/* ── GymVym users ────────────────────────────────────────────────────── */
+
+/*
+ * The people with a GymVym account of their own (src/personal.js), managed
+ * apart from any gym: a gym's members are its own business and stay on its
+ * desk. See src/personalAdmin.js for what each action does.
+ */
+
+const accountId = (req) => {
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) throw notFound('No GymVym account with that id');
+  return id;
+};
+
+platformAdminRoutes.get('/users', (req, res) => {
+  const filter = USER_FILTERS.includes(req.query.filter) ? req.query.filter : 'all';
+  const sort = USER_SORTS.includes(req.query.sort) ? req.query.sort : 'newest';
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 120) : '';
+  res.json(listAccounts({ q, filter, sort, offset: req.query.offset }));
+});
+
+platformAdminRoutes.get('/users/:id', (req, res) => {
+  res.json(accountDetail(accountId(req)));
+});
+
+platformAdminRoutes.patch('/users/:id', (req, res) => {
+  const id = accountId(req);
+  const body = parse(req.body, {
+    first_name: { type: 'string', min: 1, max: 60 },
+    last_name: { type: 'string', max: 60 },
+    email: { type: 'email' },
+    phone: { type: 'string', max: 20 },
+  });
+  const account = updateAccount(id, body);
+  console.warn(`[platform] GymVym account ${account.code} edited by ${req.platformAdmin.email}`);
+  res.json({ account });
+});
+
+platformAdminRoutes.post('/users/:id/block', (req, res) => {
+  const id = accountId(req);
+  const body = parse(req.body, {
+    blocked: { type: 'boolean', required: true },
+    reason: { type: 'string', max: 300 },
+  });
+  const result = setAccountBlocked(id, body.blocked, body.reason);
+  console.warn(`[platform] GymVym account #${id} ${body.blocked ? 'BLOCKED' : 'unblocked'} by ${req.platformAdmin.email}`);
+  res.json(result);
+});
+
+platformAdminRoutes.post('/users/:id/sign-out', (req, res) => {
+  const id = accountId(req);
+  const signedOut = signOutAccount(id);
+  console.warn(`[platform] GymVym account #${id} signed out of ${signedOut} device(s) by ${req.platformAdmin.email}`);
+  res.json({ signed_out: signedOut });
+});
+
+/** A temporary password for the operator to pass on, shown once — the same
+ * reasoning as a gym owner's reset link: the operator is already talking to
+ * the person, and nothing is sent from here. */
+platformAdminRoutes.post('/users/:id/password-reset', (req, res) => {
+  const id = accountId(req);
+  const result = issueTemporaryPassword(id);
+  console.warn(`[platform] temporary password issued for GymVym account ${result.code} by ${req.platformAdmin.email}`);
+  res.json(result);
+});
+
+platformAdminRoutes.delete('/users/:id/gyms/:slug', (req, res) => {
+  const id = accountId(req);
+  const result = disconnectAccountGym(id, String(req.params.slug));
+  console.warn(`[platform] GymVym account #${id} disconnected from "${req.params.slug}" by ${req.platformAdmin.email}`);
+  res.json(result);
+});
+
+platformAdminRoutes.delete('/users/:id', (req, res) => {
+  const id = accountId(req);
+  const result = deleteAccount(id, req.body?.confirm_code);
+  console.warn(`[platform] GymVym account ${result.code} DELETED by ${req.platformAdmin.email}`);
+  res.json({ ok: true, ...result });
 });
 
 /* ── Backups ─────────────────────────────────────────────────────────── */

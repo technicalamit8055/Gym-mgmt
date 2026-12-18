@@ -71,6 +71,8 @@ import {
 } from '../foodDemand.js';
 import { alertDeskHold } from '../staffAlerts.js';
 import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  accountBlock,
   accountGymLinks,
   accountGyms,
   accountSummary,
@@ -251,6 +253,9 @@ function guardLimiter(limiter, key, res, message) {
 
 function signedInResponse(req, member) {
   const tenantSlug = req.tenant?.slug ?? DEFAULT_TENANT_SLUG;
+  // Every way into a personal account ends here, and only after the password
+  // (or code) checked out, so a block is never revealed to a stranger.
+  if (isPersonalSpace() && accountBlock(member.id)) throw forbidden(BLOCKED_ACCOUNT_MESSAGE);
   run("UPDATE members SET last_portal_login = datetime('now') WHERE id = ?", [member.id]);
   const fresh = get('SELECT portal_password_temp FROM members WHERE id = ?', [member.id]);
   return {

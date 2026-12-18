@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { config, DEFAULT_TENANT_SLUG } from './config.js';
 import { get, run, tenantStorage } from './db.js';
 import { forbidden, unauthorized } from './errors.js';
-import { accountTimezone, enterAccountSpace, isPersonalSpace } from './personal.js';
+import { BLOCKED_ACCOUNT_MESSAGE, accountBlock, accountTimezone, enterAccountSpace, isPersonalSpace } from './personal.js';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 
@@ -250,6 +250,9 @@ export function requireMemberAuth(req, res, next) {
   req.memberSessionId = session.id;
   req.viaConnector = viaChatGpt;
   if (isPersonalSpace()) {
+    // Blocking signs every device out, so this only catches a request already
+    // in flight; it is checked anyway so a block never depends on that.
+    if (accountBlock(member.id)) return next(forbidden(BLOCKED_ACCOUNT_MESSAGE));
     // A personal account has no gym clock: "today" is the account's own.
     const store = tenantStorage.getStore();
     if (store && !store.timezone) store.timezone = accountTimezone(member.id) ?? undefined;

@@ -22,6 +22,7 @@ import { renderNavBadgesSection } from './navBadgesAdmin.js';
 import { renderReceptionistSection } from './receptionistAdmin.js';
 import { renderShopsSection } from './shopsAdmin.js';
 import { renderStoreAdminSection } from './storeAdmin.js';
+import { renderUsersSection } from './usersAdmin.js';
 
 /**
  * Operator console — the view for whoever runs the platform, listing every
@@ -1341,6 +1342,14 @@ const SECTIONS = [
     sub: 'Every account on this deployment — status, trials, members and what they collected.',
   },
   {
+    id: 'users',
+    group: 'Platform',
+    icon: 'users',
+    label: 'Users',
+    title: 'GymVym users',
+    sub: 'Everyone with a GymVym account of their own, apart from any gym. Find one, fix their details, reset access, block or delete.',
+  },
+  {
     id: 'domains',
     group: 'Platform',
     icon: 'globe',
@@ -1562,6 +1571,7 @@ export async function renderPlatformConsole({ context, rerender }) {
     await rerender();
   };
 
+  if (consoleSection === 'users') return consoleShell(rerender, renderUsersSection({ onExpired }));
   if (consoleSection === 'catalog') return consoleShell(rerender, renderCatalogSection({ onExpired }));
   if (consoleSection === 'foods') return consoleShell(rerender, renderFoodCatalogSection({ onExpired }));
   if (consoleSection === 'store') return consoleShell(rerender, renderStoreAdminSection({ onExpired }));
