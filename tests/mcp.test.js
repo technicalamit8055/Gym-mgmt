@@ -290,3 +290,104 @@ describe('GymVym for Claude and other AI apps: diet and store tools', () => {
     assert.deepEqual(holds.structuredContent.items, []);
   });
 });
+
+describe('GymVym for AI apps: body profile and logging from chat', () => {
+  let tokens;
+  let phone;
+  const tool = async (name, args = {}) => {
+    const res = await rpc(tokens.access_token, 'tools/call', { name, arguments: args });
+    assert.equal(res.status, 200);
+    return res.body.result;
+  };
+  const ok = (result) => {
+    assert.equal(result.isError, undefined, JSON.stringify(result));
+    return result.structuredContent;
+  };
+
+  before(async () => {
+    ({ tokens } = await connect({ clientName: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback' }));
+    phone = (await call('POST', '/api/portal/login', { identifier: memberCode, password: 'member-pass-123' })).body.token;
+    const saved = await call('PUT', '/api/portal/nutrition', {
+      height_cm: 175, birth_date: '1995-06-15', sex: 'male', goal: 'lose', goal_weight_kg: 72,
+    }, { token: phone });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  });
+
+  it('shares age, height, weight and goal, but not the date of birth', async () => {
+    ok(await tool('log_weight', { weight_kg: 80.5 }));
+    const body = ok(await tool('get_body_profile'));
+    assert.equal(body.height_cm, 175);
+    assert.equal(body.sex, 'male');
+    assert.equal(body.goal, 'lose');
+    assert.equal(body.goal_weight_kg, 72);
+    assert.ok(body.age >= 30, String(body.age));
+    assert.equal(body.latest_weight.weight_kg, 80.5);
+    assert.deepEqual(body.missing, []);
+    assert.ok(!JSON.stringify(body).includes('1995-06-15'));
+    const raw = await call('GET', '/api/portal/nutrition', undefined, { token: tokens.access_token });
+    assert.equal(raw.body.profile.birth_date, undefined);
+  });
+
+  it('logs a meal from the library and by hand, and can undo an entry', async () => {
+    const found = ok(await tool('search_foods', { query: 'banana' }));
+    assert.ok(found.foods.length, 'the library has a banana');
+    const banana = found.foods[0];
+    const meal = ok(await tool('log_food', {
+      meal_type: 'breakfast',
+      items: [
+        { food_id: banana.food_id, quantity: 1 },
+        { food_name: 'Protein bar', calories: 210, protein_g: 20, carbs_g: 22, fats_g: 7 },
+      ],
+    }));
+    assert.equal(meal.logged.length, 2);
+    assert.equal(meal.logged[0].calories, Math.round(banana.calories));
+    assert.equal(meal.day_totals.calories, meal.logged[0].calories + 210);
+    ok(await tool('delete_food_entry', { entry_id: meal.logged[1].entry_id }));
+    const day = ok(await tool('get_food_log'));
+    assert.equal(day.totals.calories, meal.logged[0].calories);
+    assert.equal(ok(await tool('log_water', { add_ml: 500 })).water_ml, 500);
+  });
+
+  it('reports which items landed when one item in a meal fails', async () => {
+    const res = await tool('log_food', { meal_type: 'snack', items: [{ food_name: 'Apple', calories: 80 }, { food_id: 999999 }] });
+    assert.equal(res.isError, true);
+    assert.match(res.content[0].text, /Item 2 was not logged.*Apple/);
+  });
+
+  it('logs a workout with PRs once, even if the AI app retries', async () => {
+    const args = {
+      workout_name: 'Chat push day',
+      duration_minutes: 45,
+      exercises: [{ exercise_name: 'Overhead Press', muscle_group: 'shoulders', sets: [{ weight_kg: 40, reps: 8 }, { weight_kg: 45, reps: 5 }] }],
+    };
+    const first = ok(await tool('log_workout', args));
+    assert.equal(first.summary.total_sets, 2);
+    assert.equal(first.new_personal_records[0].exercise_name, 'Overhead Press');
+    assert.ok(first.calories_burned > 0);
+    const again = ok(await tool('log_workout', args));
+    assert.equal(again.workout_id, first.workout_id);
+    assert.equal(again.already_logged, true);
+  });
+
+  it('undoes a mistyped chat workout and its PR, but never an app-tracked one', async () => {
+    const appLog = await call('POST', '/api/portal/workouts/logs', {
+      workout_name: 'App session', sets: [{ exercise_name: 'Deadlift', muscle_group: 'lower_back', weight_kg: 100, reps: 5 }],
+    }, { token: phone });
+    assert.equal(appLog.status, 201, JSON.stringify(appLog.body));
+    const typo = ok(await tool('log_workout', {
+      workout_name: 'Chat deadlifts',
+      date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+      exercises: [{ exercise_name: 'Deadlift', muscle_group: 'lower_back', sets: [{ weight_kg: 1000, reps: 5 }] }],
+    }));
+    let prs = ok(await tool('get_personal_records')).records;
+    assert.equal(prs.find((p) => p.exercise_name === 'Deadlift').max_weight_kg, 1000);
+
+    ok(await tool('delete_workout', { workout_id: typo.workout_id }));
+    prs = ok(await tool('get_personal_records')).records;
+    assert.equal(prs.find((p) => p.exercise_name === 'Deadlift').max_weight_kg, 100);
+
+    const refused = await tool('delete_workout', { workout_id: appLog.body.log.id });
+    assert.equal(refused.isError, true);
+    assert.match(refused.content[0].text, /Delete it in the GymVym app/);
+  });
+});

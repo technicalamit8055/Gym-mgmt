@@ -191,7 +191,7 @@ function signInPage(res, params, client, { error, values = {} } = {}) {
   const html = page(`Connect ${BRAND} to ${client.name}`, `
     <h1>Connect ${BRAND}</h1>
     <p><strong>${escapeHtml(client.name)}</strong> wants to use your ${BRAND} account to:</p>
-    <ul><li>read your workouts, personal records, diet plan and food log</li><li>create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
+    <ul><li>read your workouts, personal records, diet plan, food log, and body stats (age, height, weight, goal)</li><li>log food, water and workouts for you, and create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
     <p class="hint">It can't place orders, see your payments, phone or address, or change your password. You can disconnect it any time from Devices in the app.</p>
     ${error ? `<div class="err" role="alert">${escapeHtml(error)}</div>` : ''}
     <form method="post" action="/oauth/authorize">
@@ -590,6 +590,57 @@ const TOOLS = [
     run: (call, args) => call('GET', `/diets/summary${qs({ days: args.days, end: args.end })}`),
   },
   {
+    name: 'get_body_profile',
+    title: 'Body profile',
+    description: "The member's body stats and goal from their GymVym profile: age, sex, height, latest weight and weigh-in trend, goal (lose / maintain / gain), goal weight and weekly rate, activity level, training days and intensity, and the daily calorie and macro targets in use. Use it to personalise advice, check progress against goals, or judge whether intake fits their body.",
+    inputSchema: {
+      type: 'object',
+      properties: { weight_days: { type: 'integer', minimum: 7, maximum: 730, default: 90, description: 'How many days of weigh-ins to include.' } },
+    },
+    annotations: READ,
+    _meta: status('Reading your profile…', 'Read your profile'),
+    async run(call, args) {
+      const [state, weight] = await Promise.all([
+        call('GET', '/nutrition'),
+        call('GET', `/weight${qs({ days: args.weight_days ?? 90 })}`),
+      ]);
+      const p = state.profile ?? {};
+      return {
+        age: state.age ?? null,
+        sex: p.sex ?? null,
+        height_cm: p.height_cm ?? null,
+        latest_weight: state.latest_weight ?? weight.latest ?? null,
+        weigh_ins: weight.items,
+        goal: p.goal,
+        goal_weight_kg: p.goal_weight_kg ?? null,
+        goal_rate_kg_per_week: p.goal_rate_kg,
+        activity_level: p.activity_level,
+        training_days_per_week: p.training_days,
+        training_intensity: p.training_intensity,
+        daily_targets: state.effective?.targets ?? null,
+        targets_from: state.effective?.source ?? null,
+        trainer_diet_plan: state.trainer_plan ? state.trainer_plan.name : null,
+        missing: ['height_cm', 'sex'].filter((k) => p[k] == null).concat(state.age == null ? ['age'] : [], state.latest_weight ? [] : ['weight']),
+      };
+    },
+  },
+  {
+    name: 'log_weight',
+    title: 'Log weight',
+    description: 'Records a weigh-in in kg (one per day; logging again the same day replaces it). Only log a weight the member gave.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        weight_kg: { type: 'number', minimum: 25, maximum: 350 },
+        date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Defaults to today.' },
+      },
+      required: ['weight_kg'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: status('Logging weight…', 'Logged weight'),
+    run: (call, args) => call('POST', '/weight', { weight_kg: args.weight_kg, log_date: args.date }),
+  },
+  {
     name: 'get_diet_plan',
     title: 'Diet plan',
     description: "The diet plan the member's trainer assigned (its meals and foods, if any), and the daily calorie and macro targets the member is following and where they come from.",
@@ -690,6 +741,218 @@ const TOOLS = [
     _meta: status('Checking desk holds…', 'Checked desk holds'),
     run: (call) => call('GET', '/store/desk-holds'),
   },
+
+  /* Logging from chat. Every figure the member sees afterwards — macros of a
+   * library food, workout totals, calories burned, PRs — is worked out by the
+   * app's own endpoints, exactly as when they log in the app. */
+  {
+    name: 'search_foods',
+    title: 'Search foods',
+    description: "Searches the gym's food library (Indian home food, packaged foods and more). Each food gives its calories and macros per serving_unit, and its portions (e.g. 1 katori, 1 roti) with the key log_food takes. Use it before log_food so entries use the library's figures.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', minLength: 1, maxLength: 80, description: 'e.g. "dal", "paneer", "banana"' },
+        limit: { type: 'integer', minimum: 1, maximum: 20, default: 8 },
+      },
+      required: ['query'],
+    },
+    annotations: READ,
+    _meta: status('Searching foods…', 'Searched foods'),
+    async run(call, args) {
+      const data = await call('GET', `/diets/food-search${qs({ q: args.query, external: '0', limit: args.limit ?? 8 })}`);
+      return {
+        foods: (data.items ?? []).slice(0, args.limit ?? 8).map((f) => ({
+          food_id: f.id,
+          name: f.name,
+          serving_unit: f.serving_unit,
+          calories: f.calories,
+          protein_g: f.protein_g,
+          carbs_g: f.carbs_g,
+          fats_g: f.fats_g,
+          fiber_g: f.fiber_g,
+          portions: (f.portions ?? []).map((p) => ({ key: p.key, label: p.label, grams: p.grams })),
+        })),
+      };
+    },
+  },
+  {
+    name: 'log_food',
+    title: 'Log food',
+    description: "Adds what the member ate to their GymVym food log, one meal at a time. For each item, either give a food_id from search_foods (with a portion key and how many, or a quantity of its serving_unit) so the app works out the macros, or, for a food not in the library, give food_name and the total calories and macros for what was eaten. Only log what the member says they ate; confirm amounts if unclear. Returns the new entries (their ids can be undone with delete_food_entry) and the day's totals.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        meal_type: { type: 'string', enum: ['breakfast', 'lunch', 'dinner', 'snack', 'pre_workout', 'post_workout'] },
+        date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Day eaten (YYYY-MM-DD); defaults to today.' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 20,
+          items: {
+            type: 'object',
+            properties: {
+              food_id: { type: 'integer', minimum: 1 },
+              portion: { type: 'string', maxLength: 60, description: 'A portion key from search_foods, e.g. "1-katori".' },
+              amount: { type: 'number', minimum: 0.1, maximum: 100, description: 'How many of that portion, e.g. 1.5.' },
+              quantity: { type: 'number', minimum: 0.05, maximum: 100, description: 'Multiples of the food\'s serving_unit, when not using a portion.' },
+              food_name: { type: 'string', maxLength: 120, description: 'Only for a food not in the library.' },
+              serving_unit: { type: 'string', maxLength: 60 },
+              calories: { type: 'integer', minimum: 0, maximum: 20000 },
+              protein_g: { type: 'number', minimum: 0, maximum: 2000 },
+              carbs_g: { type: 'number', minimum: 0, maximum: 2000 },
+              fats_g: { type: 'number', minimum: 0, maximum: 2000 },
+              fiber_g: { type: 'number', minimum: 0, maximum: 500 },
+              sugar_g: { type: 'number', minimum: 0, maximum: 2000 },
+            },
+          },
+        },
+      },
+      required: ['meal_type', 'items'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    _meta: status('Logging food…', 'Logged food'),
+    async run(call, args) {
+      const items = Array.isArray(args.items) ? args.items : [];
+      const logged = [];
+      for (const [index, item] of items.entries()) {
+        try {
+          const entry = await call('POST', '/diets/entries', { ...item, meal_type: args.meal_type, log_date: args.date });
+          logged.push({
+            entry_id: entry.id,
+            food_name: entry.food_name,
+            portion: entry.portion_label ?? `${entry.quantity} × ${entry.serving_unit}`,
+            calories: entry.calories,
+            protein_g: entry.protein_g,
+            carbs_g: entry.carbs_g,
+            fats_g: entry.fats_g,
+          });
+        } catch (err) {
+          // Say what did land, so the model neither re-logs it nor leaves it.
+          const done = logged.length ? ` Items before it were logged: ${JSON.stringify(logged.map((e) => ({ entry_id: e.entry_id, food_name: e.food_name })))}.` : '';
+          throw new ToolError(`Item ${index + 1} was not logged: ${err.message}.${done}`);
+        }
+      }
+      const day = await call('GET', `/diets/daily${qs({ date: args.date })}`);
+      return { logged, date: day.log_date ?? args.date, day_totals: day.totals, calorie_budget: day.budget };
+    },
+  },
+  {
+    name: 'delete_food_entry',
+    title: 'Delete food entry',
+    description: 'Removes one entry from the food log, e.g. to undo a mistaken log_food. Get entry ids from log_food or get_food_log.',
+    inputSchema: { type: 'object', properties: { entry_id: { type: 'integer', minimum: 1 } }, required: ['entry_id'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    _meta: status('Removing entry…', 'Removed entry'),
+    run: (call, args) => call('DELETE', `/diets/entries/${Number(args.entry_id)}`),
+  },
+  {
+    name: 'log_water',
+    title: 'Log water',
+    description: "Adds water the member drank to the day's total, in ml (a glass is about 250 ml).",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        add_ml: { type: 'integer', minimum: 1, maximum: 5000 },
+        date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Defaults to today.' },
+      },
+      required: ['add_ml'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    _meta: status('Logging water…', 'Logged water'),
+    run: (call, args) => call('POST', '/diets/water', { add_ml: args.add_ml, log_date: args.date }),
+  },
+  {
+    name: 'log_workout',
+    title: 'Log workout',
+    description: "Saves a finished workout session to the member's GymVym history, as if they had tracked it in the app: totals, calories burned and new personal records are worked out by the app and returned. Use exact names from search_exercises. Weights in kg; a bodyweight set is weight_kg 0. For cardio or holds give duration_seconds (and distance_km) instead of reps. Only log what the member says they did, and ask for anything missing (sets, reps, weight). It can be undone with delete_workout.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workout_name: { type: 'string', minLength: 1, maxLength: 120, description: 'e.g. "Push day", "Morning run"' },
+        date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Day trained (YYYY-MM-DD), within the last 60 days; defaults to today.' },
+        duration_minutes: { type: 'integer', minimum: 0, maximum: 1440 },
+        notes: { type: 'string', maxLength: 1000 },
+        exercises: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 30,
+          items: {
+            type: 'object',
+            properties: {
+              exercise_name: { type: 'string', maxLength: 120 },
+              muscle_group: { type: 'string', enum: MUSCLE_GROUPS },
+              sets: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 30,
+                items: {
+                  type: 'object',
+                  properties: {
+                    weight_kg: { type: 'number', minimum: 0, maximum: 1000 },
+                    reps: { type: 'integer', minimum: 0, maximum: 1000 },
+                    set_type: { type: 'string', enum: ['normal', 'warmup', 'drop', 'failure'], default: 'normal' },
+                    rpe: { type: 'number', minimum: 1, maximum: 10 },
+                    duration_seconds: { type: 'integer', minimum: 0, maximum: 86400 },
+                    distance_km: { type: 'number', minimum: 0, maximum: 1000 },
+                  },
+                },
+              },
+            },
+            required: ['exercise_name', 'sets'],
+          },
+        },
+      },
+      required: ['workout_name', 'exercises'],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    _meta: status('Saving workout to GymVym…', 'Saved workout to GymVym'),
+    async run(call, args) {
+      const sets = (Array.isArray(args.exercises) ? args.exercises : []).flatMap((exercise) =>
+        (Array.isArray(exercise?.sets) ? exercise.sets : []).map((set, index) => ({
+          ...set,
+          exercise_name: exercise.exercise_name,
+          muscle_group: exercise.muscle_group,
+          set_number: index + 1,
+          completed: true,
+        })),
+      );
+      const today = new Date().toISOString().slice(0, 10);
+      // Noon UTC is the same calendar day at any gym from UTC−11 to UTC+11,
+      // which is the date the app files the session under.
+      const endedAt = args.date && args.date !== today ? `${args.date}T12:00:00Z` : undefined;
+      // The same request twice (an AI app retrying) is the same workout: the
+      // app answers a repeated client_id with the first save. "mcp-" marks it
+      // as logged from chat, which is what lets delete_workout undo it.
+      const clientId = `mcp-${sha256url(JSON.stringify([args, today])).slice(0, 40)}`;
+      const result = await call('POST', '/workouts/logs', {
+        workout_name: args.workout_name,
+        duration_seconds: Math.round((args.duration_minutes ?? 0) * 60),
+        notes: args.notes,
+        ended_at: endedAt,
+        client_id: clientId,
+        sets,
+      });
+      return {
+        workout_id: result.log.id,
+        log_date: result.log.log_date,
+        already_logged: Boolean(result.duplicate),
+        summary: result.summary,
+        calories_burned: result.log.calories_burned,
+        new_personal_records: result.prs,
+        rank_changes: result.ranks ?? null,
+      };
+    },
+  },
+  {
+    name: 'delete_workout',
+    title: 'Delete workout',
+    description: 'Deletes a workout that was logged from this chat with log_workout (e.g. it was logged twice or with a wrong weight), and takes back any personal record it set. Workouts tracked in the app cannot be deleted here.',
+    inputSchema: { type: 'object', properties: { workout_id: { type: 'integer', minimum: 1 } }, required: ['workout_id'] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    _meta: status('Deleting workout…', 'Deleted workout'),
+    run: (call, args) => call('DELETE', `/workouts/logs/${Number(args.workout_id)}`),
+  },
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -723,7 +986,7 @@ function memberApi(req, token, grant) {
 
 /* ── MCP over Streamable HTTP (stateless, JSON responses) ────────────── */
 
-const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
+const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. Call get_body_profile for the member's age, height, weight and goal before personal advice; if it lists missing fields, ask the member or suggest they fill in their profile in the app. log_food, log_water, log_weight and log_workout write to the member's real log: only log what the member says they ate or did, ask about missing amounts, sets, reps or weights instead of guessing, and use search_foods / search_exercises first so entries match the app's library. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
 
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

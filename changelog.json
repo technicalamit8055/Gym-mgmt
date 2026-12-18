@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "850a798f1ce4",
+      "date": "2026-12-18T23:13:38+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Let AI apps log food, water, weight and workouts, and read body stats"
+    },
+    {
       "key": "f4d6b5bb72ee",
       "date": "2026-12-18T22:49:24+05:30",
       "type": "improved",

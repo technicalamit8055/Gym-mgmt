@@ -186,7 +186,8 @@ export function signClaims(claims) {
  * make, and nothing else. It rides on a real member_sessions row, so the
  * member sees "Claude" or "ChatGPT" on their Devices screen and signing it
  * out there cuts it off — but a token lifted from an AI app still cannot
- * change a password, pay, place an order, or read the member's profile. The
+ * change a password, pay, place an order, or read the member's profile, and
+ * it can delete only the workouts it logged itself. The
  * store calls it may make drop the member's phone and address
  * (req.viaConnector, routes/portal.js).
  */
@@ -194,7 +195,12 @@ const MCP_ALLOWED = [
   ['GET', /^\/api\/portal\/workouts\/(current|routines|routines\/\d+|logs|logs\/\d+|prs|exercise-history|exercises)$/],
   ['POST', /^\/api\/portal\/workouts\/routines$/],
   ['PUT', /^\/api\/portal\/workouts\/routines\/\d+$/],
-  ['GET', /^\/api\/portal\/diets\/(summary|current|daily|meal-plans)$/],
+  ['GET', /^\/api\/portal\/diets\/(summary|current|daily|meal-plans|food-search)$/],
+  // Logging from chat. A workout it deletes must be one it logged
+  // (DELETE /workouts/logs/:id in routes/portal.js checks).
+  ['GET', /^\/api\/portal\/(nutrition|weight)$/],
+  ['POST', /^\/api\/portal\/(workouts\/logs|diets\/entries|diets\/water|weight)$/],
+  ['DELETE', /^\/api\/portal\/(workouts\/logs|diets\/entries)\/\d+$/],
   ['GET', /^\/api\/portal\/store(\/orders|\/desk-holds)?$/],
 ];
 const mcpMayCall = (req) => {

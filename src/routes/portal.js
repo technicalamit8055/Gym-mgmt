@@ -4,7 +4,7 @@ import { config, DEFAULT_TENANT_SLUG } from '../config.js';
 import { ATTENDANCE_SELECT, publicVisit } from '../checkin.js';
 import { checkInCelebration, consistencySummary, FREEZE_REASONS, freezeThisWeek, noteGoal, setWeeklyGoal, unfreezeThisWeek } from '../consistency.js';
 import { all, get, getBusinessType, run, tenantStorage, tx } from '../db.js';
-import { HttpError, badRequest, conflict, notFound, paymentRequired, tooManyRequests, unauthorized } from '../errors.js';
+import { HttpError, badRequest, conflict, forbidden, notFound, paymentRequired, tooManyRequests, unauthorized } from '../errors.js';
 import {
   COACH_SCREENS,
   MAX_QUESTION_LENGTH,
@@ -2109,6 +2109,29 @@ portalRoutes.put('/workouts/logs/:id', requireMemberAuth, requireModule('fitness
 
 portalRoutes.delete('/workouts/logs/:id', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   const log = ownWorkoutLog(req);
+  if (req.viaConnector) {
+    // An AI app (routes/mcp.js) may undo only a session it logged itself —
+    // its client_id starts "mcp-" — never the member's own history. What it
+    // logged may be a misheard "1000 kg", so unlike below, the records that
+    // session set are worked out again from what is left.
+    if (!String(log.client_id ?? '').startsWith('mcp-')) {
+      throw forbidden('Only workouts logged from this chat can be deleted here. Delete it in the GymVym app instead.');
+    }
+    tx(() => {
+      const owned = new Set(
+        all(
+          `SELECT p.exercise_name FROM exercise_prs p
+           JOIN workout_log_sets s ON s.id = p.log_set_id
+           WHERE p.member_id = ? AND s.log_id = ?`,
+          [req.member.id, log.id],
+        ).map((row) => row.exercise_name),
+      );
+      run('DELETE FROM workout_log_sets WHERE log_id = ?', [log.id]);
+      run('DELETE FROM workout_logs WHERE id = ?', [log.id]);
+      reconcileEditedRecords(req.member.id, log, [], owned);
+    });
+    return res.json({ ok: true });
+  }
   // The PR row survives on purpose: it records that the member once lifted it,
   // and deleting a mis-tapped session should not erase their best-ever bench.
   run('DELETE FROM workout_logs WHERE id = ?', [log.id]);
@@ -3259,7 +3282,10 @@ function checkBodyFields(body) {
 }
 
 portalRoutes.get('/nutrition', ...fitnessGate, (req, res) => {
-  res.json(nutritionState(req.member.id));
+  const state = nutritionState(req.member.id);
+  // An AI connector (routes/mcp.js) gets the age, not the date of birth.
+  if (req.viaConnector) state.profile = { ...state.profile, birth_date: undefined };
+  res.json(state);
 });
 
 portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
