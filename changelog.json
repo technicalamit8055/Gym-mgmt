@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "f4d6b5bb72ee",
+      "date": "2026-12-18T22:49:24+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Open the MCP connector to Claude, Gemini and other AI apps; add diet and store tools"
+    },
+    {
       "key": "cabba79ba040",
       "date": "2026-12-05T21:52:06+05:30",
       "type": "new",

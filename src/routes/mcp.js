@@ -7,19 +7,22 @@ import { MUSCLE_GROUPS } from '../muscles.js';
 import { countTenants, findTenantByGymCode, findTenantBySlug, isValidSlug, tenantDbPath } from '../tenants.js';
 
 /**
- * GymVym for ChatGPT (and any other MCP client): a remote MCP server at /mcp,
- * plus the OAuth 2.1 authorization server ChatGPT signs members in through.
+ * GymVym for AI apps — Claude, ChatGPT, Gemini and any other MCP client: a
+ * remote MCP server at /mcp, plus the OAuth 2.1 authorization server members
+ * sign in through. The member connects it once ("custom connector" in Claude,
+ * "connector" in ChatGPT, an MCP server URL elsewhere) and can then chat about
+ * their workouts, routines, diet and the gym's store.
  *
  * How the pieces fit:
  *
- * - ChatGPT finds the sign-in from /.well-known/oauth-protected-resource,
+ * - The AI app finds the sign-in from /.well-known/oauth-protected-resource,
  *   registers itself at /oauth/register (dynamic client registration), and
  *   sends the member to /oauth/authorize, where they type their gym code and
  *   the same member ID/phone + password as the app.
  * - That sign-in goes through the real POST /api/portal/login, so it gets the
  *   app's rate limiting and password rules, and leaves a member_sessions row
- *   named "ChatGPT" on the member's Devices screen. Signing that device out
- *   cuts ChatGPT off on its next call.
+ *   named after the AI app ("Claude", "ChatGPT") on the member's Devices
+ *   screen. Signing that device out cuts it off on its next call.
  * - Every tool forwards to the member API over loopback with a `scope: 'mcp'`
  *   token, which requireMemberAuth (auth.js) accepts for only the handful of
  *   calls the tools make. All the validation, gating (fitness add-on, module
@@ -33,10 +36,27 @@ export const mcpRoutes = Router();
 
 const BRAND = 'GymVym';
 const SCOPE = 'workouts';
-const ACCESS_TTL = 60 * 60; // an hour; ChatGPT refreshes on its own
+const ACCESS_TTL = 60 * 60; // an hour; AI apps refresh on their own
 const CODE_TTL = 5 * 60;
 const CLIENT_TTL = 10 * 365 * 24 * 60 * 60;
-const CONNECTOR_USER_AGENT = 'ChatGPT (GymVym connector)';
+// routes/portal.js describeDevice() recognises this to show the AI app's name.
+const CONNECTOR_USER_AGENT = 'GymVym AI connector';
+
+/** The name members know an AI app by, from the client_name it registered
+ * with ("Claude", "ChatGPT", "Gemini CLI MCP Client" → "Gemini"). It is shown
+ * on the sign-in page and the Devices screen. */
+function assistantName(clientName) {
+  const name = String(clientName ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim();
+  const known = [
+    [/claude|anthropic/i, 'Claude'],
+    [/chatgpt|openai/i, 'ChatGPT'],
+    [/gemini|google/i, 'Gemini'],
+    [/copilot/i, 'Copilot'],
+    [/perplexity/i, 'Perplexity'],
+    [/cursor/i, 'Cursor'],
+  ].find(([re]) => re.test(name));
+  return known ? known[1] : name.slice(0, 40) || 'AI assistant';
+}
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -116,7 +136,7 @@ mcpRoutes.post('/oauth/register', (req, res) => {
       error_description: 'redirect_uris must be https URLs (or http to localhost)',
     });
   }
-  const clientName = String(body.client_name ?? 'ChatGPT').slice(0, 80);
+  const clientName = assistantName(body.client_name);
   const issuedAt = now();
   const clientId = signClaims({ scope: 'mcp_client', name: clientName, redirect_uris: redirectUris, exp: issuedAt + CLIENT_TTL });
   return res.status(201).json({
@@ -171,8 +191,8 @@ function signInPage(res, params, client, { error, values = {} } = {}) {
   const html = page(`Connect ${BRAND} to ${client.name}`, `
     <h1>Connect ${BRAND}</h1>
     <p><strong>${escapeHtml(client.name)}</strong> wants to use your ${BRAND} account to:</p>
-    <ul><li>read your workouts, personal records and nutrition totals</li><li>create and edit your routines</li></ul>
-    <p class="hint">It can't see your payments or profile, or change your password. You can disconnect it any time from Devices in the app.</p>
+    <ul><li>read your workouts, personal records, diet plan and food log</li><li>create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
+    <p class="hint">It can't place orders, see your payments, phone or address, or change your password. You can disconnect it any time from Devices in the app.</p>
     ${error ? `<div class="err" role="alert">${escapeHtml(error)}</div>` : ''}
     <form method="post" action="/oauth/authorize">
       ${hidden}
@@ -192,17 +212,18 @@ function badAuthRequest(res, message) {
   return res.status(400).type('html').send(page('Cannot connect', `<h1>Cannot connect</h1><p>${escapeHtml(message)}</p>`));
 }
 
-/** Checks the request ChatGPT sent the member here with. Problems with the
+/** Checks the request the AI app sent the member here with. Problems with the
  * client or redirect are shown on the page — redirecting an unverified URI
  * would make this an open redirector. */
 function checkAuthRequest(params) {
   const client = readClient(params.client_id);
-  if (!client) return { error: 'This connection request is not valid. Start again from ChatGPT.' };
+  if (!client) return { error: 'This connection request is not valid. Start again from your AI app.' };
+  const from = assistantName(client.name);
   if (!client.redirect_uris.includes(params.redirect_uri)) {
-    return { error: 'This connection request has an unexpected return address. Start again from ChatGPT.' };
+    return { error: `This connection request has an unexpected return address. Start again from ${from}.` };
   }
   if (!params.code_challenge || params.code_challenge_method !== 'S256') {
-    return { error: 'This connection request is missing its security check (PKCE S256). Start again from ChatGPT.' };
+    return { error: `This connection request is missing its security check (PKCE S256). Start again from ${from}.` };
   }
   return { client };
 }
@@ -242,7 +263,13 @@ mcpRoutes.post('/oauth/authorize', express.urlencoded({ extended: false, limit: 
   try {
     const response = await fetch(`${internalOrigin(req)}${tenantPrefix(gym.slug)}/api/portal/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': CONNECTOR_USER_AGENT, 'X-Forwarded-For': req.ip },
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': CONNECTOR_USER_AGENT,
+        // Names the Devices-screen row after the AI app, e.g. "Claude".
+        'X-Device-Name': encodeURIComponent(assistantName(client.name)),
+        'X-Forwarded-For': req.ip,
+      },
       body: JSON.stringify({ identifier: values.identifier, password: String(req.body.password ?? '').slice(0, 200) }),
     });
     login = { status: response.status, body: await response.json().catch(() => ({})) };
@@ -562,6 +589,107 @@ const TOOLS = [
     _meta: status('Reading nutrition…', 'Read nutrition'),
     run: (call, args) => call('GET', `/diets/summary${qs({ days: args.days, end: args.end })}`),
   },
+  {
+    name: 'get_diet_plan',
+    title: 'Diet plan',
+    description: "The diet plan the member's trainer assigned (its meals and foods, if any), and the daily calorie and macro targets the member is following and where they come from.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: READ,
+    _meta: status('Reading your diet plan…', 'Read your diet plan'),
+    run: (call) => call('GET', '/diets/current'),
+  },
+  {
+    name: 'get_food_log',
+    title: 'Food log',
+    description: 'Everything the member logged eating on one day, split by meal, with calories, macros, water and the day totals. Use get_nutrition_summary for trends across days.',
+    inputSchema: {
+      type: 'object',
+      properties: { date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The day (YYYY-MM-DD); defaults to today.' } },
+    },
+    annotations: READ,
+    _meta: status('Reading your food log…', 'Read your food log'),
+    run: (call, args) => call('GET', `/diets/daily${qs({ date: args.date })}`),
+  },
+  {
+    name: 'list_meal_plans',
+    title: 'Saved meal plans',
+    description: 'Meal plans the member saved in the app to log again, with their meals and foods.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: READ,
+    _meta: status('Reading meal plans…', 'Read meal plans'),
+    run: (call) => call('GET', '/diets/meal-plans'),
+  },
+  {
+    name: 'browse_store',
+    title: 'Browse the store',
+    description: "Products in the member's gym store (supplements, gear and the like): price and MRP in ₹, flavours and sizes with stock, nutrition facts, plus current offers and delivery or desk-pickup times. Filter by a search query or category. Use it to answer questions about what's for sale, compare products, or suggest something that fits the member's goals. It cannot place orders: send the member to the Store tab in the app to buy.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', maxLength: 60, description: 'Words to match in the product name, brand, category or description, e.g. "whey", "creatine".' },
+        category: { type: 'string', maxLength: 40, description: 'A category from an earlier browse_store result, e.g. "protein".' },
+        limit: { type: 'integer', minimum: 1, maximum: 60, default: 25 },
+      },
+    },
+    annotations: READ,
+    _meta: status('Browsing the store…', 'Browsed the store'),
+    async run(call, args) {
+      const store = await call('GET', '/store');
+      if (store.status !== 'live') {
+        return { store_open: false, message: "The gym's store isn't open yet." };
+      }
+      const words = String(args.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const matches = store.products.filter((p) => {
+        if (args.category && p.category !== String(args.category).toLowerCase()) return false;
+        const text = [p.title, p.brand, p.category, p.description, ...(p.flavors ?? [])].join(' ').toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+      return {
+        store_open: true,
+        categories: [...new Set(store.products.map((p) => p.category))],
+        total_matches: matches.length,
+        products: matches.slice(0, args.limit ?? 25).map((p) => ({
+          id: p.id,
+          title: p.title,
+          brand: p.brand,
+          category: p.category,
+          description: p.description ? String(p.description).slice(0, 400) : null,
+          price: p.from_price,
+          mrp: p.mrp,
+          featured: Boolean(p.featured),
+          nutrition_facts: p.nutrition_facts,
+          badges: (p.badges ?? []).map((b) => b.name ?? b).filter(Boolean),
+          variants: (p.variants ?? []).map((v) => ({
+            label: v.label,
+            price: v.effective_price,
+            mrp: v.effective_mrp,
+            in_stock: Boolean(v.in_stock),
+          })),
+        })),
+        offers: (store.banners ?? []).map((b) => ({ title: b.title, subtitle: b.subtitle })),
+        delivery: store.delivery,
+        currency: 'INR',
+      };
+    },
+  },
+  {
+    name: 'get_store_orders',
+    title: 'Store orders',
+    description: "The member's store orders, newest first: what they bought, totals in ₹, payment and delivery status, and tracking.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: READ,
+    _meta: status('Reading your orders…', 'Read your orders'),
+    run: (call) => call('GET', '/store/orders'),
+  },
+  {
+    name: 'get_desk_holds',
+    title: 'Desk holds',
+    description: 'Products the member asked the front desk to keep aside for them, and until when.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: READ,
+    _meta: status('Checking desk holds…', 'Checked desk holds'),
+    run: (call) => call('GET', '/store/desk-holds'),
+  },
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -595,7 +723,7 @@ function memberApi(req, token, grant) {
 
 /* ── MCP over Streamable HTTP (stateless, JSON responses) ────────────── */
 
-const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records and nutrition, and save routines straight into their ${BRAND} account. Weights are in kg. Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine.`;
+const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
 
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

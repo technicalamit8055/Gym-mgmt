@@ -11,6 +11,8 @@ process.env.DB_FILE = path.join(tmpDir, 'default.db');
 process.env.PLATFORM_DB_FILE = path.join(tmpDir, 'platform.db');
 process.env.TENANTS_DIR = path.join(tmpDir, 'tenants');
 process.env.AUTH_SECRET = 'test-secret';
+process.env.PLATFORM_ADMIN_EMAIL = 'ops@mcpgym.test';
+process.env.PLATFORM_ADMIN_PASSWORD = 'operator-pass-123';
 
 const { createApp } = await import('../src/app.js');
 const { closeDb } = await import('../src/db.js');
@@ -55,8 +57,9 @@ const rpc = async (token, method, params) => {
 };
 
 /** The whole ChatGPT connect flow: register, sign in on our page, swap the code. */
-async function connect({ password = 'member-pass-123', code = gymCode } = {}) {
-  const reg = await call('POST', '/oauth/register', { client_name: 'ChatGPT', redirect_uris: [REDIRECT] }, { tenant: null });
+async function connect({ password = 'member-pass-123', code = gymCode, clientName = 'ChatGPT', redirect = REDIRECT } = {}) {
+  const REDIRECT = redirect;
+  const reg = await call('POST', '/oauth/register', { client_name: clientName, redirect_uris: [REDIRECT] }, { tenant: null });
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   const auth = {
@@ -207,5 +210,83 @@ describe('GymVym for ChatGPT (MCP)', () => {
     assert.equal((await rpc(fresh.access_token, 'ping')).status, 401);
     const denied = await form('/oauth/token', { grant_type: 'refresh_token', refresh_token: fresh.refresh_token });
     assert.equal(denied.status, 400);
+  });
+});
+
+describe('GymVym for Claude and other AI apps: diet and store tools', () => {
+  let tokens;
+  const tool = async (name, args = {}) => {
+    const res = await rpc(tokens.access_token, 'tools/call', { name, arguments: args });
+    assert.equal(res.status, 200);
+    return res.body.result;
+  };
+
+  before(async () => {
+    const ops = (await call('POST', '/api/platform/admin/login', { email: 'ops@mcpgym.test', password: 'operator-pass-123' }, { tenant: null })).body.token;
+    const opsCall = (method, urlPath, body) => call(method, `/api/platform/admin${urlPath}`, body, { token: ops, tenant: null });
+    const product = await opsCall('POST', '/store/products', {
+      title: 'Gold Standard Whey',
+      brand: 'Optimum Nutrition',
+      category: 'protein',
+      mrp: 3500,
+      price: 2999,
+      nutrition_facts: { serving_size: '1 scoop (30g)', protein_g: 24, calories: 120 },
+      variants: [{ flavor: 'Chocolate', weight: '1 kg' }, { flavor: 'Vanilla', weight: '1 kg', in_stock: false }],
+    });
+    assert.equal(product.status, 201, JSON.stringify(product.body));
+    await opsCall('POST', '/store/products', { title: 'Micronised Creatine', brand: 'MuscleBlaze', category: 'creatine', mrp: 900, price: 749 });
+    assert.equal((await opsCall('PUT', '/monetization', { store_status: 'live' })).status, 200);
+    ({ tokens } = await connect({ clientName: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback' }));
+  });
+
+  it('names the Devices-screen row after the AI app and lists the new tools', async () => {
+    const phone = (await call('POST', '/api/portal/login', { identifier: memberCode, password: 'member-pass-123' })).body.token;
+    const sessions = (await call('GET', '/api/portal/sessions', undefined, { token: phone })).body.sessions;
+    assert.ok(sessions.some((s) => s.device === 'Claude'), JSON.stringify(sessions));
+    const list = await rpc(tokens.access_token, 'tools/list');
+    const names = list.body.result.tools.map((t) => t.name);
+    for (const name of ['browse_store', 'get_store_orders', 'get_desk_holds', 'get_diet_plan', 'get_food_log', 'list_meal_plans']) {
+      assert.ok(names.includes(name), name);
+    }
+  });
+
+  it('browses the store with prices, variants and nutrition, and filters by query', async () => {
+    const all = await tool('browse_store');
+    assert.equal(all.isError, undefined, JSON.stringify(all));
+    assert.equal(all.structuredContent.store_open, true);
+    assert.equal(all.structuredContent.products.length, 2);
+    const whey = await tool('browse_store', { query: 'whey' });
+    const [item] = whey.structuredContent.products;
+    assert.equal(whey.structuredContent.total_matches, 1);
+    assert.equal(item.price, 2999);
+    assert.equal(item.nutrition_facts.protein_g, 24);
+    assert.deepEqual(item.variants.map((v) => v.in_stock), [true, false]);
+    assert.equal(item.image_url, undefined);
+    const creatine = await tool('browse_store', { category: 'creatine' });
+    assert.equal(creatine.structuredContent.products[0].brand, 'MuscleBlaze');
+  });
+
+  it('keeps phone and address out of what the AI app can read', async () => {
+    const store = await call('GET', '/api/portal/store', undefined, { token: tokens.access_token });
+    assert.equal(store.status, 200);
+    assert.equal(store.body.shipping, null);
+    const orders = await tool('get_store_orders');
+    assert.equal(orders.isError, undefined, JSON.stringify(orders));
+    assert.deepEqual(orders.structuredContent.items, []);
+    // Buying stays in the app.
+    assert.equal((await call('POST', '/api/portal/store/checkout', { items: [] }, { token: tokens.access_token })).status, 401);
+    assert.equal((await call('POST', '/api/portal/store/desk-holds', { product_id: 1 }, { token: tokens.access_token })).status, 401);
+  });
+
+  it('reads the diet plan, a day of food and saved meal plans', async () => {
+    const plan = await tool('get_diet_plan');
+    assert.equal(plan.isError, undefined, JSON.stringify(plan));
+    assert.ok(plan.structuredContent.targets);
+    const day = await tool('get_food_log', { date: '2026-01-05' });
+    assert.equal(day.isError, undefined, JSON.stringify(day));
+    const plans = await tool('list_meal_plans');
+    assert.deepEqual(plans.structuredContent.items, []);
+    const holds = await tool('get_desk_holds');
+    assert.deepEqual(holds.structuredContent.items, []);
   });
 });

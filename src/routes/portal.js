@@ -770,9 +770,12 @@ portalRoutes.put('/state/:key', requireMemberAuth, (req, res) => {
  * recognise their own phone, which is all the Devices screen needs. Order
  * matters: Edge and Samsung Internet also say "Chrome", and Chrome "Safari". */
 function describeDevice(ua = '', deviceName = null) {
-  // The ChatGPT connector's sign-in (routes/mcp.js) — named plainly, since
-  // signing it out here is how a member disconnects ChatGPT.
-  if (/^ChatGPT \(GymVym connector\)/.test(ua ?? '')) return { device: 'ChatGPT', mobile: false };
+  // An AI connector's sign-in (routes/mcp.js) — named after the AI app
+  // ("Claude", "ChatGPT"), since signing it out here is how a member
+  // disconnects it. Rows from before connectors sent a name were ChatGPT's.
+  if (/^(ChatGPT \(GymVym connector\)|GymVym AI connector)/.test(ua ?? '')) {
+    return { device: deviceName || 'ChatGPT', mobile: false };
+  }
   const browser =
     [
       [/EdgA?\/|Edg\//, 'Edge'],
@@ -1297,9 +1300,10 @@ portalRoutes.get('/store', requireMemberAuth, (req, res) => {
   const front = storefront(req.tenant.slug);
   res.json({
     ...front,
-    // The delivery form starts from what the gym already has on file.
+    // The delivery form starts from what the gym already has on file. An AI
+    // connector browses the shelf only, so it never sees phone or address.
     shipping:
-      front.status === 'live'
+      front.status === 'live' && !req.viaConnector
         ? get("SELECT first_name || COALESCE(' ' || last_name, '') AS name, phone, address FROM members WHERE id = ?", [req.member.id])
         : null,
   });
@@ -1326,8 +1330,22 @@ portalRoutes.post('/store/verify', requireMemberAuth, (req, res) => {
   res.json({ order: storeOrder(order.id) });
 });
 
+/** What an AI connector is told about an order: what was bought and where
+ * it is, not where it ships to or the payment and commission ids. */
+const CONNECTOR_ORDER_KEYS = new Set([
+  'order_code', 'created_at', 'paid_at', 'updated_at', 'subtotal', 'mrp_total', 'total_amount', 'payment_status',
+  'fulfillment_method', 'fulfillment_status', 'courier_name', 'tracking_id', 'tracking_url', 'items',
+]);
+const connectorOrder = (order) => ({
+  ...Object.fromEntries(Object.entries(order).filter(([key]) => CONNECTOR_ORDER_KEYS.has(key))),
+  items: (order.items ?? []).map(({ title, brand, variant_label, quantity, unit_price, unit_mrp, line_total }) => ({
+    title, brand, variant_label, quantity, unit_price, unit_mrp, line_total,
+  })),
+});
+
 portalRoutes.get('/store/orders', requireMemberAuth, (req, res) => {
-  res.json({ items: listMemberOrders(req.tenant.slug, req.member.id, purchaseAccountId(req)) });
+  const items = listMemberOrders(req.tenant.slug, req.member.id, purchaseAccountId(req));
+  res.json({ items: req.viaConnector ? items.map(connectorOrder) : items });
 });
 
 /* ── "Keep one for me at the desk" ────────────────────────────────────── */

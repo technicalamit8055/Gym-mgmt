@@ -181,18 +181,21 @@ export function signClaims(claims) {
 }
 
 /**
- * What a ChatGPT connector token (`scope: 'mcp'`, src/routes/mcp.js) may do
- * in the member API: exactly the calls its tools make, and nothing else. It
- * rides on a real member_sessions row, so the member sees "ChatGPT" on their
- * Devices screen and signing it out there cuts ChatGPT off — but a token
- * lifted from ChatGPT still cannot change a password, pay, or read the
- * member's profile.
+ * What an AI connector token (`scope: 'mcp'`, src/routes/mcp.js — ChatGPT,
+ * Claude, Gemini…) may do in the member API: exactly the calls its tools
+ * make, and nothing else. It rides on a real member_sessions row, so the
+ * member sees "Claude" or "ChatGPT" on their Devices screen and signing it
+ * out there cuts it off — but a token lifted from an AI app still cannot
+ * change a password, pay, place an order, or read the member's profile. The
+ * store calls it may make drop the member's phone and address
+ * (req.viaConnector, routes/portal.js).
  */
 const MCP_ALLOWED = [
   ['GET', /^\/api\/portal\/workouts\/(current|routines|routines\/\d+|logs|logs\/\d+|prs|exercise-history|exercises)$/],
   ['POST', /^\/api\/portal\/workouts\/routines$/],
   ['PUT', /^\/api\/portal\/workouts\/routines\/\d+$/],
-  ['GET', /^\/api\/portal\/diets\/summary$/],
+  ['GET', /^\/api\/portal\/diets\/(summary|current|daily|meal-plans)$/],
+  ['GET', /^\/api\/portal\/store(\/orders|\/desk-holds)?$/],
 ];
 const mcpMayCall = (req) => {
   const path = `${req.baseUrl}${req.path}`.replace(/\/+$/, '');
@@ -236,6 +239,7 @@ export function requireMemberAuth(req, res, next) {
 
   req.member = member;
   req.memberSessionId = session.id;
+  req.viaConnector = viaChatGpt;
   if (isPersonalSpace()) {
     // A personal account has no gym clock: "today" is the account's own.
     const store = tenantStorage.getStore();
