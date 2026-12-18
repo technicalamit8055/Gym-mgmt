@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "9fa063096c25",
+      "date": "2026-12-19T00:14:52+05:30",
+      "type": "new",
+      "products": [
+        "gym"
+      ],
+      "title": "Let AI apps suggest and set calorie and protein targets from chat"
+    },
+    {
       "key": "41ec961210e2",
       "date": "2026-12-19T00:00:01+05:30",
       "type": "new",

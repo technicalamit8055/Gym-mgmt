@@ -3297,11 +3297,6 @@ portalRoutes.put('/nutrition', ...fitnessGate, (req, res) => {
     ...BODY_FIELDS,
   });
   checkBodyFields(body);
-  // An AI connector updates body stats from chat; the targets those work out
-  // to, and switching to the member's own, stay with the member in the app.
-  if (req.viaConnector && ['use_own_targets', ...Object.keys(TARGET_FIELDS)].some((key) => key in body)) {
-    throw forbidden('Calorie and macro targets can only be changed in the GymVym app');
-  }
 
   const memberId = req.member.id;
   const { weight_kg: weightKg, ...columns } = body;

@@ -191,7 +191,7 @@ function signInPage(res, params, client, { error, values = {} } = {}) {
   const html = page(`Connect ${BRAND} to ${client.name}`, `
     <h1>Connect ${BRAND}</h1>
     <p><strong>${escapeHtml(client.name)}</strong> wants to use your ${BRAND} account to:</p>
-    <ul><li>read your workouts, personal records, diet plan, food log, and body stats (age, height, weight, goal)</li><li>log food, water, weight and workouts for you, update your body stats, and create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
+    <ul><li>read your workouts, personal records, diet plan, food log, and body stats (age, height, weight, goal)</li><li>log food, water, weight and workouts for you, update your body stats and calorie and protein targets, and create and edit your routines</li><li>browse your gym's store and your past orders</li></ul>
     <p class="hint">It can't place orders, see your payments, phone or address, or change your password. You can disconnect it any time from Devices in the app.</p>
     ${error ? `<div class="err" role="alert">${escapeHtml(error)}</div>` : ''}
     <form method="post" action="/oauth/authorize">
@@ -633,7 +633,7 @@ const TOOLS = [
   {
     name: 'update_body_profile',
     title: 'Update body profile',
-    description: "Saves body stats the member tells you to their GymVym profile: height, age (or exact date of birth), sex, goal, goal weight and weekly rate, activity level outside the gym, and training days and intensity. Send only the fields the member gave. The app then works out their daily calorie and macro targets from them, which are returned. For weight use log_weight. Targets themselves can only be changed in the app.",
+    description: "Saves body stats the member tells you to their GymVym profile: height, age (or exact date of birth), sex, goal, goal weight and weekly rate, activity level outside the gym, and training days and intensity. Send only the fields the member gave. For weight use log_weight. Saving stats does not change the daily targets: use suggest_targets to work targets out from them, and set_nutrition_targets to save targets.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -698,6 +698,93 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: status('Logging weight…', 'Logged weight'),
     run: (call, args) => call('POST', '/weight', { weight_kg: args.weight_kg, log_date: args.date }),
+  },
+  {
+    name: 'suggest_targets',
+    title: 'Suggest targets',
+    description: "Works out daily calorie, protein, carbs and fats targets with the app's own calculator from the member's saved body stats and goal (BMR, maintenance calories, weeks to goal weight). Nothing is saved: show the member, and call set_nutrition_targets if they want them. If stats are missing it says which; ask the member and save them with update_body_profile or log_weight first.",
+    inputSchema: { type: 'object', properties: {} },
+    annotations: READ,
+    _meta: status('Working out your targets…', 'Worked out your targets'),
+    async run(call) {
+      const r = await call('POST', '/nutrition/suggest', {});
+      return {
+        suggested_targets: r.targets ?? null,
+        bmr: r.bmr,
+        maintenance_calories: r.maintenance,
+        weeks_to_goal: r.weeks_to_goal,
+        based_on: r.input ? { ...r.input } : null,
+        ...Object.fromEntries(Object.entries(r).filter(([k]) => !['targets', 'bmr', 'maintenance', 'weeks_to_goal', 'input'].includes(k))),
+      };
+    },
+  },
+  {
+    name: 'set_nutrition_targets',
+    title: 'Set nutrition targets',
+    description: "Saves the member's own daily targets: calories and/or protein, and optionally carbs, fats, fibre and water. Fields not given keep their current value; if only calories or protein change, carbs and fats are rescaled to fill the rest of the calories in their current split (the result says so). If the member's trainer assigned a diet plan, the first call explains it and asks for override_trainer_plan: true — only send that once the member confirms they want their own targets instead of the trainer's. Only set targets the member asked for or agreed to.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target_calories: { type: 'integer', minimum: 800, maximum: 10000 },
+        target_protein_g: { type: 'integer', minimum: 0, maximum: 1000 },
+        target_carbs_g: { type: 'integer', minimum: 0, maximum: 2000 },
+        target_fats_g: { type: 'integer', minimum: 0, maximum: 1000 },
+        target_fiber_g: { type: 'integer', minimum: 0, maximum: 200 },
+        target_water_ml: { type: 'integer', minimum: 0, maximum: 15000 },
+        override_trainer_plan: { type: 'boolean', default: false },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    _meta: status('Saving your targets…', 'Saved your targets'),
+    async run(call, args) {
+      const given = (k) => Number.isFinite(args[k]);
+      const keys = ['target_calories', 'target_protein_g', 'target_carbs_g', 'target_fats_g', 'target_fiber_g', 'target_water_ml'];
+      if (!keys.some(given)) throw new ToolError('Give at least one target to set, e.g. target_calories or target_protein_g.');
+
+      const state = await call('GET', '/nutrition');
+      const plan = state.trainer_plan;
+      if (plan && !state.profile?.use_own_targets && !args.override_trainer_plan) {
+        throw new ToolError(
+          `The member's trainer assigned the diet plan "${plan.name}" (${plan.target_calories} kcal, ${plan.target_protein_g} g protein a day), which their targets follow now. ` +
+            'Saving their own targets replaces those in the app (they can switch back in the app). Ask the member to confirm, then call again with override_trainer_plan: true.',
+        );
+      }
+
+      const current = state.effective?.targets ?? {};
+      const next = Object.fromEntries(keys.map((k) => [k, given(k) ? Math.round(args[k]) : current[k] ?? null]));
+      // Moving calories or protein without saying how the rest splits: carbs
+      // and fats fill what is left, in the split they had, so the day still
+      // adds up.
+      let rebalanced = false;
+      const macrosMoved = (given('target_calories') && args.target_calories !== current.target_calories)
+        || (given('target_protein_g') && args.target_protein_g !== current.target_protein_g);
+      if (macrosMoved && !(given('target_carbs_g') && given('target_fats_g'))) {
+        const left = Math.max(0, next.target_calories - next.target_protein_g * 4);
+        if (given('target_carbs_g')) {
+          next.target_fats_g = Math.max(0, Math.round((left - next.target_carbs_g * 4) / 9));
+        } else if (given('target_fats_g')) {
+          next.target_carbs_g = Math.max(0, Math.round((left - next.target_fats_g * 9) / 4));
+        } else {
+          const carbKcal = (current.target_carbs_g ?? 0) * 4;
+          const fatKcal = (current.target_fats_g ?? 0) * 9;
+          const carbShare = carbKcal + fatKcal > 0 ? carbKcal / (carbKcal + fatKcal) : 0.55;
+          next.target_carbs_g = Math.round((left * carbShare) / 4);
+          next.target_fats_g = Math.round((left * (1 - carbShare)) / 9);
+        }
+        rebalanced = true;
+      }
+      // Fibre left alone follows calories, as it does in the app.
+      if (!given('target_fiber_g')) delete next.target_fiber_g;
+      for (const k of Object.keys(next)) if (next[k] === null) delete next[k];
+
+      const saved = await call('PUT', '/nutrition', { ...next, use_own_targets: true });
+      return {
+        daily_targets: saved.effective?.targets ?? null,
+        targets_from: saved.effective?.source ?? null,
+        ...(rebalanced ? { note: 'Carbs and fats were adjusted to fill the remaining calories.' } : {}),
+        ...(plan ? { replaced_trainer_plan: plan.name } : {}),
+      };
+    },
   },
   {
     name: 'get_diet_plan',
@@ -1045,7 +1132,7 @@ function memberApi(req, token, grant) {
 
 /* ── MCP over Streamable HTTP (stateless, JSON responses) ────────────── */
 
-const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. Call get_body_profile for the member's age, height, weight and goal before personal advice; if it lists missing fields, ask the member and save their answers with update_body_profile (weight with log_weight). log_food, log_water, log_weight and log_workout write to the member's real log: only log what the member says they ate or did, ask about missing amounts, sets, reps or weights instead of guessing, and use search_foods / search_exercises first so entries match the app's library. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
+const INSTRUCTIONS = `${BRAND} is the member app of the user's gym. These tools read the signed-in member's own workout log, personal records, diet plan, food log and nutrition, browse the gym's store and their store orders, and save routines straight into their ${BRAND} account. Weights are in kg; prices are in Indian rupees (₹). Before create_routine, use search_exercises to match exercise names to the gym's library. Only call create_routine or update_routine when the user asked to save or change a routine. Call get_body_profile for the member's age, height, weight and goal before personal advice; if it lists missing fields, ask the member and save their answers with update_body_profile (weight with log_weight). To change daily calorie or protein targets, suggest_targets works them out and set_nutrition_targets saves them — only once the member agrees. log_food, log_water, log_weight and log_workout write to the member's real log: only log what the member says they ate or did, ask about missing amounts, sets, reps or weights instead of guessing, and use search_foods / search_exercises first so entries match the app's library. The store tools cannot buy anything: point the user to the Store tab in the ${BRAND} app to order.`;
 
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });

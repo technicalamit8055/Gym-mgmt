@@ -394,6 +394,7 @@ describe('GymVym for AI apps: body profile and logging from chat', () => {
 
 describe('GymVym for AI apps: saving body stats from chat', () => {
   let tokens;
+  let memberId;
   const tool = async (name, args = {}) => {
     const res = await rpc(tokens.access_token, 'tools/call', { name, arguments: args });
     assert.equal(res.status, 200);
@@ -407,6 +408,7 @@ describe('GymVym for AI apps: saving body stats from chat', () => {
   before(async () => {
     // A member with nothing in their profile yet.
     const member = await call('POST', '/api/members', { first_name: 'Neha', phone: '9876500001' }, { token: staffToken });
+    memberId = member.body.id;
     const plans = (await call('GET', '/api/plans', undefined, { token: staffToken })).body.items;
     await call('POST', '/api/subscriptions', { member_id: member.body.id, plan_id: plans[0].id }, { token: staffToken });
     await call('POST', '/api/fitness-addons/subscribe', { member_id: member.body.id, months: 1, method: 'cash' }, { token: staffToken });
@@ -441,10 +443,54 @@ describe('GymVym for AI apps: saving body stats from chat', () => {
     assert.equal(raw.body.profile.birth_date, undefined);
   });
 
-  it('keeps calorie targets in the app', async () => {
-    const res = await call('PUT', '/api/portal/nutrition', { target_calories: 1200 }, { token: tokens.access_token });
-    assert.equal(res.status, 403);
-    assert.match(res.body.error, /only be changed in the GymVym app/);
+  it('refuses an impossible age', async () => {
     assert.equal((await tool('update_body_profile', { age: 7 })).isError, true);
+  });
+
+  it('suggests targets from the saved stats, saving nothing', async () => {
+    const missing = await tool('suggest_targets');
+    assert.equal(missing.isError, true, 'no weigh-in yet');
+    assert.match(missing.content[0].text, /weight_kg/);
+    ok(await tool('log_weight', { weight_kg: 68 }));
+    const s = ok(await tool('suggest_targets'));
+    assert.ok(s.suggested_targets.target_calories > 800);
+    assert.ok(s.maintenance_calories > s.bmr);
+    assert.equal(ok(await tool('get_body_profile')).targets_from, 'default');
+  });
+
+  it('sets calories and protein, rebalancing carbs and fats to fit', async () => {
+    const set = ok(await tool('set_nutrition_targets', { target_calories: 1800, target_protein_g: 120 }));
+    const t = set.daily_targets;
+    assert.equal(set.targets_from, 'own');
+    assert.equal(t.target_calories, 1800);
+    assert.equal(t.target_protein_g, 120);
+    assert.match(set.note, /adjusted/);
+    const kcal = t.target_protein_g * 4 + t.target_carbs_g * 4 + t.target_fats_g * 9;
+    assert.ok(Math.abs(kcal - 1800) <= 10, String(kcal));
+
+    // Protein alone: calories stay, the rest makes room.
+    const more = ok(await tool('set_nutrition_targets', { target_protein_g: 140 }));
+    assert.equal(more.daily_targets.target_calories, 1800);
+    assert.equal(more.daily_targets.target_protein_g, 140);
+    assert.ok(more.daily_targets.target_carbs_g < t.target_carbs_g);
+  });
+
+  it("asks before replacing the trainer's diet plan", async () => {
+    // Back to following whatever the trainer sets, then the trainer assigns.
+    await call('PUT', '/api/portal/nutrition', { use_own_targets: false }, { token: tokens.access_token });
+    const template = (await call('GET', '/api/diets/templates', undefined, { token: staffToken })).body.items[0];
+    const assigned = await call('POST', '/api/diets/assign', { member_id: memberId, plan_id: template.id }, { token: staffToken });
+    assert.equal(assigned.status, 201, JSON.stringify(assigned.body));
+    assert.equal(ok(await tool('get_body_profile')).targets_from, 'trainer');
+
+    const asked = await tool('set_nutrition_targets', { target_protein_g: 150 });
+    assert.equal(asked.isError, true);
+    assert.match(asked.content[0].text, /trainer assigned.*override_trainer_plan/s);
+    assert.equal(ok(await tool('get_body_profile')).targets_from, 'trainer');
+
+    const confirmed = ok(await tool('set_nutrition_targets', { target_protein_g: 150, override_trainer_plan: true }));
+    assert.equal(confirmed.targets_from, 'own');
+    assert.equal(confirmed.daily_targets.target_protein_g, 150);
+    assert.ok(confirmed.replaced_trainer_plan);
   });
 });
