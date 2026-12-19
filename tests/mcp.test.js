@@ -494,3 +494,32 @@ describe('GymVym for AI apps: saving body stats from chat', () => {
     assert.ok(confirmed.replaced_trainer_plan);
   });
 });
+
+describe('GymVym for AI apps: Health Connect data stays out', () => {
+  it('leaves watch data out of the food log and nutrition summary, but not in the app', async () => {
+    const { tokens } = await connect({ clientName: 'Claude', redirect: 'https://claude.ai/api/mcp/auth_callback' });
+    const phone = (await call('POST', '/api/portal/login', { identifier: memberCode, password: 'member-pass-123' })).body.token;
+    const today = new Date().toISOString().slice(0, 10);
+    assert.equal((await call('POST', '/api/portal/wearables/health_connect/connect', undefined, { token: phone })).status, 201);
+    const sync = await call('POST', '/api/portal/wearables/health_connect/sync', {
+      days: [{ date: today, steps: 23456, active_calories: 3000, distance_m: 15000, active_minutes: 200 }],
+    }, { token: phone });
+    assert.equal(sync.status, 200, JSON.stringify(sync.body));
+
+    // The app itself still counts the watch.
+    const inApp = (await call('GET', `/api/portal/diets/daily?date=${today}`, undefined, { token: phone })).body;
+    assert.ok(inApp.exercise.wearable.extra > 0);
+
+    const tool = async (name, args) =>
+      (await rpc(tokens.access_token, 'tools/call', { name, arguments: args })).body.result;
+    const day = await tool('get_food_log', { date: today });
+    assert.equal(day.isError, undefined, JSON.stringify(day));
+    assert.equal(day.structuredContent.exercise.wearable, null);
+    assert.equal(day.structuredContent.exercise.total_burned, inApp.exercise.total_burned - inApp.exercise.wearable.extra);
+    const text = JSON.stringify(day.structuredContent);
+    assert.ok(!text.includes('23456') && !text.includes('health_connect'), text);
+
+    const summary = await tool('get_nutrition_summary', { days: 1, end: today });
+    assert.equal(summary.structuredContent.days[0].burned, day.structuredContent.exercise.total_burned);
+  });
+});

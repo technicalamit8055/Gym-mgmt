@@ -2671,7 +2671,7 @@ portalRoutes.get('/diets/daily', requireMemberAuth, requireModule('fitness'), re
   // MyFitnessPal's equation: goal − food + exercise = remaining, where the
   // exercise term is only the share the member chose to eat back.
   const { targets, exercise_addback_pct: addback } = effectiveDietTargets(req.member.id);
-  const exercise = exerciseForDay(req.member.id, logDate);
+  const exercise = exerciseFor(req, logDate);
   const credited = Math.round((exercise.total_burned * addback) / 100);
 
   res.json({
@@ -2698,6 +2698,18 @@ portalRoutes.get('/diets/daily', requireMemberAuth, requireModule('fitness'), re
  * The goal is the member's current one: targets are not versioned, and a
  * week is short enough for that to be the honest comparison.
  */
+/**
+ * The day's exercise for this request. An AI connector (routes/mcp.js) gets
+ * logged exercise only: what a wearable counted came from Health Connect,
+ * which the privacy policy promises is never sent to an outside AI — the
+ * same rule the AI coach follows (src/aiCoach.js).
+ */
+function exerciseFor(req, logDate) {
+  const exercise = exerciseForDay(req.member.id, logDate);
+  if (!req.viaConnector) return exercise;
+  return { ...exercise, wearable: null, total_burned: exercise.total_burned - (exercise.wearable?.extra ?? 0) };
+}
+
 portalRoutes.get('/diets/summary', requireMemberAuth, requireModule('fitness'), requireFitnessAccess, (req, res) => {
   const end = req.query.end ? String(req.query.end) : today();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) throw badRequest('Pick a date formatted YYYY-MM-DD', { end: 'is not a date' });
@@ -2724,7 +2736,7 @@ portalRoutes.get('/diets/summary', requireMemberAuth, requireModule('fitness'), 
   const days = Array.from({ length: count }, (_, i) => {
     const logDate = addDays(start, i);
     const row = byDate.get(logDate);
-    const burned = exerciseForDay(req.member.id, logDate).total_burned;
+    const burned = exerciseFor(req, logDate).total_burned;
     return {
       log_date: logDate,
       calories: row?.calories ?? 0,

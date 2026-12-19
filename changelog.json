@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "key": "61fde7cefbf9",
+      "date": "2026-12-19T14:52:04+05:30",
+      "type": "improved",
+      "products": [
+        "gym"
+      ],
+      "title": "Keep Health Connect data out of AI connector responses"
+    },
+    {
       "key": "b65a8f65f681",
       "date": "2026-12-19T00:57:52+05:30",
       "type": "new",

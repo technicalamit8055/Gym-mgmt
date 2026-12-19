@@ -653,7 +653,7 @@ const TOOLS = [
         training_intensity: { type: 'string', enum: ['light', 'moderate', 'hard'] },
       },
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     _meta: status('Updating your profile…', 'Updated your profile'),
     async run(call, args) {
       const fields = ['height_cm', 'birth_date', 'sex', 'goal', 'goal_weight_kg', 'goal_rate_kg', 'activity_level', 'training_days', 'training_intensity'];
@@ -695,7 +695,7 @@ const TOOLS = [
       },
       required: ['weight_kg'],
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     _meta: status('Logging weight…', 'Logged weight'),
     run: (call, args) => call('POST', '/weight', { weight_kg: args.weight_kg, log_date: args.date }),
   },
